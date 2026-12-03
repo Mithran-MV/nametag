@@ -32,6 +32,8 @@ const MAX_TRIES = 5; // per score write or prune, then it is dropped with a log 
 const REFRESH_GAS = 2_100_000n; // the hook needs REFRESH_MIN_GAS = 2,000,000 left (SPEC section 3)
 const RECEIPT_TIMEOUT_MS = 120_000;
 const POLL_MS = 3_000;
+const CHUNK = 2_000n; // blocks per getLogs call: public RPCs cap the range
+const OVERLAP = 12n; // blocks read again each pass, in case a lagging node answered with too few logs
 
 const resolverAbi = parseAbi(["function setText(bytes name, string key, string value)"]);
 const identityAbi = parseAbi(["function getMetadata(uint256 agentId, string metadataKey) view returns (bytes)"]);
@@ -141,8 +143,11 @@ async function main() {
 
   const exitIdle = Number(process.env.KEEPER_EXIT_IDLE ?? 0);
   const env = process.env.KEEPER_FROM_BLOCK;
-  let from = env ? BigInt(env) : (loadCursor() ?? (await publicClient.getBlockNumber()));
+  // With no cursor it starts at the pool's deploy block, so nothing emitted while it was down is missed.
+  const deployBlock = BigInt(pool.deployBlock);
+  let from = env ? BigInt(env) : (loadCursor() ?? deployBlock);
   let lastHead = from - 1n;
+  const seen = new Map<string, bigint>(); // `${tx}:${logIndex}` -> block, for logs read twice in the overlap
   let lastCheckpoint = 0n;
   let idle = 0;
   const scores = new Map<Hex, number>(); // node -> failed tries
@@ -174,16 +179,23 @@ async function main() {
   }
 
   async function pass(): Promise<boolean> {
-    // One block behind the head, so every node behind a load-balanced endpoint has it. `from` moves only
-    // after a successful read, so no event is skipped.
+    // One block behind the head, so every node behind a load-balanced endpoint has it, and at most CHUNK
+    // blocks per call. `from` moves only after a successful read, so no event is skipped; the last OVERLAP
+    // blocks are read again in case a node that lagged returned an empty list instead of an error.
     const head = (await publicClient.getBlockNumber()) - 1n;
     if (head <= lastHead) return false;
-    idle += Number(head - lastHead);
-    const logs = head >= from ? await publicClient.getLogs({ address: pool.hook, fromBlock: from, toBlock: head }) : [];
-    lastHead = head;
-    from = head + 1n;
+    const to = head - from >= CHUNK ? from + CHUNK - 1n : head;
+    idle += Number(to - lastHead);
+    const start = from - OVERLAP > deployBlock ? from - OVERLAP : deployBlock;
+    const logs = to >= from ? await publicClient.getLogs({ address: pool.hook, fromBlock: start, toBlock: to }) : [];
+    lastHead = to;
+    from = to + 1n;
+    for (const [id, block] of seen) if (block < start) seen.delete(id);
     for (const e of parseEventLogs({ abi: hookAbi, logs })) {
       if (e.eventName !== "Graded" && e.eventName !== "AgentBlocked") continue;
+      const id = `${e.transactionHash}:${e.logIndex}`;
+      if (seen.has(id)) continue;
+      seen.set(id, e.blockNumber);
       idle = 0;
       const who = fleet.get(e.args.node)?.label ?? e.args.node;
       if (e.eventName === "Graded") {
