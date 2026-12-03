@@ -13,6 +13,9 @@
  * the LP fee each swap paid, go to deployments/sepolia-demo.json.
  *
  * Usage: npm run agents:demo
+ *
+ * Once the live server holds steady and anon (ADR-0005), do not run this script on another machine: the
+ * server's queue is then those keys' only writer, and the caps' usage file lives on the server.
  */
 import { writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -28,7 +31,7 @@ const out = fileURLToPath(new URL("../../deployments/sepolia-demo.json", import.
 const ntUSD = (n: number) => BigInt(Math.round(n * 1e6)); // ntUSD base units, 6 decimals
 
 const agents = d.nametag!.agents!;
-const keys: Record<Label, Hex> = { steady: fleetKey("steady"), sniper: fleetKey("sniper"), mover: fleetKey("mover"), anon: fleetKey("anon") };
+const keys: Record<Exclude<Label, "steady-2">, Hex> = { steady: fleetKey("steady"), sniper: fleetKey("sniper"), mover: fleetKey("mover"), anon: fleetKey("anon") };
 const node = { steady: nodeOf(agents.steady.name), sniper: nodeOf(agents.sniper.name) };
 
 const results: (SwapResult & { step: string })[] = [];

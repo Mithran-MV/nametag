@@ -6,7 +6,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-export type Label = "steady" | "sniper" | "mover" | "anon";
+export type Label = "steady" | "sniper" | "mover" | "anon" | "steady-2";
 
 type Cap = { perSwap: bigint; swapsPerDay: number; perDay: bigint };
 
@@ -15,6 +15,7 @@ export const CAPS: Record<Label, Cap> = {
   sniper: { perSwap: 1_000_000_000n, swapsPerDay: 100, perDay: 50_000_000_000n }, // 1,000 / 50,000 ntUSD
   mover: { perSwap: 100_000_000_000n, swapsPerDay: 50, perDay: 2_000_000_000_000n }, // 100,000 / 2,000,000 ntUSD
   anon: { perSwap: 500_000_000n, swapsPerDay: 300, perDay: 50_000_000_000n }, // 500 / 50,000 ntUSD
+  "steady-2": { perSwap: 200_000_000n, swapsPerDay: 48, perDay: 5_000_000_000n }, // the regrown clone, slow: 200 / 5,000 ntUSD
 };
 
 // Only the test runner (which sets NODE_TEST_CONTEXT) is meant to count in a scratch directory. Both are

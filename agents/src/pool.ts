@@ -7,7 +7,6 @@ import {
   decodeErrorResult,
   encodeAbiParameters,
   namehash,
-  parseAbi,
   parseEventLogs,
   type Address,
   type Hash,
@@ -17,6 +16,7 @@ import {
 
 import { readDeployments, type Pool } from "../../ens/src/deployments.ts";
 import { MAX_GAS_PRICE, publicClient, walletFor } from "../../ens/src/env.ts";
+import { hookAbi, managerAbi, stateViewAbi, swapTestAbi, tokenAbi } from "./abi.ts";
 import { checkCaps, recordUse, type Label } from "./caps.ts";
 
 export const d = readDeployments();
@@ -41,96 +41,7 @@ const MAX_PRICE_LIMIT = 1461446703485210103287273052203988822378723970341n;
 
 export const Tier = ["ANON", "PROBATION", "VERIFIED", "TRUSTED", "BLOCKED"] as const; // the hook's enum order; BLOCKED only comes from quote()
 
-export const hookAbi = parseAbi([
-  "struct AgentInfo { address account; uint256 agentId; bool enrolled; bool blocked; int32 score; uint32 graded; uint128 allowance0; uint128 pending0; }",
-  "struct Params { uint24 feeAnon; uint24 feeBase; uint24 feeTrusted; uint32 W; uint16 thetaBps; uint8 K; uint32 M; int32 GOOD; int32 FLOOR; int32 REWARD; int32 PENALTY; int32 scoreMax; uint32 C; uint32 R; uint128 minAmount0; }",
-  "function params() view returns (Params)",
-  "function enroll(bytes dnsName, address account, uint256 agentId) returns (bytes32)",
-  "function refresh(bytes32 node)",
-  "function checkpoint()",
-  "function grade(uint256 max) returns (uint256)",
-  "function agentOf(bytes32 node) view returns (AgentInfo)",
-  "function nodeOf(address account) view returns (bytes32)",
-  "function quote(bytes32 node, uint256 amount0) view returns (uint8 tier, uint24 fee)",
-  "function pendingCount() view returns (uint256)",
-  "function snapCount() view returns (uint256)",
-  "function blockedNode(bytes32 node) view returns (bool)",
-  "event Enrolled(bytes32 indexed node, address indexed account, uint256 agentId)",
-  "event Unenrolled(bytes32 indexed node)",
-  "event SwapPriced(bytes32 indexed node, uint8 tier, uint24 fee, uint128 amount0)",
-  "event Graded(bytes32 indexed node, bool toxic, int32 score, uint32 graded, uint128 allowance)",
-  "event GradeExpired(bytes32 indexed node)",
-  "event AgentBlocked(bytes32 indexed node)",
-  "error AgentBlocked(bytes32 node)",
-  "error NotTheAccount()",
-  "error NameNotResolved()",
-  "error RegistryLinkMissing()",
-  "error AgentNotOwned()",
-  "error BackLinkMissing()",
-  "error PreviouslyBlocked()",
-  "error Locked()",
-  "error OutOfGas()",
-]);
-
-/** PoolManager's Swap event and the wrapper it reverts with when a hook reverts (v4-core). */
-export const managerAbi = parseAbi([
-  "event Swap(bytes32 indexed id, address indexed sender, int128 amount0, int128 amount1, uint160 sqrtPriceX96, uint128 liquidity, int24 tick, uint24 fee)",
-  "error WrappedError(address target, bytes4 selector, bytes reason, bytes details)",
-  "error HookCallFailed()",
-]);
-
-export const stateViewAbi = parseAbi([
-  "function getSlot0(bytes32 poolId) view returns (uint160 sqrtPriceX96, int24 tick, uint24 protocolFee, uint24 lpFee)",
-  "function getFeeGrowthGlobals(bytes32 poolId) view returns (uint256 feeGrowthGlobal0, uint256 feeGrowthGlobal1)",
-  "function getLiquidity(bytes32 poolId) view returns (uint128)",
-]);
-
-export const tokenAbi = parseAbi([
-  "function transfer(address to, uint256 amount) returns (bool)",
-  "function approve(address spender, uint256 amount) returns (bool)",
-  "function allowance(address owner, address spender) view returns (uint256)",
-  "function balanceOf(address owner) view returns (uint256)",
-]);
-
-export const swapTestAbi = [
-  {
-    type: "function",
-    name: "swap",
-    stateMutability: "payable",
-    inputs: [
-      {
-        name: "key",
-        type: "tuple",
-        components: [
-          { name: "currency0", type: "address" },
-          { name: "currency1", type: "address" },
-          { name: "fee", type: "uint24" },
-          { name: "tickSpacing", type: "int24" },
-          { name: "hooks", type: "address" },
-        ],
-      },
-      {
-        name: "params",
-        type: "tuple",
-        components: [
-          { name: "zeroForOne", type: "bool" },
-          { name: "amountSpecified", type: "int256" },
-          { name: "sqrtPriceLimitX96", type: "uint160" },
-        ],
-      },
-      {
-        name: "testSettings",
-        type: "tuple",
-        components: [
-          { name: "takeClaims", type: "bool" },
-          { name: "settleUsingBurn", type: "bool" },
-        ],
-      },
-      { name: "hookData", type: "bytes" },
-    ],
-    outputs: [{ name: "delta", type: "int256" }],
-  },
-] as const;
+export { hookAbi, managerAbi, stateViewAbi, swapTestAbi, tokenAbi };
 
 /**
  * Gas limit for a call into the hook. The node estimates on top of the latest block, where that block's
@@ -168,6 +79,9 @@ export function fmt(amount: bigint, decimals: number, digits = 4): string {
   return s.replace(/\.?0+$/, "");
 }
 
+/** A transaction swap() sent: "sent" when the node accepted it, then "ok" or "reverted" from its receipt. */
+export type TxCallback = (hash: Hash, what: "approve" | "swap", state: "sent" | "ok" | "reverted") => void;
+
 export type SwapResult = {
   label: string;
   hash: Hash;
@@ -201,6 +115,8 @@ export async function swap(opts: {
   identity?: Hex;
   limitBps: number;
   expectRevert?: boolean;
+  /** Called with each transaction's hash when the node accepts it ("sent"), and again with its receipt. */
+  onTx?: TxCallback;
 }): Promise<SwapResult> {
   const wallet = walletFor(opts.key);
   const me = wallet.account.address;
@@ -217,7 +133,7 @@ export async function swap(opts: {
     sqrtPriceLimitX96: limit,
   };
   const hookData = opts.identity ? encodeAbiParameters([{ type: "bytes32" }], [opts.identity]) : "0x";
-  await ensureAllowance(wallet, opts.zeroForOne ? pool.ntUSD : pool.ntETH, opts.zeroForOne ? opts.usd : ethFor(opts.usd, sqrtPriceX96));
+  await ensureAllowance(wallet, opts.zeroForOne ? pool.ntUSD : pool.ntETH, opts.zeroForOne ? opts.usd : ethFor(opts.usd, sqrtPriceX96), opts.onTx);
 
   const args = [poolKey, params, { takeClaims: false, settleUsingBurn: false }, hookData] as const;
   let gas = 2_000_000n;
@@ -231,7 +147,9 @@ export async function swap(opts: {
   // Counted before sending: a send that fails after the node accepted the transaction still counts.
   recordUse(opts.label, opts.usd);
   const hash: Hash = await wallet.writeContract({ address: d.uniswap.poolSwapTest, abi: swapTestAbi, functionName: "swap", args, gas, maxFeePerGas: MAX_GAS_PRICE });
+  opts.onTx?.(hash, "swap", "sent");
   const r = await publicClient.waitForTransactionReceipt({ hash });
+  opts.onTx?.(hash, "swap", r.status === "success" ? "ok" : "reverted");
   const result: SwapResult = { label: opts.label, hash, block: r.blockNumber, ok: r.status === "success", identity: !!opts.identity, gasUsed: r.gasUsed };
   if (!result.ok) {
     result.revert = await revertReason(me, args, r);
@@ -250,18 +168,20 @@ export function priceLimit(sqrtPriceX96: bigint, zeroForOne: boolean, limitBps: 
 }
 
 /** ntETH base units worth `usd` ntUSD base units at the pool price, plus 5% for price impact and fees. */
-function ethFor(usd: bigint, sqrtPriceX96: bigint): bigint {
+export function ethFor(usd: bigint, sqrtPriceX96: bigint): bigint {
   const priceX192 = sqrtPriceX96 * sqrtPriceX96; // ntETH units per ntUSD unit, X192
   return ((usd * priceX192) >> 192n) * 105n / 100n + 1n;
 }
 
-async function ensureAllowance(wallet: ReturnType<typeof walletFor>, token: Address, need: bigint) {
+async function ensureAllowance(wallet: ReturnType<typeof walletFor>, token: Address, need: bigint, onTx?: TxCallback) {
   const me = wallet.account.address;
   const have = await publicClient.readContract({ address: token, abi: tokenAbi, functionName: "allowance", args: [me, d.uniswap.poolSwapTest] });
   if (have >= need) return;
   // A bounded allowance: ten swaps of this size, never unlimited.
   const hash = await wallet.writeContract({ address: token, abi: tokenAbi, functionName: "approve", args: [d.uniswap.poolSwapTest, need * 10n], maxFeePerGas: MAX_GAS_PRICE });
+  onTx?.(hash, "approve", "sent");
   const r = await publicClient.waitForTransactionReceipt({ hash });
+  onTx?.(hash, "approve", r.status === "success" ? "ok" : "reverted");
   if (r.status !== "success") throw new Error(`approve reverted: ${hash}`);
 }
 
