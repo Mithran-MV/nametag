@@ -1,4 +1,16 @@
-import { decodeAbiParameters, encodeFunctionData, getAddress, namehash, parseAbi, zeroAddress, type Address, type Hex } from "viem";
+import {
+  BaseError,
+  ContractFunctionRevertedError,
+  decodeAbiParameters,
+  encodeFunctionData,
+  getAddress,
+  namehash,
+  parseAbi,
+  zeroAddress,
+  type Address,
+  type Hex,
+  type PublicClient,
+} from "viem";
 
 import { universalResolverAbi } from "./abis.ts";
 import { readDeployments } from "./deployments.ts";
@@ -8,7 +20,8 @@ import { publicClient } from "./env.ts";
 /**
  * Record reads through the ENS Universal Resolver, the same path the hook's `enroll` uses. An ENSv2
  * PermissionedResolver answers only through `resolve(name, data)`: a direct `text(node, key)` reverts.
- * A name or record that does not resolve reads as empty.
+ * A name that does not resolve (the Universal Resolver reverts) reads as empty. Any other failure, such
+ * as an RPC error, is thrown: an unknown record is never read as an empty one.
  */
 const recordAbi = parseAbi([
   "function addr(bytes32 node) view returns (address)",
@@ -17,24 +30,27 @@ const recordAbi = parseAbi([
 
 const universalResolver = readDeployments().ens.universalResolver;
 
-async function resolve(name: string, data: Hex): Promise<Hex | undefined> {
+type Reader = Pick<PublicClient, "readContract">;
+
+async function resolve(name: string, data: Hex, client: Reader): Promise<Hex | undefined> {
   try {
-    const [result] = await publicClient.readContract({ address: universalResolver, abi: universalResolverAbi, functionName: "resolve", args: [dnsEncode(name), data] });
+    const [result] = await client.readContract({ address: universalResolver, abi: universalResolverAbi, functionName: "resolve", args: [dnsEncode(name), data] });
     return result;
-  } catch {
-    return undefined;
+  } catch (e) {
+    if (e instanceof BaseError && e.walk((c) => c instanceof ContractFunctionRevertedError)) return undefined;
+    throw e;
   }
 }
 
-export async function resolveAddr(name: string): Promise<Address | undefined> {
-  const r = await resolve(name, encodeFunctionData({ abi: recordAbi, functionName: "addr", args: [namehash(name)] }));
+export async function resolveAddr(name: string, client: Reader = publicClient): Promise<Address | undefined> {
+  const r = await resolve(name, encodeFunctionData({ abi: recordAbi, functionName: "addr", args: [namehash(name)] }), client);
   if (!r || r === "0x") return undefined;
   const [a] = decodeAbiParameters([{ type: "address" }], r);
   return a === zeroAddress ? undefined : getAddress(a);
 }
 
-export async function resolveText(name: string, key: string): Promise<string> {
-  const r = await resolve(name, encodeFunctionData({ abi: recordAbi, functionName: "text", args: [namehash(name), key] }));
+export async function resolveText(name: string, key: string, client: Reader = publicClient): Promise<string> {
+  const r = await resolve(name, encodeFunctionData({ abi: recordAbi, functionName: "text", args: [namehash(name), key] }), client);
   if (!r || r === "0x") return "";
   return decodeAbiParameters([{ type: "string" }], r)[0];
 }

@@ -4,7 +4,7 @@ A Uniswap v4 hook that prices every swap by who is swapping. Agents that trade u
 
 Built during ETHGlobal Agentic Markets (December 2026). Sepolia testnet only.
 
-**Status: module 2 of 6.** The hook (`src/NametagHook.sol`) and the test token (`src/TestToken.sol`) are tested locally and on a Sepolia fork. Identity is live on Sepolia: the parent name `nametag.eth` and the first agent, `steady.nametag.eth`, which resolves to its account and is linked both ways to ERC-8004 agent 11532. The hook and pool are not deployed yet (module 3). The rest lands module by module (see docs/BUILD_PLAN.md).
+**Status: module 3 of 6.** The hook, its pool and two test tokens are deployed on Sepolia, with source verified on Etherscan and Sourcify. The demo fleet has traded through it: a swap at each fee tier, an agent blocked after two toxic trades and then refused on chain, and the keeper mirroring each score into the agent's ENS record. Every transaction is linked in [docs/PROOF.md](docs/PROOF.md). Next come the live page and its MCP endpoint (module 4), then the simulation (module 5); see docs/BUILD_PLAN.md.
 
 ## How it works
 
@@ -49,20 +49,33 @@ npm run test:ts
 npm run typecheck
 ```
 
-`npm run ens:setup` is what created `nametag.eth` and `steady.nametag.eth` on Sepolia. It writes to chain, so it needs a funded Sepolia key in `.env` (copy `.env.example`). It is idempotent, and you do not need to run it to check anything here.
+### Running it on Sepolia yourself
+
+None of this is needed to check anything: [docs/PROOF.md](docs/PROOF.md) links every transaction. Each step writes to chain, so it needs a funded Sepolia key in `.env` (copy `.env.example`): `DEPLOYER_PRIVATE_KEY`, plus `RPC_URL` and `ETHERSCAN_API_KEY` for the deploy. Every step reads and writes addresses in `deployments/sepolia.json`, and each refuses to run while its account has a transaction pending.
+
+```bash
+forge script script/Deploy.s.sol --rpc-url sepolia --broadcast --slow --verify   # tokens, mined hook, pool, seeded LP
+npm run ens:setup steady sniper   # parent name, agent subnames, ERC-8004 entries, records, keeper roles (idempotent)
+npm run fleet:fund                # gas and test tokens for the fleet (idempotent)
+npm run keeper                    # leave running: checkpoints, grades, score records, prunes
+npm run agents:demo               # the scripted run: a swap at each tier, a block, a refused swap
+```
+
+Fleet and keeper keys are derived from the deployer key (`ens/src/keys.ts`), or read from `NAMETAG_KEY_<LABEL>` where the deployer key must not be present. Each agent has a per-swap, daily-count and daily-notional cap in `agents/src/caps.ts`.
 
 What the Solidity tests cover, by file: `PoolBinding` (one pool, `WrongPool`), `Snapshots` (block-open prices), `Pricing` and `Tiers` (who is swapping, fee tiers, LP fees), `Grading` (markouts, allowance), `Blocking` (`AgentBlocked`, `PreviouslyBlocked`, `NotTheAccount`, the swap that blocks its own agent), `Lock` (`Locked`), `DnsName` (name encoding and namehash), `RefreshLookups` (`refresh` cannot be starved of gas or made to revert by a resolver), `Gas`, and under `test/fork/`: `EnrollFork` and `EnrollLiveFork` (each `enroll` refusal and `refresh` path on real Sepolia links).
 
 ## Live on Sepolia
 
+- The hook, its pool, ntUSD and ntETH: addresses and verification links in [docs/PROOF.md](docs/PROOF.md#deployed).
 - `nametag.eth`: the parent name, registered through the ENSv2 ETHRegistrar.
-- `steady.nametag.eth`: the first fleet agent. Its records carry its account, the ENSIP-25 link to ERC-8004 agent 11532, `agent-context` and `agent-endpoint[mcp]`. The ERC-8004 entry names it back in its `ens` metadata.
-- Addresses and the setup block: [deployments/sepolia.json](deployments/sepolia.json).
+- `steady.nametag.eth` (ERC-8004 agent 11532) and `sniper.nametag.eth` (agent 11550): the fleet agents with identities. Their records carry the account, the ENSIP-25 link, `agent-context` with the pool and hook, `agent-endpoint[mcp]`, `payment-preference` (ntUSD) and `nametag.score`. `sniper` is blocked, and its name has been pruned.
+- Everything is in [deployments/sepolia.json](deployments/sepolia.json). The demo run is in [deployments/sepolia-demo.json](deployments/sepolia-demo.json).
 
 ## Limits
 
 - Sepolia only, with test tokens. Nothing here touches mainnet.
-- Labelled stand-ins are listed in SPEC.md section 6: the test tokens, the seeded LP position, the scripted informed-flow bot and the demo fleet.
+- Labelled stand-ins are listed in SPEC.md section 6: the test tokens (ntUSD and ntETH), the seeded LP position, the scripted informed-flow bot (`mover`) and the demo fleet. Agents swap through Uniswap's PoolSwapTest contract on Sepolia, so the hook reads the swapper as `tx.origin`.
 - Grading sees one pool only. Known gaps are written up in SPEC.md section 5.
 - `enroll` trusts what the ENS Universal Resolver and the ERC-8004 registry return at that moment. Both sit behind upgradeable proxies that we do not control (SPEC.md section 5). `refresh` lets anyone unenroll a name whose links have since broken.
 - The unit tests use `test/utils/NametagHookHarness.sol`, which sets enrollment state directly so that pricing and grading can be tested without ENS. The fork tests use the real `enroll`.

@@ -142,12 +142,13 @@ No Rust or Go: no component has a measurable budget that TypeScript misses (ADR-
   - Grants the keeper the setter role for the text key `nametag.score` only (`grantSetterRoles`, Enhanced Access Control).
   - ERC-7930 interoperable addresses (for ENSIP-25 and ENSIP-31) are encoded by our own small function, tested against the ENSIP-25 mainnet example.
 - **`keeper/`** (one process, one key):
-  - calls `checkpoint()` each block during demo runs, and `grade` when the queue is due
+  - calls `checkpoint()` once per block while trades are queued; it records the block-open price and grades the trades whose window has closed
   - on `Graded`, writes `nametag.score = "<score>/<graded>"` to the agent's record
   - on `AgentBlocked` for a fleet agent:
-    - clears that subname's records and calls `refresh`
+    - prunes the subname: clears its ENSIP-25 record and `agent-context`, then calls `refresh` (with at least `REFRESH_MIN_GAS`), which unenrolls it. The block stays: a blocked record still refuses its own account
     - spawns a new fleet agent **cloned from the best-graded fleet agent's strategy** (for example `steady-2`). It has a fresh account, ERC-8004 entry, subname and records, provisioned ahead by `ens:setup`, so the server never needs the deployer key. Only an account can enroll itself, so the agent runner, which holds the clone's key, calls `enroll` from the clone's own account and starts it trading
-    - the server holds only the keeper's key and the fleet keys, never the deployer key. Any role the keeper needs, such as the score setter or pruning a subname, is granted to the keeper's own key through Enhanced Access Control
+    - the server holds only the keeper's key and the fleet keys, never the deployer key. Any role the keeper needs, such as the score setter or pruning a subname, is granted to the keeper's own key through Enhanced Access Control: `setText` for `nametag.score`, `agent-context` and each fleet agent's ENSIP-25 key, nothing else
+  - it reads records through the Universal Resolver (an ENSv2 PermissionedResolver answers only `resolve(name, data)`), and survives RPC errors: every write is idempotent and is retried
 
     The fleet prunes the weak and regrows from the strong. It never re-spawns the blocked strategy under a new name.
 - **`agents/`** are scripted actors. Each has its own key and nonce sequence, plus a per-day swap count and notional cap in code. All swap from their own EOA (the identity binds the submitting account).
