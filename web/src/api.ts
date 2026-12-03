@@ -72,7 +72,8 @@ export type Agent = {
   name: string;
   node: Hex;
   underParent: boolean;
-  records: { addr: Address | null; "nametag.score": string; "agent-context": string; "agent-endpoint[mcp]": string };
+  records: { addr: Address | null; "nametag.score": string; "agent-context": string; "agent-endpoint[mcp]": string; "payment-preference": string };
+  erc8004Link: { key: string; value: string } | null;
   hook: { enrolled: boolean; blocked: boolean; account: Address; agentId: string; score: number; graded: number; allowance0: string; pending0: string };
   quote: { amount0: string; tier: Tier; feePips: number };
 };

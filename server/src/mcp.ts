@@ -35,7 +35,7 @@ function build(): McpServer {
     "get_agent",
     {
       description:
-        "An ENS name's agent records (addr, nametag.score, agent-context), its standing in the Nametag Uniswap v4 hook on Sepolia (enrolled, blocked, score, graded trades, TRUSTED allowance) and the fee it would pay now for 100 ntUSD.",
+        "An ENS name's agent records (addr, nametag.score, agent-context, agent-endpoint[mcp], payment-preference, and its ENSIP-25 link to the ERC-8004 entry), its standing in the Nametag Uniswap v4 hook on Sepolia (enrolled, blocked, score, graded trades, TRUSTED allowance) and the fee it would pay now for 100 ntUSD.",
       inputSchema: { name },
       annotations: { readOnlyHint: true, openWorldHint: true },
     },

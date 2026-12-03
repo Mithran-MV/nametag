@@ -4,6 +4,7 @@ import { encodeAbiParameters, getAddress, hexToString, namehash, parseAbi, parse
 import { normalize } from "viem/ens";
 
 import { publicClient } from "../../ens/src/env.ts";
+import { registrationKey } from "../../ens/src/interop.ts";
 import { resolveAddr, resolveText } from "../../ens/src/records.ts";
 import { d, decodeRevert, hookAbi, managerAbi, pool, poolKey, stateViewAbi, swapTestAbi, Tier, usdPerEth } from "../../agents/src/pool.ts";
 import { buildRows, positionFees, type HookEvent, type PoolSwap, type Row } from "./feed.ts";
@@ -29,6 +30,7 @@ const known = new Map<string, string>([
   ...Object.entries(d.nametag?.accounts ?? {}).map(([label, a]) => [a.toLowerCase(), ROLE[label] ?? `demo account ${label}`] as [string, string]),
 ]);
 const fleetNames = new Map<Hex, string>(Object.values(agents).map((a) => [namehash(a.name), a.name]));
+const fleetIds = new Map<Hex, bigint>(Object.values(agents).map((a) => [namehash(a.name), BigInt(a.agentId)]));
 
 /** A visitor's input that cannot be used: the server answers 400 with this message. */
 export class InputError extends Error {}
@@ -185,19 +187,25 @@ export async function fixedFacts() {
 export async function lookup(input: string, amount0 = 100_000_000n) {
   const name = parseName(input);
   const node = namehash(name);
-  const [account, score, context, mcp, info, [tier, fee]] = await Promise.all([
+  const [account, score, context, mcp, payment, info, [tier, fee]] = await Promise.all([
     resolveAddr(name),
     resolveText(name, "nametag.score"),
     resolveText(name, "agent-context"),
     resolveText(name, "agent-endpoint[mcp]"),
+    resolveText(name, "payment-preference"),
     publicClient.readContract({ address: pool.hook, abi: hookAbi, functionName: "agentOf", args: [node] }),
     publicClient.readContract({ address: pool.hook, abi: hookAbi, functionName: "quote", args: [node, amount0] }),
   ]);
+  // The ENSIP-25 link to the name's ERC-8004 entry: the enrolled agent's, or a fleet agent's from the deployments file.
+  const agentId = info.agentId !== 0n ? info.agentId : fleetIds.get(node);
+  const linkKey = agentId ? registrationKey(d.chainId, d.erc8004.identityRegistry, agentId) : null;
+  const link = linkKey ? { key: linkKey, value: await resolveText(name, linkKey) } : null;
   return {
     name,
     node,
     underParent: name.endsWith(`.${parent}`),
-    records: { addr: account ?? null, "nametag.score": score, "agent-context": context, "agent-endpoint[mcp]": mcp },
+    records: { addr: account ?? null, "nametag.score": score, "agent-context": context, "agent-endpoint[mcp]": mcp, "payment-preference": payment },
+    erc8004Link: link, // ENSIP-25: value "1" while the name points at the entry; "" once pruned
     hook: {
       enrolled: info.enrolled,
       blocked: info.blocked,
