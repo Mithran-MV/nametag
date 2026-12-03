@@ -75,6 +75,14 @@ contract TiersTest is NametagFixture {
         assertEq(uint8(_tierOfSwap(steady, true, -int256(ONE / 100))), uint8(NametagHook.Tier.VERIFIED));
     }
 
+    function test_tradesBelowTheMinimumAreNeverTrusted() public {
+        _makeTrusted();
+        // Not queued, so it could never count against the allowance: no 0.05% for it.
+        assertEq(uint8(_tierOfSwap(steady, true, -1e14)), uint8(NametagHook.Tier.VERIFIED));
+        (NametagHook.Tier t,) = hook.quote(STEADY, 1e14);
+        assertEq(uint8(t), uint8(NametagHook.Tier.VERIFIED));
+    }
+
     // ---------------------------------------------------------------- the amount0 estimate
 
     function test_token1SpecifiedSwapsAreConvertedAtTheBlockOpenPrice() public {

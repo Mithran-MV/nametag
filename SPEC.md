@@ -31,7 +31,7 @@ Every swap through the Nametag pool runs the same steps:
 3. **Refuse.** If the identity applies and the agent is blocked, `beforeSwap` reverts `AgentBlocked(node)`.
 4. **Grade.** The hook grades up to `K` queued agent trades whose grading window has closed, using recorded block-open prices only (section 4, markout rule).
 5. **Price.** The hook returns the swapper's tier fee with `OVERRIDE_FEE_FLAG`. If this swap's own grading has just blocked the swapper, the swap is priced `ANON` rather than reverted, so the block is not undone.
-6. **Queue.** In `afterSwap`, if the identity applied, the hook queues the trade with its actual token0 and token1 amounts and block number.
+6. **Queue.** In `afterSwap`, if the identity applied and the trade moved at least `minAmount0` of token0, the hook queues the trade with its actual token0 and token1 amounts and its block's snapshot index.
 7. **Pay LPs.** The LP fee accrues to the pool's liquidity providers through the PoolManager's fee growth.
 
 > The Uniswap v4 hook's fee, set from the swapper's ENS agent identity and its pool-graded record, moves money from unverified or toxic flow to the pool's LPs, and reverts swaps from blocked agents.
@@ -87,7 +87,7 @@ No Rust or Go: no component has a measurable budget that TypeScript misses (ADR-
   All agent state therefore belongs to that one pool, so a record cannot be farmed in a junk pool.
 - **Constructor:** `(IPoolManager manager, Currency currency0, Currency currency1, int24 tickSpacing, IUniversalResolver ensResolver, IERC8004Identity identityRegistry, bytes registryInterop, address[] routers, Params p)`.
   - `routers` is an immutable allowlist of routers that implement `msgSender()` (the Sepolia Universal Router deployments in docs/FACTS.md).
-  - `Params` holds `feeAnon`, `feeBase`, `feeTrusted`, `W`, `thetaBps`, `K`, `M`, `GOOD`, `FLOOR`, `REWARD`, `PENALTY`, `scoreMax`, `C` and `R`.
+  - `Params` holds `feeAnon`, `feeBase`, `feeTrusted`, `W`, `thetaBps`, `K`, `M`, `GOOD`, `FLOOR`, `REWARD`, `PENALTY`, `scoreMax`, `C`, `R` and `minAmount0`.
   - Everything is **immutable**: no owner, no setters.
 - **`enroll(bytes dnsName, address account, uint256 agentId) returns (bytes32 node)`** is permissionless and idempotent. It is the **only** function that makes ENS or ERC-8004 external calls, and it is never reachable from a swap callback: a transient `inSwap` flag makes it revert `Locked()`. Checks, in order:
   1. node, account and agentId are not blocked
@@ -238,7 +238,7 @@ Snap[R] snaps; uint256 snapCount;                           // ring buffer of bl
 
 ### Markout rule (grading)
 
-A queued trade from block `b` has these **window prices**:
+Only trades of at least `minAmount0` token0 are queued (section 1, step 6). A queued trade from block `b` has these **window prices**:
 - every block-open price recorded in blocks `b+1 … b+W`
 - the first block-open price recorded after block `b+W`, which is the window's closing price, since only swaps move the price and every swap records its block's open first
 
@@ -266,7 +266,7 @@ Why this resists manipulation:
 | `ANON` | no identity applies (no or unenrolled node, wrong submitter), or the swapper was blocked by this swap's own grading | 10,000 (1.00%) |
 | `PROBATION` | identity applies, `graded < M` | 3,000 (0.30%) |
 | `VERIFIED` | identity applies, `graded >= M`, not `TRUSTED` | 3,000 (0.30%) |
-| `TRUSTED` | identity applies, `graded >= M`, `score >= GOOD`, and `pending0 + this swap's amount0 <= allowance0` | 500 (0.05%) |
+| `TRUSTED` | identity applies, `graded >= M`, `score >= GOOD`, this swap's amount0 `>= minAmount0`, and `pending0 + this swap's amount0 <= allowance0` | 500 (0.05%) |
 | `BLOCKED` | identity applies and the node is blocked | revert `AgentBlocked` |
 
 For `TRUSTED`, the swap's `amount0` is estimated in `beforeSwap` from `amountSpecified`: exact. For exact-input `oneForZero` and exact-output `zeroForOne`, it is converted at the block-open price. `afterSwap` queues the actual amount.
@@ -286,6 +286,7 @@ For `TRUSTED`, the swap's `amount0` is estimated in `beforeSwap` from `amountSpe
 | `PENALTY` | 3 | An honest agent drifts upward only if its false-toxic rate stays under 25%; the simulation tunes θ and W so random price noise stays well under that |
 | `C` | 10 | Building `TRUSTED` allowance by wash trading at the trusted fee costs `C × 0.05% = 0.5%` of the allowance, more than the `0.25%` saved on the trade it unlocks |
 | `R` | 64 | Snapshots |
+| `minAmount0` | about 1 USD of token0, in its base units (tests: `1e15` of an 18-decimal token) | Trades below it are priced but never graded. Rounding gives a dust trade an execution price far from the pool's, so it would always grade benign and could farm the score (module 1 review) |
 
 The values deployed are recorded in docs/FACTS.md and the README.
 

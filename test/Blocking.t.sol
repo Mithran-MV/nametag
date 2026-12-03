@@ -95,6 +95,21 @@ contract BlockingTest is NametagFixture {
         _swap(steady, true, -int256(ONE), _id(STEADY));
     }
 
+    /// Review finding: dust trades graded benign (+REWARD each) offset every toxic grade, so the agent was
+    /// never blocked. Trades below the minimum are not graded, so two toxic grades still block it.
+    function test_dustCannotOffsetToxicGrades() public {
+        _queueToxicSells(1);
+        hook.grade(10);
+        assertEq(hook.agentOf(STEADY).score, -3);
+        for (uint256 i; i < 3; ++i) {
+            _swap(steady, false, -10, _id(STEADY));
+            _swap(steady, false, -1e14, _id(STEADY));
+        }
+        _queueToxicSells(1);
+        hook.grade(10);
+        assertTrue(hook.blockedNode(STEADY));
+    }
+
     // ---------------------------------------------------------------- what a block does not stop
 
     function test_blockedAgentCanStillTradeAnonymouslyAtTheAnonFee() public {

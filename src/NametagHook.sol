@@ -56,6 +56,7 @@ contract NametagHook is BaseHook {
         int32 scoreMax;
         uint32 C; // allowance ratio: benign volume / C earned, C x toxic volume clawed back
         uint32 R; // snapshot ring buffer size
+        uint128 minAmount0; // smallest trade (token0 base units) that is graded or priced TRUSTED
     }
 
     /// @dev Index i in `_agents`; `nodeToIdx[node] = i + 1`.
@@ -136,6 +137,7 @@ contract NametagHook is BaseHook {
     int256 internal immutable scoreMax;
     uint256 internal immutable C;
     uint256 internal immutable R;
+    uint256 internal immutable minAmount0;
 
     // ------------------------------------------------------------------ storage
 
@@ -208,6 +210,7 @@ contract NametagHook is BaseHook {
         scoreMax = p.scoreMax;
         C = p.C;
         R = p.R;
+        minAmount0 = p.minAmount0;
 
         for (uint256 i; i < routers.length; ++i) {
             if (routers[i] == address(0)) revert InvalidParams();
@@ -222,7 +225,7 @@ contract NametagHook is BaseHook {
         if (p.W == 0 || p.W > 256 || p.K == 0 || p.K > 16) revert InvalidParams();
         // A trade's own snapshot, W window snapshots and the closing one must fit in the ring buffer.
         if (uint256(p.R) < uint256(p.W) + 2) revert InvalidParams();
-        if (p.thetaBps >= 10_000 || p.C == 0) revert InvalidParams();
+        if (p.thetaBps >= 10_000 || p.C == 0 || p.minAmount0 == 0) revert InvalidParams();
         if (p.FLOOR >= 0 || p.REWARD <= 0 || p.PENALTY <= 0) revert InvalidParams();
         if (p.GOOD > p.scoreMax || p.scoreMax <= 0) revert InvalidParams();
     }
@@ -298,8 +301,9 @@ contract NametagHook is BaseHook {
         uint128 amount1 = _abs(delta.amount1());
         emit SwapPriced(idx == 0 ? bytes32(0) : _agents[idx - 1].node, _ctxTier, _ctxFee, amount0);
 
-        // A trade with no amount on either side carries no price: nothing to grade.
-        if (idx != 0 && amount0 != 0 && amount1 != 0) {
+        // Trades below minAmount0 are priced but never graded: rounding gives them an execution price
+        // far from the pool's, so they would always grade benign and could farm the score.
+        if (idx != 0 && amount0 >= minAmount0 && amount1 != 0) {
             uint256 t = tail;
             _queue[t] = Pending({
                 agentIdx: uint32(idx - 1),
@@ -335,7 +339,9 @@ contract NametagHook is BaseHook {
     function _tierFor(Agent storage a, uint256 amount0) internal view returns (Tier) {
         if (a.graded < M) return Tier.PROBATION;
         uint128 allowance = a.allowance0;
-        if (a.score >= GOOD && amount0 <= allowance && a.pending0 <= allowance - amount0) return Tier.TRUSTED;
+        if (a.score >= GOOD && amount0 >= minAmount0 && amount0 <= allowance && a.pending0 <= allowance - amount0) {
+            return Tier.TRUSTED;
+        }
         return Tier.VERIFIED;
     }
 
@@ -555,7 +561,8 @@ contract NametagHook is BaseHook {
             PENALTY: int32(PENALTY),
             scoreMax: int32(scoreMax),
             C: uint32(C),
-            R: uint32(R)
+            R: uint32(R),
+            minAmount0: uint128(minAmount0)
         });
     }
 

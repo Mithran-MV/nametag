@@ -204,7 +204,7 @@ contract GradingTest is NametagFixture {
 
     /// A sell small enough that its own impact stays under theta, with no later move, is benign.
     function testFuzz_smallSellWithNoLaterMoveIsBenign(uint256 amount) public {
-        amount = bound(amount, 1e9, 1e19);
+        amount = bound(amount, MIN_AMOUNT0, 1e19);
         _swap(steady, true, -int256(amount), _id(STEADY));
         _closeWindow();
         hook.grade(1);
@@ -213,7 +213,7 @@ contract GradingTest is NametagFixture {
 
     /// The same sell followed by a 4% drop inside the window is toxic.
     function testFuzz_smallSellBeforeADropIsToxic(uint256 amount, uint256 delay) public {
-        amount = bound(amount, 1e9, 1e19);
+        amount = bound(amount, MIN_AMOUNT0, 1e19);
         delay = bound(delay, 1, W);
         _swap(steady, true, -int256(amount), _id(STEADY));
         _rollBlocks(delay);

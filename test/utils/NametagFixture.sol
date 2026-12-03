@@ -71,7 +71,10 @@ abstract contract NametagFixture is Test {
     uint256 constant STEADY_ID = 11;
     uint256 constant SNIPER_ID = 12;
 
-    function defaultParams() internal pure returns (NametagHook.Params memory) {
+    // Smallest trade that is graded: 1e15 base units = 0.001 token (18 decimals).
+    uint128 constant MIN_AMOUNT0 = 1e15;
+
+    function defaultParams() internal pure virtual returns (NametagHook.Params memory) {
         return NametagHook.Params({
             feeAnon: FEE_ANON,
             feeBase: FEE_BASE,
@@ -86,7 +89,8 @@ abstract contract NametagFixture is Test {
             PENALTY: 3,
             scoreMax: 7,
             C: 10,
-            R: 64
+            R: 64,
+            minAmount0: MIN_AMOUNT0
         });
     }
 
