@@ -162,3 +162,15 @@ Every finished module gets an independent, fresh-context review of its diff agai
   - `ea97697`: the deploy script refuses to broadcast to a local anvil fork that keeps Sepolia's chain id. Verified: it refused on such a fork and wrote no broadcast file; it passes on a fork started with `--chain-id 31337`; the real Sepolia RPC does not serve `anvil_nodeInfo`.
   - `492ce24`: PROOF names the real run's broadcast record and marks the rehearsal file. Nothing links to it.
 - `4affbbd`, `f693e61`, `4225316` and `ea97697` were checked by tests and live runs, not by a third review round.
+- Rule check (rule-checker, fresh context, at `34b8453`): ALL PASS.
+
+  | Rule | Status at module 3 |
+  |---|---|
+  | R1 public repo | secret and public-repo checks pass on 87 tracked files; `.env.example` present; README Quickstart plus the Sepolia run order |
+  | R2 commits | every commit `module-N:`, no trailers, working tree clean, HEAD equals origin/main |
+  | R3 review | this entry, two money rounds and a hostile review; all 15 cited hashes resolve |
+  | R4 core loop | on Sepolia: a swap at each tier with its LP fee, `AgentBlocked` emitted and then the refused swap (status 0), the keeper's score writes, and the prune |
+  | R5 real web3 | `npm run check:deployments`: 26 contract addresses with code on chain 11155111; no mocks in `src/`, `ens/src/`, `agents/src/` or `keeper/src/` (`MockUSDC` is the ENS registrar's own Sepolia payment token) |
+  | R6 scope | deploy, fleet, runner and keeper only; the fleet regrowth moved to module 4, not built early |
+
+  Tests at `34b8453`: 116 local Solidity, 29 TypeScript, typecheck clean. The fork-rehearsal broadcast file stays, marked in PROOF, until the founder answers.
