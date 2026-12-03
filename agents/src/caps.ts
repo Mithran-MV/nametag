@@ -17,8 +17,9 @@ export const CAPS: Record<Label, Cap> = {
   anon: { perSwap: 500_000_000n, swapsPerDay: 300, perDay: 50_000_000_000n }, // 500 / 50,000 ntUSD
 };
 
-// NAMETAG_STATE_DIR lets the tests count in a scratch directory instead of the real one.
-const dir = process.env.NAMETAG_STATE_DIR ? `${process.env.NAMETAG_STATE_DIR.replace(/\/$/, "")}/` : fileURLToPath(new URL("../.state/", import.meta.url));
+// Only the test runner (which sets NODE_TEST_CONTEXT) may count in a scratch directory: anywhere else the
+// real counters apply, so no environment variable can start an agent's day at zero.
+const dir = process.env.NODE_TEST_CONTEXT && process.env.NAMETAG_STATE_DIR ? `${process.env.NAMETAG_STATE_DIR.replace(/\/$/, "")}/` : fileURLToPath(new URL("../.state/", import.meta.url));
 const file = `${dir}usage.json`;
 
 type Usage = Record<string, { swaps: number; usd: string }>; // key: `${day}:${label}`

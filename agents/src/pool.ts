@@ -143,8 +143,10 @@ export function withMargin(estimate: bigint): bigint {
   return estimate + estimate / 5n + 600_000n;
 }
 
-/** A swap never pays more than this per gas; the agent refuses to send above it. */
+/** No transaction pays more than this per gas: it is checked before sending and set as `maxFeePerGas`. */
 export const MAX_GAS_PRICE = 2_000_000_000n; // 2 gwei
+/** The largest price move a swap may accept, in basis points. */
+export const MAX_LIMIT_BPS = 500;
 
 export function nodeOf(name: string): Hex {
   return namehash(name);
@@ -186,8 +188,10 @@ export type SwapResult = {
 /**
  * One swap from the agent's own account. The side named is always ntUSD (token0), so the hook's amount0
  * estimate is exact: exact input when selling ntUSD (`zeroForOne`), exact output when buying it.
- * `limitBps` bounds the price move (a partial fill stops there). `identity` puts the agent's node in
- * hookData. `expectRevert` sends with a fixed gas limit and no estimate, so a refused swap lands on chain.
+ * `limitBps` (required, at most MAX_LIMIT_BPS) bounds the price move, so it also bounds what an
+ * exact-output swap can spend of the other token; a partial fill stops at the limit. `identity` puts the
+ * agent's node in hookData. `expectRevert` sends with a fixed gas limit and no estimate, so a refused
+ * swap lands on chain. Every transaction carries `maxFeePerGas = MAX_GAS_PRICE`.
  */
 export async function swap(opts: {
   label: Label;
@@ -195,12 +199,13 @@ export async function swap(opts: {
   zeroForOne: boolean;
   usd: bigint; // ntUSD base units, 6 decimals
   identity?: Hex;
-  limitBps?: number;
+  limitBps: number;
   expectRevert?: boolean;
 }): Promise<SwapResult> {
   const wallet = walletFor(opts.key);
   const me = wallet.account.address;
   checkCaps(opts.label, opts.usd);
+  if (!(opts.limitBps > 0 && opts.limitBps <= MAX_LIMIT_BPS)) throw new Error(`limitBps must be in (0, ${MAX_LIMIT_BPS}]`);
   const gasPrice = await publicClient.getGasPrice();
   if (gasPrice > MAX_GAS_PRICE) throw new Error(`gas price ${gasPrice} wei is above the agents' ceiling ${MAX_GAS_PRICE}`);
 
@@ -215,19 +220,17 @@ export async function swap(opts: {
   await ensureAllowance(wallet, opts.zeroForOne ? pool.ntUSD : pool.ntETH, opts.zeroForOne ? opts.usd : ethFor(opts.usd, sqrtPriceX96));
 
   const args = [poolKey, params, { takeClaims: false, settleUsingBurn: false }, hookData] as const;
-  let hash: Hash;
-  if (opts.expectRevert) {
-    hash = await wallet.writeContract({ address: d.uniswap.poolSwapTest, abi: swapTestAbi, functionName: "swap", args, gas: 2_000_000n });
-  } else {
-    let estimate: bigint;
+  let gas = 2_000_000n;
+  if (!opts.expectRevert) {
     try {
-      estimate = await publicClient.estimateContractGas({ account: wallet.account, address: d.uniswap.poolSwapTest, abi: swapTestAbi, functionName: "swap", args });
+      gas = withMargin(await publicClient.estimateContractGas({ account: wallet.account, address: d.uniswap.poolSwapTest, abi: swapTestAbi, functionName: "swap", args }));
     } catch (e) {
       throw new Error(`${opts.label}: the swap would revert (${decodeRevert(e)}); not sent`);
     }
-    hash = await wallet.writeContract({ address: d.uniswap.poolSwapTest, abi: swapTestAbi, functionName: "swap", args, gas: withMargin(estimate) });
   }
+  // Counted before sending: a send that fails after the node accepted the transaction still counts.
   recordUse(opts.label, opts.usd);
+  const hash: Hash = await wallet.writeContract({ address: d.uniswap.poolSwapTest, abi: swapTestAbi, functionName: "swap", args, gas, maxFeePerGas: MAX_GAS_PRICE });
   const r = await publicClient.waitForTransactionReceipt({ hash });
   const result: SwapResult = { label: opts.label, hash, block: r.blockNumber, ok: r.status === "success", identity: !!opts.identity, gasUsed: r.gasUsed };
   if (!result.ok) {
@@ -238,10 +241,11 @@ export async function swap(opts: {
   return result;
 }
 
-function priceLimit(sqrtPriceX96: bigint, zeroForOne: boolean, limitBps?: number): bigint {
-  if (limitBps === undefined) return zeroForOne ? MIN_PRICE_LIMIT : MAX_PRICE_LIMIT;
-  // price moves by limitBps => sqrt price moves by about limitBps / 2
+/** The sqrt price after a move of `limitBps` against the swapper, within v4's bounds. */
+export function priceLimit(sqrtPriceX96: bigint, zeroForOne: boolean, limitBps: number): bigint {
   const scaled = (sqrtPriceX96 * BigInt(Math.round(Math.sqrt(1 + (zeroForOne ? -limitBps : limitBps) / 10_000) * 1e9))) / 1_000_000_000n;
+  if (scaled <= MIN_PRICE_LIMIT) return MIN_PRICE_LIMIT;
+  if (scaled >= MAX_PRICE_LIMIT) return MAX_PRICE_LIMIT;
   return scaled;
 }
 
@@ -256,7 +260,7 @@ async function ensureAllowance(wallet: ReturnType<typeof walletFor>, token: Addr
   const have = await publicClient.readContract({ address: token, abi: tokenAbi, functionName: "allowance", args: [me, d.uniswap.poolSwapTest] });
   if (have >= need) return;
   // A bounded allowance: ten swaps of this size, never unlimited.
-  const hash = await wallet.writeContract({ address: token, abi: tokenAbi, functionName: "approve", args: [d.uniswap.poolSwapTest, need * 10n] });
+  const hash = await wallet.writeContract({ address: token, abi: tokenAbi, functionName: "approve", args: [d.uniswap.poolSwapTest, need * 10n], maxFeePerGas: MAX_GAS_PRICE });
   const r = await publicClient.waitForTransactionReceipt({ hash });
   if (r.status !== "success") throw new Error(`approve reverted: ${hash}`);
 }

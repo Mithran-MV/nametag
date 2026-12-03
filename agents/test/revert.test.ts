@@ -40,3 +40,14 @@ test("the gas margin covers the first-touch cases that ran out of gas on Sepolia
   assert.ok(withMargin(48_198n) >= 176_008n);
   assert.ok(withMargin(479_847n) >= 801_477n);
 });
+
+test("the price limit is a move against the swapper, inside v4's bounds", async () => {
+  const { priceLimit } = await import("../src/pool.ts");
+  const p = 1771595571142957102961017161607260n; // the deployed start price
+  const down = priceLimit(p, true, 200); // selling token0 lowers the price
+  const up = priceLimit(p, false, 200);
+  assert.ok(down < p && up > p);
+  // A 2% price move is about a 1% sqrt-price move.
+  assert.ok(Math.abs(Number(down) / Number(p) - Math.sqrt(0.98)) < 1e-6);
+  assert.equal(priceLimit(4295128741n, true, 500), 4295128740n, "clamped to MIN_SQRT_PRICE + 1");
+});

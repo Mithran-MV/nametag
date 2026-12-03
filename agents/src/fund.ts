@@ -10,7 +10,8 @@ import { parseEther, type Address, type Hash } from "viem";
 
 import { writeDeployments } from "../../ens/src/deployments.ts";
 import { deployerKey, fleetKey, publicClient, redact, walletFor } from "../../ens/src/env.ts";
-import { d, fmt, pool, tokenAbi } from "./pool.ts";
+import { holdKey } from "../../ens/src/lock.ts";
+import { d, fmt, MAX_GAS_PRICE, pool, tokenAbi } from "./pool.ts";
 
 const GAS_TARGET = parseEther("0.01");
 // Token targets in base units: ntUSD has 6 decimals, ntETH 18.
@@ -33,10 +34,11 @@ async function topUpToken(token: Address, symbol: string, decimals: number, to: 
   const have = await publicClient.readContract({ address: token, abi: tokenAbi, functionName: "balanceOf", args: [to] });
   if (have * 2n >= target) return;
   const amount = target - have;
-  await mined(`send ${fmt(amount, decimals)} ${symbol}`, await deployer.writeContract({ address: token, abi: tokenAbi, functionName: "transfer", args: [to, amount] }));
+  await mined(`send ${fmt(amount, decimals)} ${symbol}`, await deployer.writeContract({ address: token, abi: tokenAbi, functionName: "transfer", args: [to, amount], maxFeePerGas: MAX_GAS_PRICE }));
 }
 
 async function main() {
+  holdKey("deployer");
   const me = deployer.account.address;
   const [latest, pending] = await Promise.all([
     publicClient.getTransactionCount({ address: me, blockTag: "latest" }),
@@ -47,11 +49,11 @@ async function main() {
   const accounts: Record<string, Address> = {};
   for (const [label, t] of Object.entries(TARGETS)) {
     const account = walletFor(fleetKey(label)).account.address;
-    const known = d.nametag?.agents?.[label]?.account;
+    const known = d.nametag?.agents?.[label]?.account ?? d.nametag?.accounts?.[label];
     if (known && known !== account) throw new Error(`${label}: derived account ${account} is not the one in the deployments file`);
     console.log(`${label} ${account}`);
     if ((await publicClient.getBalance({ address: account })) * 2n < GAS_TARGET) {
-      await mined(`send ${fmt(GAS_TARGET, 18)} Sepolia ETH for gas`, await deployer.sendTransaction({ to: account, value: GAS_TARGET }));
+      await mined(`send ${fmt(GAS_TARGET, 18)} Sepolia ETH for gas`, await deployer.sendTransaction({ to: account, value: GAS_TARGET, maxFeePerGas: MAX_GAS_PRICE }));
     }
     await topUpToken(pool.ntUSD, "ntUSD", 6, account, t.usd);
     await topUpToken(pool.ntETH, "ntETH", 18, account, t.eth);

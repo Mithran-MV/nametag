@@ -20,6 +20,7 @@ import { type Hex } from "viem";
 
 import { dnsEncode } from "../../ens/src/dns.ts";
 import { fleetKey, publicClient, redact, walletFor } from "../../ens/src/env.ts";
+import { holdKey } from "../../ens/src/lock.ts";
 import type { Label } from "./caps.ts";
 import { d, fmt, hookAbi, nodeOf, pool, slot0, stateViewAbi, swap, Tier, usdPerEth, type SwapResult } from "./pool.ts";
 
@@ -97,6 +98,7 @@ async function feeGrowth() {
 }
 
 async function main() {
+  for (const label of Object.keys(keys)) holdKey(label);
   await nothingPending();
   const p = d.nametag!.parent!;
   const params = await publicClient.readContract({ address: pool.hook, abi: hookAbi, functionName: "params" });
@@ -157,7 +159,7 @@ async function main() {
   console.log(`  sniper: blocked, score ${sn.score}, graded ${sn.graded}`);
 
   console.log("6. sniper tries to swap as itself again");
-  log(await swap({ label: "sniper", key: keys.sniper, zeroForOne: true, usd: ntUSD(100), identity: node.sniper, expectRevert: true }), "blocked sniper swaps as itself");
+  log(await swap({ label: "sniper", key: keys.sniper, zeroForOne: true, usd: ntUSD(100), identity: node.sniper, limitBps: 100, expectRevert: true }), "blocked sniper swaps as itself");
 
   const fg1 = await feeGrowth();
   const q128 = 1n << 128n;
