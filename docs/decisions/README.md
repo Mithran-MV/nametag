@@ -3,3 +3,4 @@
 | ADR | Title | Status | Date |
 |---|---|---|---|
 | [0001](ADR-0001-language-per-component.md) | Language per component: Solidity and TypeScript only | accepted | 2026-12-03 |
+| [0002](ADR-0002-module-1-review-fixes.md) | How the hook answers the module 1 review | accepted (on autopilot) | 2026-12-04 |

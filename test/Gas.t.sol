@@ -48,7 +48,8 @@ contract GasTest is NametagFixture {
         console2.log("identity swap (PROBATION)  ", probation);
         console2.log("anon swap grading 3 trades ", grading3);
 
-        // Measured 2026-12-04 in one test transaction (later swaps see some warm storage):
+        // Measured 2026-12-04 00:12 IST, after the review fixes, in one test transaction (later swaps see
+        // some warm storage):
         // +42.7k, +16.1k, +127.7k, +139.6k over the plain pool.
         assertLt(anonFirst - base, 60_000);
         assertLt(anonSame - base, 30_000);
