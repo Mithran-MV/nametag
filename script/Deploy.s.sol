@@ -87,6 +87,7 @@ contract Deploy is Script {
     }
 
     function run() external {
+        _refuseLocalForkUnderPublicId();
         string memory d = vm.readFile("deployments/sepolia.json");
         Ext memory x = _ext(d);
         uint256 pk = _deployerKey();
@@ -136,6 +137,17 @@ contract Deploy is Script {
     }
 
     // ---------------------------------------------------------------- steps
+
+    /// @dev An anvil fork keeps the forked chain's id unless started with `--chain-id`, so a rehearsal's
+    ///      broadcast would land in broadcast/…/11155111/ beside the real run, with receipts that do not
+    ///      exist on Sepolia. Only anvil answers `anvil_nodeInfo`: refuse to broadcast there unless the
+    ///      chain id is anvil's own 31337 (gitignored).
+    function _refuseLocalForkUnderPublicId() internal {
+        if (!vm.isContext(VmSafe.ForgeContext.ScriptBroadcast) || block.chainid == 31337) return;
+        try vm.rpc("anvil_nodeInfo", "[]") returns (bytes memory) {
+            revert("local anvil fork with a public chain id: restart it with --chain-id 31337");
+        } catch {}
+    }
 
     function _hookArgs(Ext memory x, Out memory o, NametagHook.Params memory p) internal pure returns (bytes memory) {
         return abi.encode(
