@@ -121,7 +121,7 @@ contract NametagHook is BaseHook {
     error BackLinkMissing();
     /// @notice Only the account itself can move off the node it is enrolled under.
     error NotTheAccount();
-    /// @notice An identity check ran out of gas; retry with more gas (so `refresh` never unenrolls by mistake).
+    /// @notice `refresh` was called with less than `REFRESH_MIN_GAS` left; retry with more gas.
     error OutOfGas();
     error InvalidParams();
 
@@ -568,12 +568,14 @@ contract NametagHook is BaseHook {
         _unlock();
     }
 
-    /// @notice The least gas `refresh` must have left when it starts. Anyone can call `refresh`, so it
-    ///         must not count a starved lookup as a failed check. `_checkGas` sees an out-of-gas only in
-    ///         the call the hook makes itself; one call further down (the resolver behind the Universal
-    ///         Resolver) the lookup fails with about 1/32 of the gas left. With this minimum, each lookup
-    ///         has over 1.4M gas, far above the ~70-90k a real one costs.
+    /// @notice The least gas `refresh` must have left when it starts. Anyone can call `refresh`, and it
+    ///         counts any failed lookup as a failed check, so a caller must not be able to starve a lookup.
+    ///         With this minimum each lookup gets over 1.4M gas, far above the ~70-90k a real one costs.
     uint256 public constant REFRESH_MIN_GAS = 2_000_000;
+
+    /// @notice The most bytes of a lookup's answer the hook copies. An honest answer is a few hundred
+    ///         bytes. A longer one fails the check, so no resolver can run the hook out of gas with it.
+    uint256 public constant MAX_ANSWER = 1024;
 
     /// @notice Re-runs the name, ENSIP-25, ownership and back-link checks with the stored name and
     ///         unenrolls the node if any fails. Permissionless. Blocks and the record are untouched.
@@ -602,70 +604,84 @@ contract NametagHook is BaseHook {
     }
 
     function _resolvesTo(bytes memory dnsName, bytes32 node, address account) internal view returns (bool) {
-        uint256 g = gasleft();
-        try ensResolver.resolve(dnsName, abi.encodeWithSignature("addr(bytes32)", node)) returns (
-            bytes memory r, address
-        ) {
-            if (r.length != 32) return false;
-            uint256 word = uint256(bytes32(r));
-            return word >> 160 == 0 && address(uint160(word)) == account;
-        } catch {
-            _checkGas(g);
-            return false;
-        }
+        (bool ok, bytes memory r) = _resolve(dnsName, abi.encodeWithSignature("addr(bytes32)", node));
+        return ok && _isAddress(r, account);
     }
 
     function _hasRegistrationRecord(bytes memory dnsName, bytes32 node, uint256 agentId) internal view returns (bool) {
         string memory key = string.concat(_registrationKeyPrefix, Strings.toString(agentId), "]");
-        uint256 g = gasleft();
-        try ensResolver.resolve(dnsName, abi.encodeWithSignature("text(bytes32,string)", node, key)) returns (
-            bytes memory r, address
-        ) {
-            return _isNonEmptyString(r);
-        } catch {
-            _checkGas(g);
-            return false;
-        }
-    }
-
-    /// @dev True if `r` is the ABI encoding of one non-empty string. Checked by hand, because `abi.decode`
-    ///      reverts on a malformed answer, and a resolver could use that to make `refresh` revert.
-    function _isNonEmptyString(bytes memory r) internal pure returns (bool) {
-        if (r.length < 64) return false;
-        uint256 offset;
-        uint256 len;
-        assembly ("memory-safe") {
-            offset := mload(add(r, 32))
-            len := mload(add(r, 64))
-        }
-        return offset == 32 && len != 0 && len <= r.length - 64;
+        (bool ok, bytes memory r) = _resolve(dnsName, abi.encodeWithSignature("text(bytes32,string)", node, key));
+        if (!ok) return false;
+        (bool isString, bytes memory value) = _dynamic(r);
+        return isString && value.length != 0;
     }
 
     function _owns(address account, uint256 agentId) internal view returns (bool) {
-        uint256 g = gasleft();
-        try identityRegistry.ownerOf(agentId) returns (address owner) {
-            return owner == account;
-        } catch {
-            _checkGas(g);
-            return false;
-        }
+        (bool ok, bytes memory r) =
+            _staticcall(address(identityRegistry), abi.encodeCall(IERC8004Identity.ownerOf, (agentId)));
+        return ok && _isAddress(r, account);
     }
 
     function _linksBack(bytes memory dnsName, uint256 agentId) internal view returns (bool) {
-        uint256 g = gasleft();
-        try identityRegistry.getMetadata(agentId, "ens") returns (bytes memory v) {
-            return keccak256(v) == keccak256(bytes(DnsName.toDotted(dnsName)));
-        } catch {
-            _checkGas(g);
-            return false;
+        (bool ok, bytes memory r) =
+            _staticcall(address(identityRegistry), abi.encodeCall(IERC8004Identity.getMetadata, (agentId, "ens")));
+        if (!ok) return false;
+        (bool isBytes, bytes memory v) = _dynamic(r);
+        return isBytes && keccak256(v) == keccak256(bytes(DnsName.toDotted(dnsName)));
+    }
+
+    /// @dev Asks the Universal Resolver and returns the `result` bytes of its `(bytes result, address)`
+    ///      answer.
+    function _resolve(bytes memory dnsName, bytes memory data) internal view returns (bool, bytes memory) {
+        (bool ok, bytes memory r) =
+            _staticcall(address(ensResolver), abi.encodeCall(IUniversalResolver.resolve, (dnsName, data)));
+        if (!ok) return (false, r);
+        return _dynamic(r);
+    }
+
+    /// @dev A static call that copies at most `MAX_ANSWER` bytes of the answer, so a huge return value or
+    ///      revert reason costs the hook nothing. A failed call, or an answer longer than that, is a
+    ///      failed check, never a revert. `refresh`'s minimum gas leaves the callee enough to answer.
+    function _staticcall(address target, bytes memory data) internal view returns (bool ok, bytes memory ret) {
+        uint256 size;
+        assembly ("memory-safe") {
+            ok := staticcall(gas(), target, add(data, 32), mload(data), 0, 0)
+            size := returndatasize()
+        }
+        if (!ok || size > MAX_ANSWER) return (false, "");
+        ret = new bytes(size);
+        assembly ("memory-safe") {
+            returndatacopy(add(ret, 32), 0, size)
         }
     }
 
-    /// @dev A call that failed with less than 1/63 of its gas left most likely ran out of gas. Treating
-    ///      that as a failed check would let anyone unenroll an honest agent by calling `refresh` with
-    ///      too little gas, so revert instead.
-    function _checkGas(uint256 gasBefore) internal view {
-        if (gasleft() <= gasBefore / 63) revert OutOfGas();
+    /// @dev Reads the one dynamic `bytes` or `string` an ABI encoding starts with, checking its offset and
+    ///      length against the bytes actually present (`abi.decode` would revert on a bad answer).
+    function _dynamic(bytes memory enc) internal pure returns (bool, bytes memory out) {
+        uint256 n = enc.length;
+        if (n < 32) return (false, "");
+        uint256 off;
+        assembly ("memory-safe") {
+            off := mload(add(enc, 32))
+        }
+        if (off > n - 32) return (false, "");
+        uint256 len;
+        assembly ("memory-safe") {
+            len := mload(add(add(enc, 32), off))
+        }
+        if (len > n - 32 - off) return (false, "");
+        out = new bytes(len);
+        assembly ("memory-safe") {
+            mcopy(add(out, 32), add(add(enc, 64), off), len)
+        }
+        return (true, out);
+    }
+
+    /// @dev True if `r` is exactly one ABI-encoded address, with clean upper bits, equal to `account`.
+    function _isAddress(bytes memory r, address account) internal pure returns (bool) {
+        if (r.length != 32) return false;
+        uint256 word = uint256(bytes32(r));
+        return word >> 160 == 0 && address(uint160(word)) == account;
     }
 
     function _revertWith(bytes4 selector) internal pure {

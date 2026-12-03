@@ -46,7 +46,7 @@ agent --(swap, hookData = node; submitted by the agent's own account)--> PoolMan
 NametagHook --(fee tier | revert AgentBlocked)--> swap --(LP fee)--> pool LPs
 later block-open prices --(markout vs execution price, after a W-block window)--> agent score + allowance in hook storage
 hook events --(Graded / AgentBlocked)--> keeper --(EAC-delegated setText "nametag.score")--> agent's ENS record (mirror)
-keeper --(AgentBlocked, fleet agent)--> prune that subname; spawn a new agent cloned from the best-graded fleet agent; enroll it
+keeper --(AgentBlocked, fleet agent)--> prune that subname; activate a new agent cloned from the best-graded fleet agent; the runner enrolls it from the clone's own account
 ```
 
 ## 2. The refusal path
@@ -97,12 +97,10 @@ No Rust or Go: no component has a measurable budget that TypeScript misses (ADR-
   5. the ERC-8004 metadata key `ens` for `agentId` equals the name as a dotted UTF-8 string (for example `steady.nametag.eth`), which makes the link two-way, else `BackLinkMissing()`
 
   **Only the account enrolls itself.** `enroll` reverts `NotTheAccount()` unless `msg.sender == account`, before any other check. Every link can be set up without the account's consent: an ERC-8004 entry can be transferred to any account with its `ens` metadata intact, and a name's owner can point it at any account. So without this check, anyone could enroll an account under a name they control, or move it off its node, and then pass that name's bad score or block on to the account (the module 2 review, ADR-0003).
-  **Out of gas is not a failed check.** Nobody may unenroll an honest agent by calling `refresh` with too little gas. Two guards:
-  - `refresh` reverts `OutOfGas()` unless it starts with at least `REFRESH_MIN_GAS` (2,000,000) gas left, so every lookup gets over 1.4M gas. A real lookup costs about 70-90k. This is what stops a lookup being starved one call below the Universal Resolver, where the hook cannot see the out-of-gas.
-  - If a lookup fails with less than 1/63 of its gas left, `enroll` and `refresh` revert `OutOfGas()` rather than treat it as a failed check.
-
-  A lookup whose resolver needs more gas than that minimum allows could still be starved. A name owner who picks such a resolver takes that risk on.
-  **A malformed answer is a failed check, not a revert.** The ENSIP-25 answer is checked by hand to be one non-empty ABI-encoded string. A resolver that answers with bad bytes fails check 3, and cannot make `refresh` revert to keep a stale enrolment alive.
+  **Neither a caller nor a resolver can decide a `refresh`.** Anyone can call it, and any name owner can run their own resolver.
+  - `refresh` reverts `OutOfGas()` unless it starts with at least `REFRESH_MIN_GAS` (2,000,000) gas left, so every lookup gets over 1.4M gas. A real lookup costs about 70-90k. So a caller cannot starve a lookup, even one call below the Universal Resolver, where the hook cannot see the out-of-gas.
+  - Each lookup is a static call. The hook copies the answer only if it is at most `MAX_ANSWER` (1,024) bytes, and decodes it by hand. A failed call, a longer answer or a malformed one is a failed check, never a revert. So a resolver cannot make `refresh` revert to keep a stale enrolment alive, for example by answering with a huge revert reason or return value.
+  - A resolver that needs more gas than the minimum leaves could still be starved. A name owner who picks such a resolver takes that risk on.
 
   Each node, account and agentId has at most one enrolled record: enrolling another unenrolls the old one (`nodeOf[account]` gives an account's node). Re-enrolling the same node with the same account and agentId keeps its record; any other combination starts a new record.
   - **A bad record follows each part of the identity.** The record enrolled starts at the lowest of its own score and the scores of the latest records for its node, its account and its agentId; a positive score is not carried over. So changing the agentId, the account or the node does not reset a negative score. Since each part has one enrolled record, the latest record is the only one that can still be graded. If any of those latest records is blocked through any of its parts, enrolling reverts `PreviouslyBlocked()`.
@@ -147,7 +145,8 @@ No Rust or Go: no component has a measurable budget that TypeScript misses (ADR-
   - on `Graded`, writes `nametag.score = "<score>/<graded>"` to the agent's record
   - on `AgentBlocked` for a fleet agent:
     - clears that subname's records and calls `refresh`
-    - spawns a new fleet agent **cloned from the best-graded fleet agent's strategy** (for example `steady-2`), with a fresh account, ERC-8004 entry and records, and enrolls it
+    - spawns a new fleet agent **cloned from the best-graded fleet agent's strategy** (for example `steady-2`). It has a fresh account, ERC-8004 entry, subname and records, provisioned ahead by `ens:setup`, so the server never needs the deployer key. Only an account can enroll itself, so the agent runner, which holds the clone's key, calls `enroll` from the clone's own account and starts it trading
+    - the server holds only the keeper's key and the fleet keys, never the deployer key. Any role the keeper needs, such as the score setter or pruning a subname, is granted to the keeper's own key through Enhanced Access Control
 
     The fleet prunes the weak and regrows from the strong. It never re-spawns the blocked strategy under a new name.
 - **`agents/`** are scripted actors. Each has its own key and nonce sequence, plus a per-day swap count and notional cap in code. All swap from their own EOA (the identity binds the submitting account).

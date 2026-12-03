@@ -76,9 +76,42 @@ contract RefreshLookupsTest is Test {
     /// A resolver that answers the ENSIP-25 lookup with bytes that are not a valid string must not make
     /// `refresh` revert, which would keep a stale enrolment alive. The answer counts as no record.
     function test_refreshTreatsAMalformedTextAnswerAsNoRecord() public {
-        resolver.setMalformedText(true);
+        resolver.setMode(CostlyResolver.Mode.MalformedText);
         hook.refresh(node);
         assertFalse(hook.agentOf(node).enrolled);
+    }
+
+    /// Review finding (module 2, second round): a resolver answering with a huge return value or revert
+    /// reason, sized to the gas left, ran the Universal Resolver out of gas, and the hook's old 1/63 check
+    /// turned that into a revert of `refresh` at any gas limit, so the stale enrolment stayed. With the
+    /// minimum gas in place, any failed lookup is now a failed check.
+    function test_aReturnBombIsAFailedCheckAtAnyGas() public {
+        _bombAtSeveralGasLimits(CostlyResolver.Mode.ReturnBomb);
+    }
+
+    function test_aRevertBombIsAFailedCheckAtAnyGas() public {
+        _bombAtSeveralGasLimits(CostlyResolver.Mode.RevertBomb);
+    }
+
+    /// The hook copies at most `MAX_ANSWER` bytes of any answer, so an answer too big for it to copy cannot
+    /// make it run out of gas. A longer answer, even a valid one, is a failed check.
+    function test_anAnswerLongerThanTheHookReadsIsAFailedCheck() public {
+        resolver.setMode(CostlyResolver.Mode.LongText);
+        hook.refresh(node);
+        assertFalse(hook.agentOf(node).enrolled);
+    }
+
+    function _bombAtSeveralGasLimits(CostlyResolver.Mode mode) internal {
+        hook.refresh(node); // an honest refresh first, so storage is warm and the gas sizes repeat
+        resolver.setMode(mode);
+        uint256[4] memory limits = [uint256(2_100_000), 5_000_000, 15_000_000, 29_000_000];
+        uint256 snap = vm.snapshotState();
+        for (uint256 i; i < limits.length; ++i) {
+            (bool ok,) = address(hook).call{gas: limits[i]}(abi.encodeCall(NametagHook.refresh, (node)));
+            assertTrue(ok, "a resolver made refresh revert");
+            assertFalse(hook.agentOf(node).enrolled, "a resolver kept a stale enrolment alive");
+            vm.revertToState(snap);
+        }
     }
 
     function _params() internal pure returns (NametagHook.Params memory) {

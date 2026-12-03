@@ -243,7 +243,14 @@ async function setUpAgent(d: Deployments, parent: { name: string; resolver: Addr
   if (agentId === undefined) {
     const held = await publicClient.readContract({ address: d.erc8004.identityRegistry, abi: identityRegistryAbi, functionName: "balanceOf", args: [account] });
     if (held !== 0n) {
-      throw new Error(`${account} already holds ${held} ERC-8004 entr${held === 1n ? "y" : "ies"} not saved for ${label}; put its agentId in deployments/sepolia.json (nametag.agents.${label}.agentId) and rerun`);
+      // Anyone can transfer an ERC-8004 entry to this account, and an entry carries its record in the
+      // hook (a negative score or a block follows its agentId), so never adopt one we did not register.
+      throw new Error(
+        `${account} already holds ${held} ERC-8004 entr${held === 1n ? "y" : "ies"} not saved for ${label}. ` +
+          `If this script registered it (look for its Registered event from ${account}), put its agentId in deployments/sepolia.json ` +
+          `(nametag.agents.${label}.agentId) and rerun. If anyone else sent it, do not adopt it: its record in the hook can carry ` +
+          `a negative score or a block. Use a new agent label instead.`,
+      );
     }
     const card = { type: "https://eips.ethereum.org/EIPS/eip-8004#registration-v1", name, description: `Nametag demo agent: ${ROLES[label] ?? "fleet agent"}`, endpoints: [{ name: "ENS", endpoint: name }, { name: "MCP", endpoint: `${LIVE_URL}/mcp` }] };
     const agentURI = `data:application/json;base64,${Buffer.from(JSON.stringify(card)).toString("base64")}`;
