@@ -15,3 +15,8 @@ out/
 cache/
 broadcast/*/31337/
 .DS_Store
+
+# Dry runs of script/Deploy.s.sol on a local fork
+deployments/*.dryrun.json
+broadcast/**/dry-run/
+broadcast/**/*.recovery.lock

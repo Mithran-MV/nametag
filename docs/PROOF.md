@@ -6,6 +6,14 @@ Everything a judge needs to verify the claims in under a minute. Run `node scrip
 ## Deployed
 | Network | Contract | Address | Verified |
 |---|---|---|---|
+| Sepolia | `NametagHook` (address mined for its three permission flags) | [0x6c41cEF8…E0C0](https://sepolia.etherscan.io/address/0x6c41cEF8c9a281898dea8a890d94E3B6C3c3E0C0#code) | Etherscan, and [Sourcify](https://sourcify.dev/server/v2/contract/11155111/0x6c41cEF8c9a281898dea8a890d94E3B6C3c3E0C0) exact match |
+| Sepolia | ntUSD test token (6 decimals), token0 | [0xa3207140…2941](https://sepolia.etherscan.io/address/0xa32071409e8874dB0C1116a4eD69666e03a42941#code) | Etherscan and Sourcify |
+| Sepolia | ntETH test token (18 decimals), token1 | [0xFA839228…2762](https://sepolia.etherscan.io/address/0xFA8392285be9eE5cBC0EbB1Ef227216CeE0e2762#code) | Etherscan and Sourcify |
+
+Deploy transactions (`script/Deploy.s.sol`; each receipt has status 1, checked with `cast receipt`):
+- hook deployed through the CREATE2 deployer proxy, block 12265066: [0x693207cb…](https://sepolia.etherscan.io/tx/0x693207cb283ad94b85599b947eeedf51515b51f0cb55a4dd5ee90b5d74fefe45)
+- pool initialised at 1 ntETH = 2,000 ntUSD and seeded with full-range liquidity (about 2,000,000 ntUSD and 1,000 ntETH, PositionManager token 42900), in one multicall, block 12265072: [0x77220b8c…](https://sepolia.etherscan.io/tx/0x77220b8cea1d24fdc087f31c834e10c58dea5679c7423660b9719fa139498524)
+- To check the pool with no keys: `cast call <StateView> 'getLiquidity(bytes32)(uint128)' <poolId>`, with both values in `deployments/sepolia.json`, returns 44721359549995793.
 ## It moves value
 ## Refusal
 ## Per partner

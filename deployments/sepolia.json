@@ -18,9 +18,16 @@
   "uniswap": {
     "poolManager": "0xE03A1074c86CFeDd5C142C4F04F1a1536e203543",
     "positionManager": "0x429ba70129df741B2Ca2a85BC3A2a3328e5c09b4",
+    "stateView": "0xe1dd9c3fa50edb962e442f60dfbc432e24537e4c",
+    "permit2": "0x000000000022D473030F116dDEE9F6B43aC78BA3",
     "poolSwapTest": "0x9b6b46e2c869aa39918db7f52f5557fe577b6eee",
     "poolModifyLiquidityTest": "0x0c478023803a644c94c4ce1c1e7b9a087e411b0a",
-    "create2Deployer": "0x4e59b44847b379578588920cA78FbF26c0B4956C"
+    "create2Deployer": "0x4e59b44847b379578588920cA78FbF26c0B4956C",
+    "universalRouters": [
+      "0x7E4f6c5e954Da5c61B3423D81E2277431Ac043f3",
+      "0x7dfd4f31be6814d2906bde155c3e1b146eac1468",
+      "0x3A9D48AB9751398BbFa63ad67599Bb04e4BdF98b"
+    ]
   },
   "nametag": {
     "parent": {
@@ -37,6 +44,20 @@
         "agentId": "11532",
         "setupBlock": "12264830"
       }
+    },
+    "pool": {
+      "currency0": "0xa32071409e8874dB0C1116a4eD69666e03a42941",
+      "currency1": "0xFA8392285be9eE5cBC0EbB1Ef227216CeE0e2762",
+      "deployBlock": 12265066,
+      "fee": 8388608,
+      "hook": "0x6c41cEF8c9a281898dea8a890d94E3B6C3c3E0C0",
+      "minAmount0": "1000000",
+      "ntETH": "0xFA8392285be9eE5cBC0EbB1Ef227216CeE0e2762",
+      "ntUSD": "0xa32071409e8874dB0C1116a4eD69666e03a42941",
+      "poolId": "0x58c81bf9a8fe586f0835c8e03781d35dd618817ab6d78e016c91ce8b5c2f62d1",
+      "positionTokenId": "42900",
+      "sqrtPriceX96": "1771595571142957102961017161607260",
+      "tickSpacing": 60
     }
   }
 }
