@@ -182,15 +182,75 @@ contract BlockingTest is NametagFixture {
         assertEq(hook.pendingCount(), 0);
     }
 
-    function test_accountBlockedThroughAnOldNodeIsRefusedUnderItsNewNode() public {
-        _queueToxicSells(2); // queued as STEADY
-        hook.enrollForTest(SNIPER, steady, SNIPER_ID); // steady moves to a new node before grading
-        _closeAndGrade(); // STEADY's record is blocked, and with it the account
-        assertTrue(hook.blockedAccount(steady));
-        vm.expectRevert(
-            _hookRevert(IHooks.beforeSwap.selector, abi.encodeWithSelector(NametagErrors.AgentBlocked.selector, SNIPER))
-        );
-        _swap(steady, true, -int256(ONE), _id(SNIPER));
+    // ---------------------------------------------------------------- re-enrolment keeps a bad record
+
+    /// Review finding: re-enrolling with a new agentId or account, or moving the account to a new node,
+    /// started a fresh record at score 0. A new record now starts at the lowest score of the latest
+    /// records sharing its node, account or agentId, never above 0.
+    function test_newAgentIdForTheSameNodeKeepsANegativeScore() public {
+        _oneToxicGrade();
+        hook.enrollForTest(STEADY, steady, FRESH_ID);
+        assertEq(hook.agentOf(STEADY).agentId, FRESH_ID);
+        assertEq(hook.agentOf(STEADY).score, -3);
+        assertEq(hook.agentOf(STEADY).graded, 0);
+    }
+
+    function test_newAccountForTheSameNodeKeepsANegativeScore() public {
+        _oneToxicGrade();
+        hook.enrollForTest(STEADY, fresh, FRESH_ID);
+        assertEq(hook.agentOf(STEADY).account, fresh);
+        assertEq(hook.agentOf(STEADY).score, -3);
+    }
+
+    function test_sameAccountUnderANewNodeKeepsANegativeScore() public {
+        _oneToxicGrade();
+        hook.enrollForTest(FRESH, steady, FRESH_ID);
+        assertEq(hook.agentOf(FRESH).score, -3);
+    }
+
+    function test_sameAgentIdUnderANewNodeAndAccountKeepsANegativeScore() public {
+        _oneToxicGrade();
+        hook.enrollForTest(FRESH, fresh, STEADY_ID);
+        assertEq(hook.agentOf(FRESH).score, -3);
+    }
+
+    function test_movingBackToAnOldRecordKeepsTheWorseScore() public {
+        hook.enrollForTest(FRESH, steady, FRESH_ID); // steady leaves STEADY (score 0) for FRESH
+        _queueToxicSells(1, FRESH);
+        _closeAndGrade();
+        assertEq(hook.agentOf(FRESH).score, -3);
+        hook.enrollForTest(STEADY, steady, STEADY_ID); // back to the old record
+        assertEq(hook.agentOf(STEADY).score, -3);
+    }
+
+    function test_aPositiveScoreIsNotCarriedOver() public {
+        _swap(steady, true, -int256(ONE / 100), _id(STEADY));
+        for (uint256 i; i < W + 1; ++i) {
+            _nextBlock();
+            hook.checkpoint();
+        }
+        assertEq(hook.agentOf(STEADY).score, 1);
+        hook.enrollForTest(FRESH, steady, FRESH_ID);
+        assertEq(hook.agentOf(FRESH).score, 0);
+    }
+
+    /// A toxic grade still in the queue would land on the record the agent left. So moving is refused
+    /// until every record sharing the new record's node, account or agentId has no trades queued.
+    function test_revertsTradesPending_movingWithTradesQueued() public {
+        _swap(steady, true, -int256(ONE / 100), _id(STEADY));
+        vm.expectRevert(NametagHook.TradesPending.selector);
+        hook.enrollForTest(FRESH, steady, FRESH_ID); // same account
+        vm.expectRevert(NametagHook.TradesPending.selector);
+        hook.enrollForTest(STEADY, fresh, FRESH_ID); // same node
+        vm.expectRevert(NametagHook.TradesPending.selector);
+        hook.enrollForTest(FRESH, fresh, STEADY_ID); // same agentId
+
+        for (uint256 i; i < W + 1; ++i) {
+            _nextBlock();
+            hook.checkpoint(); // the trade is graded
+        }
+        hook.enrollForTest(FRESH, steady, FRESH_ID);
+        assertEq(hook.nodeOf(steady), FRESH);
     }
 
     // ---------------------------------------------------------------- helpers
@@ -198,8 +258,12 @@ contract BlockingTest is NametagFixture {
     /// `n` small toxic sells by steady in block b, a 4% drop in block b+1, and block-open prices up to
     /// block b+W. Their windows close at the next block's first price. Nothing is graded yet.
     function _queueToxicSells(uint256 n) internal {
+        _queueToxicSells(n, STEADY);
+    }
+
+    function _queueToxicSells(uint256 n, bytes32 node) internal {
         for (uint256 i; i < n; ++i) {
-            _swap(steady, true, -int256(ONE / 100), _id(STEADY));
+            _swap(steady, true, -int256(ONE / 100), _id(node));
         }
         _nextBlock();
         hook.checkpoint();
@@ -215,6 +279,13 @@ contract BlockingTest is NametagFixture {
         _nextBlock();
         hook.checkpoint();
         hook.grade(100);
+    }
+
+    function _oneToxicGrade() internal {
+        _queueToxicSells(1);
+        _closeAndGrade();
+        assertEq(hook.agentOf(STEADY).score, -3);
+        assertEq(hook.agentOf(STEADY).pending0, 0);
     }
 
     function _block() internal {

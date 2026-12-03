@@ -104,6 +104,8 @@ contract NametagHook is BaseHook {
     error WrongPool();
     error Locked();
     error PreviouslyBlocked();
+    /// @notice A record sharing the new record's node, account or agentId still has trades queued.
+    error TradesPending();
     error NameNotResolved();
     error InvalidParams();
 
@@ -149,6 +151,10 @@ contract NametagHook is BaseHook {
     Agent[] internal _agents;
     mapping(bytes32 node => uint256 idxPlusOne) public nodeToIdx;
     mapping(address account => bytes32 node) public nodeOf;
+    /// @dev The latest record each account and each agentId was enrolled under (index + 1). With
+    ///      `nodeToIdx`, these are the records a new enrolment inherits a negative score from.
+    mapping(address account => uint256 idxPlusOne) internal _lastIdxOfAccount;
+    mapping(uint256 agentId => uint256 idxPlusOne) internal _lastIdxOfAgentId;
     // Never cleared.
     mapping(bytes32 node => bool) public blockedNode;
     mapping(address account => bool) public blockedAccount;
@@ -508,35 +514,57 @@ contract NametagHook is BaseHook {
     /// @dev Records `node` as enrolled to `account` and `agentId`. The public `enroll` (module 2) runs the
     ///      ENS and ERC-8004 checks first. Re-enrolling the same identity keeps its record; a different
     ///      account or agentId for the node starts a new record. One node per account.
+    ///      A negative score follows each part of the identity: the record enrolled starts at the lowest
+    ///      of its own score and the scores of the latest records for its node, account and agentId,
+    ///      never above 0 from them. Moving to another record reverts `TradesPending` while any of those
+    ///      records still has trades queued, so no grade lands on a record the agent has left.
     function _enroll(bytes32 node, address account, uint256 agentId, bytes memory dnsName) internal {
         if (node == bytes32(0) || account == address(0)) revert NameNotResolved();
         if (blockedNode[node] || blockedAccount[account] || blockedAgentId[agentId]) revert PreviouslyBlocked();
 
+        uint256 idx = nodeToIdx[node];
+        if (idx != 0) {
+            Agent storage cur = _agents[idx - 1];
+            if (cur.account != account || cur.agentId != agentId) idx = 0; // a new record for this node
+        }
+        int32 inherited = _inherit(idx, nodeToIdx[node]);
+        inherited = _min(inherited, _inherit(idx, _lastIdxOfAccount[account]));
+        inherited = _min(inherited, _inherit(idx, _lastIdxOfAgentId[agentId]));
+
         bytes32 prev = nodeOf[account];
         if (prev != bytes32(0) && prev != node) _unenroll(prev);
 
-        uint256 idx = nodeToIdx[node];
+        Agent storage a;
         if (idx != 0) {
-            Agent storage a = _agents[idx - 1];
-            if (a.account == account && a.agentId == agentId) {
-                a.enrolled = true;
-                a.dnsName = dnsName;
-                nodeOf[account] = node;
-                emit Enrolled(node, account, agentId);
-                return;
-            }
+            a = _agents[idx - 1];
+            if (inherited < a.score) a.score = inherited;
+        } else {
             _unenroll(node);
+            a = _agents.push();
+            a.node = node;
+            a.account = account;
+            a.agentId = agentId;
+            a.score = inherited;
+            idx = _agents.length;
+            nodeToIdx[node] = idx;
         }
-
-        Agent storage fresh = _agents.push();
-        fresh.node = node;
-        fresh.account = account;
-        fresh.agentId = agentId;
-        fresh.enrolled = true;
-        fresh.dnsName = dnsName;
-        nodeToIdx[node] = _agents.length;
+        a.enrolled = true;
+        a.dnsName = dnsName;
         nodeOf[account] = node;
+        _lastIdxOfAccount[account] = idx;
+        _lastIdxOfAgentId[agentId] = idx;
         emit Enrolled(node, account, agentId);
+    }
+
+    /// @dev The score a record enrolled as `target` (index + 1, 0 for a new record) takes from the earlier
+    ///      record `other`: its score if negative, else 0. Reverts `TradesPending` if `other` is a
+    ///      different record with trades queued. A blocked `other` cannot reach here: it shares the
+    ///      node, account or agentId, which `PreviouslyBlocked` has already refused.
+    function _inherit(uint256 target, uint256 other) internal view returns (int32) {
+        if (other == 0 || other == target) return 0;
+        Agent storage o = _agents[other - 1];
+        if (o.pending0 != 0) revert TradesPending();
+        return o.score < 0 ? o.score : int32(0);
     }
 
     /// @dev Clears the node's enrollment. Its record and any blocks stay.
@@ -616,6 +644,10 @@ contract NametagHook is BaseHook {
     }
 
     // ------------------------------------------------------------------ math helpers
+
+    function _min(int32 a, int32 b) internal pure returns (int32) {
+        return a < b ? a : b;
+    }
 
     function _abs(int128 x) internal pure returns (uint128) {
         return x < 0 ? uint128(uint256(-int256(x))) : uint128(x);

@@ -96,7 +96,9 @@ No Rust or Go: no component has a measurable budget that TypeScript misses (ADR-
   4. `identityRegistry.ownerOf(agentId) == account`
   5. the ERC-8004 metadata key `ens` for `agentId` equals the name, which makes the link two-way
 
-  One node per account (`nodeOf[account]`). Re-enrolling the same node with the same account keeps its record.
+  One node per account (`nodeOf[account]`). Re-enrolling the same node with the same account and agentId keeps its record; any other combination starts a new record.
+  - **A bad record follows each part of the identity.** The record enrolled starts at the lowest of its own score and the scores of the latest records for its node, its account and its agentId; a positive score is not carried over. So changing the agentId, the account or the node does not reset a negative score.
+  - **No moving with trades queued.** Enrolling into a different record than those latest records reverts `TradesPending()` while any of them has trades queued (`pending0 > 0`), so no grade can land on a record the agent has left. The wait is at most one window plus grading.
   - **Measured 2026-12-03 (docs/FACTS.md):** `UniversalResolverV2.resolve` answers `addr` for an ENSv2 name with an on-chain resolver by plain `eth_call`, with no CCIP-Read, for about 90k gas including the 21k base. Names whose resolver needs CCIP-Read cannot enroll.
 - **`refresh(bytes32 node)`** is permissionless (and `Locked()` inside a swap). It re-runs checks 2–5 with the stored name. On failure it unenrolls the node (`Unenrolled`). Blocked state is untouched.
 - **`checkpoint()`** is permissionless (and `Locked()` inside a swap). It records the current block's open price if no swap has yet, then grades up to `K` entries, like a swap. The keeper calls it each block during the demo, so windows close and get graded even when nobody trades.
@@ -114,7 +116,7 @@ No Rust or Go: no component has a measurable budget that TypeScript misses (ADR-
   - `Graded(bytes32 indexed node, bool toxic, int32 score, uint32 graded, uint128 allowance)`
   - `GradeExpired(bytes32 indexed node)`
   - `AgentBlocked(bytes32 indexed node)`
-- **Errors:** `AgentBlocked(bytes32 node)`, `WrongPool()`, `Locked()`, `PreviouslyBlocked()`, `NameNotResolved()`, `RegistryLinkMissing()`, `AgentNotOwned()`, `BackLinkMissing()`. `AgentBlocked` is declared in a `NametagErrors` library, because Solidity forbids an error and an event with the same name in one contract; its selector and ABI entry are unchanged. `InvalidParams()` rejects constructor parameters that would break grading (for example `R < W + 2` or `C == 0`).
+- **Errors:** `AgentBlocked(bytes32 node)`, `WrongPool()`, `Locked()`, `PreviouslyBlocked()`, `TradesPending()`, `NameNotResolved()`, `RegistryLinkMissing()`, `AgentNotOwned()`, `BackLinkMissing()`. `AgentBlocked` is declared in a `NametagErrors` library, because Solidity forbids an error and an event with the same name in one contract; its selector and ABI entry are unchanged. `InvalidParams()` rejects constructor parameters that would break grading (for example `R < W + 2` or `C == 0`).
 
 **`TestToken`** (two instances, both labelled stand-ins)
 - ntUSD (6 decimals) and ntETH (18 decimals). OpenZeppelin ERC-20 with a public `mint(address to)` that sends a fixed faucet amount. Each address can claim at most once per 24 hours.
