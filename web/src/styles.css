@@ -1,0 +1,788 @@
+/* Nametag: a conference name badge is the page's one ornament; tier colour carries meaning everywhere. */
+:root {
+  --paper: #edf0f4;
+  --sheet: #ffffff;
+  --ink: #15213b;
+  --ink-2: #4b5670;
+  --rule: #c8d0dc;
+  --anon: #737d90;
+  --probation: #e0a106;
+  --verified: #2f6fed;
+  --trusted: #1d8757;
+  --blocked: #cf3a40;
+  --focus: #15213b;
+  --radius-badge: 14px;
+  --radius-control: 8px;
+  --sans: "Atkinson Hyperlegible", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --marker: "Permanent Marker", "Marker Felt", "Comic Sans MS", cursive;
+  color-scheme: light;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 106.25%; /* 17px */
+  line-height: 1.55;
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+a {
+  color: var(--ink);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+a:hover {
+  text-decoration-thickness: 2px;
+}
+
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+
+h1,
+h2,
+h3 {
+  line-height: 1.1;
+  margin: 0;
+  font-weight: 700;
+}
+
+code,
+.code,
+.mono-break {
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 0.86em;
+}
+.mono-break {
+  overflow-wrap: anywhere;
+}
+
+/* ---------------------------------------------------------------- frame */
+
+.topbar,
+main,
+.footer {
+  max-width: 1160px;
+  margin: 0 auto;
+  padding-left: clamp(18px, 4vw, 40px);
+  padding-right: clamp(18px, 4vw, 40px);
+}
+
+.topbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 18px;
+  padding-top: 22px;
+  padding-bottom: 8px;
+}
+.wordmark {
+  font-weight: 700;
+  font-size: 1.15rem;
+  letter-spacing: -0.01em;
+}
+.topbar-meta {
+  color: var(--ink-2);
+  font-size: 0.9rem;
+}
+
+.page-error {
+  max-width: 1080px;
+  margin: 12px auto;
+}
+
+/* ---------------------------------------------------------------- hero */
+
+.hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(300px, 0.75fr);
+  gap: clamp(28px, 5vw, 72px);
+  align-items: start;
+  padding: clamp(28px, 6vw, 72px) 0 clamp(40px, 6vw, 80px);
+}
+
+h1 {
+  font-size: clamp(2.5rem, 5.6vw, 4.4rem);
+  letter-spacing: -0.025em;
+  line-height: 1;
+  max-width: 12ch;
+}
+
+.lede {
+  font-size: 1.12rem;
+  max-width: 60ch;
+  margin: 22px 0 26px;
+}
+
+/* The fee ladder: the hook's tiers, a colour band each, fees read from chain. */
+.ladder {
+  border-collapse: collapse;
+  width: 100%;
+  max-width: 640px;
+  font-size: 0.95rem;
+}
+.ladder caption {
+  text-align: left;
+  color: var(--ink-2);
+  font-size: 0.88rem;
+  padding-bottom: 6px;
+}
+.ladder th,
+.ladder td {
+  padding: 7px 10px 7px 0;
+  border-top: 1px solid var(--rule);
+  text-align: left;
+  vertical-align: baseline;
+}
+.ladder th {
+  font-weight: 700;
+  white-space: nowrap;
+}
+.ladder-band {
+  display: inline-block;
+  width: 22px;
+  height: 12px;
+  border-radius: 3px;
+  margin-right: 10px;
+  background: var(--tier);
+  vertical-align: -1px;
+}
+.ladder-fee {
+  font-weight: 700;
+  white-space: nowrap;
+}
+.ladder-rule {
+  color: var(--ink-2);
+}
+
+.tier-anon {
+  --tier: var(--anon);
+  --on-tier: #fff;
+}
+.tier-probation {
+  --tier: var(--probation);
+  --on-tier: var(--ink);
+}
+.tier-verified {
+  --tier: var(--verified);
+  --on-tier: #fff;
+}
+.tier-trusted {
+  --tier: var(--trusted);
+  --on-tier: #fff;
+}
+.tier-blocked {
+  --tier: var(--blocked);
+  --on-tier: #fff;
+}
+
+.demo {
+  margin: 0 0 36px;
+}
+.demo-title {
+  font-size: 1.3rem;
+}
+.demo-note {
+  margin: 6px 0 14px;
+  max-width: 58ch;
+}
+.demo-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.demo-button-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-width: 340px;
+}
+.demo-off {
+  font-size: 0.85rem;
+  color: var(--ink-2);
+}
+.demo-limits {
+  font-size: 0.88rem;
+  color: var(--ink-2);
+  margin: 12px 0 0;
+}
+
+/* ---------------------------------------------------------------- buttons and fields */
+
+.button {
+  font: inherit;
+  font-weight: 700;
+  color: #fff;
+  background: var(--ink);
+  border: 2px solid var(--ink);
+  border-radius: var(--radius-control);
+  padding: 11px 18px;
+  cursor: pointer;
+  line-height: 1.2;
+  transition: transform 120ms ease, background-color 120ms ease;
+}
+.button:hover:not(:disabled) {
+  background: #22304f;
+}
+.button:active:not(:disabled) {
+  transform: translateY(1px);
+}
+.button:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+.button-demo {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 18px 13px 13px;
+  background: var(--sheet);
+  color: var(--ink);
+  border-color: var(--ink);
+}
+.button-demo:hover:not(:disabled) {
+  background: #f6f8fb;
+}
+.button-band {
+  width: 10px;
+  align-self: stretch;
+  border-radius: 3px;
+  background: var(--tier);
+}
+.button-quiet {
+  background: transparent;
+  color: var(--ink);
+  border-color: var(--rule);
+  font-weight: 400;
+}
+.button-quiet:hover:not(:disabled) {
+  background: var(--sheet);
+}
+.button-small {
+  padding: 6px 12px;
+  font-size: 0.9rem;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.9rem;
+  color: var(--ink-2);
+}
+.field input {
+  font: inherit;
+  font-size: 1rem;
+  color: var(--ink);
+  background: var(--sheet);
+  border: 2px solid var(--rule);
+  border-radius: var(--radius-control);
+  padding: 9px 12px;
+  min-width: 0;
+}
+.field input:focus-visible {
+  border-color: var(--ink);
+  outline-offset: 1px;
+}
+
+.notice {
+  color: var(--ink-2);
+  margin: 12px 0;
+}
+.notice-error {
+  color: #9d1f25;
+  font-weight: 700;
+}
+
+/* ---------------------------------------------------------------- the badge */
+
+.badge {
+  margin: 0;
+  background: var(--sheet);
+  border-radius: var(--radius-badge);
+  overflow: hidden;
+  width: 100%;
+  max-width: 300px;
+  box-shadow:
+    0 0 0 1px rgba(21, 33, 59, 0.1),
+    0 14px 28px -18px rgba(21, 33, 59, 0.55);
+  display: flex;
+  flex-direction: column;
+}
+.badge-band {
+  background: var(--tier);
+  color: var(--on-tier);
+  padding: 12px 16px 10px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  line-height: 1;
+}
+.badge-hello {
+  font-weight: 700;
+  font-size: 1.9rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.badge-my {
+  font-size: 0.85rem;
+  margin-top: 4px;
+}
+.badge-body {
+  padding: 16px 16px 12px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+.badge-name {
+  font-family: var(--marker);
+  font-size: 2.4rem;
+  line-height: 1.05;
+  color: var(--ink);
+  position: relative;
+  overflow-wrap: anywhere;
+}
+.badge-full {
+  font-size: 0.82rem;
+  color: var(--ink-2);
+}
+.badge-foot {
+  border-top: 6px solid var(--tier);
+  padding: 8px 12px 10px;
+  text-align: center;
+  font-weight: 700;
+  font-size: 0.92rem;
+}
+.badge-blank .badge-name {
+  color: #a7afbd;
+}
+.tier-blocked .badge-name::after {
+  content: "";
+  position: absolute;
+  left: -6%;
+  right: -6%;
+  top: 52%;
+  height: 0.16em;
+  background: var(--blocked);
+  border-radius: 99px;
+  transform: rotate(-4deg);
+}
+.badge-lg {
+  max-width: 340px;
+}
+.badge-lg .badge-name {
+  font-size: 3rem;
+}
+.badge-sm {
+  max-width: 230px;
+}
+.badge-sm .badge-hello {
+  font-size: 1.35rem;
+}
+.badge-sm .badge-name {
+  font-size: 1.8rem;
+}
+.badge-sm .badge-body {
+  padding: 12px 12px 8px;
+}
+
+/* The one moment of motion: a confirmed swap's badge is pressed on like a sticker. */
+.badge-stamp {
+  animation: stamp 520ms cubic-bezier(0.2, 0.9, 0.25, 1.2) both;
+}
+@keyframes stamp {
+  from {
+    transform: rotate(-5deg) scale(1.08);
+    opacity: 0;
+  }
+  to {
+    transform: rotate(-1.5deg) scale(1);
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .badge-stamp {
+    animation: none;
+  }
+  .button {
+    transition: none;
+  }
+}
+
+/* ---------------------------------------------------------------- receipt */
+
+.receipt {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 16px;
+  padding-top: 8px;
+}
+.receipt .badge {
+  transform: rotate(-1.5deg);
+}
+.receipt-kicker {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: 0.92rem;
+}
+.receipt-head {
+  font-weight: 700;
+  font-size: 1.15rem;
+  margin: 0;
+  max-width: 30ch;
+}
+.receipt-status {
+  margin: 0;
+  max-width: 40ch;
+}
+.receipt-failed {
+  color: #9d1f25;
+  font-weight: 700;
+}
+.receipt-tx {
+  margin: 0;
+  font-size: 0.92rem;
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 6px 18px;
+  margin: 0;
+}
+.facts dt {
+  color: var(--ink-2);
+}
+.facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* ---------------------------------------------------------------- sections */
+
+.section {
+  border-top: 2px solid var(--ink);
+  padding: 28px 0 56px;
+}
+.section-head {
+  display: grid;
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+  gap: 8px 48px;
+  margin-bottom: 24px;
+}
+.section-head h2 {
+  font-size: clamp(1.5rem, 2.6vw, 2rem);
+  letter-spacing: -0.01em;
+}
+.section-head p {
+  margin: 0;
+  max-width: 62ch;
+  color: var(--ink-2);
+}
+
+.stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0;
+  margin: 0 0 22px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-control);
+  background: var(--sheet);
+}
+.stats > div {
+  padding: 14px 16px;
+  border-left: 1px solid var(--rule);
+}
+.stats > div:first-child {
+  border-left: none;
+}
+.stats dt {
+  font-size: 0.85rem;
+  color: var(--ink-2);
+}
+.stats dd {
+  margin: 4px 0 0;
+  font-weight: 700;
+  font-size: 1.12rem;
+}
+
+/* ---------------------------------------------------------------- feed */
+
+.table-wrap {
+  overflow-x: auto;
+  background: var(--sheet);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-control);
+}
+.feed {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 0.93rem;
+}
+.feed th {
+  text-align: left;
+  font-weight: 700;
+  color: var(--ink-2);
+  font-size: 0.85rem;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--rule);
+  white-space: nowrap;
+}
+.feed td {
+  padding: 10px 14px;
+  border-bottom: 1px solid #e3e8ef;
+  vertical-align: top;
+}
+.feed tr:last-child td {
+  border-bottom: none;
+}
+.feed-when {
+  white-space: nowrap;
+  color: var(--ink-2);
+}
+.feed-who {
+  min-width: 150px;
+}
+.feed-name {
+  font-family: var(--marker);
+  font-size: 1.12rem;
+  line-height: 1.1;
+  display: block;
+}
+.feed-noname {
+  display: block;
+  color: var(--ink-2);
+}
+.feed-sender {
+  display: block;
+  font-size: 0.8rem;
+  color: var(--ink-2);
+}
+.feed-num,
+.feed td:last-child {
+  white-space: nowrap;
+}
+.feed-blocked td {
+  background: #fdf1f1;
+}
+.section > .button-quiet {
+  margin-top: 14px;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+  font-weight: 700;
+  font-size: 0.86rem;
+  padding: 2px 9px 2px 7px;
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--tier) 14%, white);
+}
+.chip-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--tier);
+}
+
+/* ---------------------------------------------------------------- lookup, refusal, fleet */
+
+.lookup-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: flex-end;
+}
+.lookup-form .field:first-child {
+  flex: 1 1 320px;
+}
+.field-size {
+  flex: 0 1 170px;
+}
+.picks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0 4px;
+}
+
+.agent {
+  display: grid;
+  grid-template-columns: minmax(220px, 300px) minmax(0, 1fr);
+  gap: 32px;
+  align-items: start;
+  margin-top: 22px;
+}
+.agent-quote {
+  font-weight: 700;
+  font-size: 1.12rem;
+  margin: 0 0 14px;
+  max-width: 52ch;
+}
+
+.refusal-body {
+  display: grid;
+  grid-template-columns: minmax(200px, 230px) minmax(0, 1fr);
+  gap: 32px;
+  align-items: start;
+}
+
+.fleet {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 28px;
+}
+.fleet li {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.fleet-line {
+  margin: 0;
+  font-size: 0.93rem;
+  max-width: 34ch;
+}
+.regrowth {
+  margin: 24px 0 0;
+  max-width: 80ch;
+}
+
+/* ---------------------------------------------------------------- own wallet */
+
+.steps {
+  margin: 0;
+  padding-left: 1.4em;
+  display: grid;
+  gap: 24px;
+  max-width: 760px;
+}
+.steps h3 {
+  font-size: 1.1rem;
+  margin-bottom: 6px;
+}
+.steps p {
+  margin: 0 0 10px;
+}
+.job-steps {
+  margin: 10px 0 0;
+  padding-left: 1.1em;
+  font-size: 0.92rem;
+}
+.own-result {
+  display: grid;
+  grid-template-columns: minmax(180px, 230px) minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+  margin-top: 16px;
+}
+.own-result p {
+  margin: 0;
+}
+
+/* ---------------------------------------------------------------- for agents, footer */
+
+.tools {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 8px 22px;
+  margin: 0 0 18px;
+}
+.tools dd {
+  margin: 0;
+}
+.code {
+  background: var(--ink);
+  color: #e8edf5;
+  border-radius: var(--radius-control);
+  padding: 16px 18px;
+  overflow-x: auto;
+  margin: 0 0 14px;
+  line-height: 1.5;
+}
+.code-answer {
+  margin-top: 14px;
+  background: var(--sheet);
+  color: var(--ink);
+  border: 1px solid var(--rule);
+  max-height: 340px;
+}
+
+.footer {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 40px;
+  border-top: 2px solid var(--ink);
+  padding-top: 28px;
+  padding-bottom: 64px;
+  font-size: 0.9rem;
+}
+.footer h2 {
+  font-size: 1rem;
+  margin-bottom: 10px;
+}
+.footer ul {
+  margin: 0;
+  padding-left: 1.1em;
+  display: grid;
+  gap: 6px;
+}
+.footer li {
+  overflow-wrap: anywhere;
+}
+
+/* ---------------------------------------------------------------- small screens */
+
+@media (max-width: 860px) {
+  .hero,
+  .section-head,
+  .agent,
+  .refusal-body,
+  .footer {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .stats > div:nth-child(3) {
+    border-left: none;
+  }
+  .stats > div:nth-child(n + 3) {
+    border-top: 1px solid var(--rule);
+  }
+  .receipt .badge {
+    transform: none;
+  }
+  .ladder-rule {
+    display: none;
+  }
+}
+
+@media (max-width: 520px) {
+  .own-result {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .feed th:nth-child(5),
+  .feed td:nth-child(5) {
+    display: none;
+  }
+}

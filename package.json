@@ -7,13 +7,16 @@
   },
   "scripts": {
     "test:ts": "node --import tsx --test 'ens/test/*.test.ts' 'agents/test/*.test.ts' 'server/test/*.test.ts'",
-    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p web/tsconfig.json",
     "ens:setup": "node --import tsx ens/src/setup.ts",
     "fleet:fund": "node --import tsx agents/src/fund.ts",
     "agents:demo": "node --import tsx agents/src/demo.ts",
     "keeper": "node --import tsx keeper/src/keeper.ts",
     "check:deployments": "node --import tsx ens/src/check-deployments.ts",
-    "server": "node --import tsx server/src/main.ts"
+    "server": "node --import tsx server/src/main.ts",
+    "web:dev": "vite web",
+    "web:build": "vite build web",
+    "test:e2e": "playwright test"
   },
   "dependencies": {
     "@ensdomains/ensjs": "5.4.0",
@@ -22,8 +25,17 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
+    "@fontsource/atkinson-hyperlegible": "5.3.0",
+    "@fontsource/permanent-marker": "5.3.0",
+    "@playwright/test": "1.65.2",
     "@types/node": "22.20.7",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
     "tsx": "4.23.15",
-    "typescript": "7.0.2"
+    "typescript": "7.0.2",
+    "vite": "8.4.1"
   }
 }
