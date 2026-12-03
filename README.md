@@ -4,7 +4,7 @@ A Uniswap v4 hook that prices every swap by who is swapping. Agents that trade u
 
 Built during ETHGlobal Agentic Markets (December 2026). Sepolia testnet only.
 
-**Status: planning.** This repo holds the specification and research so far. No contract or app code exists yet; it lands module by module (see docs/BUILD_PLAN.md).
+**Status: module 1 of 6.** The hook core (`src/NametagHook.sol`) and the test token (`src/TestToken.sol`) exist and are tested locally. Nothing is deployed yet. The rest lands module by module (see docs/BUILD_PLAN.md).
 
 ## How it works
 
@@ -23,13 +23,24 @@ Full protocol, data layouts and trust assumptions: [SPEC.md](SPEC.md). Verified 
 
 ## Quickstart
 
-Nothing to run yet. Module 1 adds the Foundry project and its tests; this section will then list the exact commands.
+Needs [Foundry](https://getfoundry.sh) (tested with forge 1.9.0, stable) and git. No keys, RPC or network access: the tests run against a local v4 PoolManager deployed from its canonical bytecode.
+
+```bash
+git clone --recurse-submodules https://github.com/Mithran-MV/nametag.git
+cd nametag
+forge test
+```
+
+If you cloned without `--recurse-submodules`, run `git submodule update --init --recursive` first. Dependency pins (v4-core, v4-periphery, OpenZeppelin, forge-std, hookmate) are listed in [docs/FACTS.md](docs/FACTS.md).
+
+What the tests cover, by file: `PoolBinding` (one pool, `WrongPool`), `Snapshots` (block-open prices), `Pricing` and `Tiers` (who is swapping, fee tiers, LP fees), `Grading` (markouts, allowance), `Blocking` (`AgentBlocked`, `PreviouslyBlocked`, the swap that blocks its own agent), `Lock` (`Locked`), `Gas`.
 
 ## Limits
 
 - Sepolia only, with test tokens. Nothing here touches mainnet.
 - Labelled stand-ins are listed in SPEC.md section 6: the test tokens, the seeded LP position, the scripted informed-flow bot and the demo fleet.
 - Grading sees one pool only. Known gaps are written up in SPEC.md section 5.
+- Enrollment in module 1 is test-only: `test/utils/NametagHookHarness.sol` sets enrollment state directly. The public `enroll`, with its ENS and ERC-8004 checks, arrives in module 2.
 
 ## License
 
