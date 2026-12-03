@@ -1,9 +1,9 @@
 # ADR-0003: Identity setup on Sepolia ENSv2 and ERC-8004
-Status: accepted (on autopilot) · Date: 2026-12-04 00:45 IST · Decided by: agent, under the founder's standing autopilot approval of 2026-12-04
+Status: accepted · Date: 2026-12-04 00:45 IST · Decided by: the founder (the parent name); the agent on autopilot, under the founder's standing approval of 2026-12-04 (everything else)
 Source: docs/BUILD_PLAN.md module 2; SPEC.md sections 3 and 4; docs/notes/ensv2-writes.md (each ENSv2 call verified on a Sepolia fork)
 
 ## Decision
-- **Parent name `nametag.eth`**, the first choice (it was available). It was registered to the deployer for one year through the ETHRegistrar's commit-reveal, paid in the registrar's MockUSDC.
+- **Parent name `nametag.eth`**, the founder's decision ("Yes, nametag.eth", 2026-12-04). It was registered to the deployer for one year through the ETHRegistrar's commit-reveal, paid in the registrar's MockUSDC.
 - **Real subnames.** A UserRegistry is set as the parent's subregistry. Each agent's subname is a token in it, owned by the deployer.
 - **One PermissionedResolver** for the parent and every subname, owned by the deployer.
 - **Fleet keys derived from the deployer key** in code: `keccak256(deployerKey ‖ "nametag/agent/<label>")`.
