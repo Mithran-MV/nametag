@@ -18,11 +18,13 @@
  *  6. Give the page's wallet (the faucet) ROLE_REGISTRAR on our UserRegistry, for visitor names (ADR-0006).
  *
  * Usage: npm run ens:setup [-- <agent label> ...]   (default: steady)
+ *        npm run ens:setup -- --keeper                (step 5 only: the keeper's setter roles)
  */
 import {
   encodeFunctionData,
   keccak256,
   labelhash,
+  namehash,
   parseAbi,
   parseEther,
   parseEventLogs,
@@ -48,6 +50,7 @@ import { dnsEncode } from "./dns.ts";
 import { deployerKey, fleetKey, publicClient, redact, walletFor } from "./env.ts";
 import { holdKey } from "./lock.ts";
 import { erc7930, registrationKey } from "./interop.ts";
+import { PRUNED_KEYS } from "./keeper-keys.ts";
 import { readsBack, resolveAddr, resolveText } from "./records.ts";
 
 /** First choice, then the fallbacks agreed for the build (docs/BUILD_PLAN.md "Fallbacks"). */
@@ -206,8 +209,15 @@ async function setUpParent(d: Deployments, label: string) {
 
 // ---------------------------------------------------------------- 4. agents
 
+const agentOfAbi = parseAbi(["function agentOf(bytes32 node) view returns ((address account, uint256 agentId, bool enrolled, bool blocked, int32 score, uint32 graded, uint128 allowance0, uint128 pending0))"]);
+
 async function setUpAgent(d: Deployments, parent: { name: string; resolver: Address; subregistry: Address }, label: string) {
   const name = `${label}.${parent.name}`;
+  // A blocked agent's name was pruned by the keeper. Writing its records again would undo that.
+  const hook = d.nametag?.pool?.hook as Address | undefined;
+  if (hook && (await publicClient.readContract({ address: hook, abi: agentOfAbi, functionName: "agentOf", args: [namehash(name)] })).blocked) {
+    throw new Error(`${name} is blocked in the hook; its name stays pruned, so it is not set up again`);
+  }
   const wallet = walletFor(fleetKey(label));
   const account = wallet.account.address;
   console.log(`agent ${name} -> account ${account}`);
@@ -298,19 +308,20 @@ const resolverRolesAbi = parseAbi(["function hasRoles(uint256 resource, uint256 
  * The keeper's own key (derived like a fleet key, so the server never holds the deployer key) gets the
  * `setText` role for exactly these keys, through Enhanced Access Control (SPEC section 3, keeper/):
  *  - `nametag.score`, which it mirrors from the hook's `Graded` events
- *  - `agent-context` and each fleet agent's ENSIP-25 key, which it clears to prune a blocked agent's name
+ *  - each fleet agent's ENSIP-25 key and PRUNED_KEYS (`agent-context`, `agent-endpoint[mcp]`), which it
+ *    clears to prune a blocked agent's name
  * A setter grant covers that key on every name on our resolver; every name on it is ours.
  */
-async function setUpKeeper(d: Deployments, parent: { resolver: Address }, agents: Record<string, { agentId: string }>) {
+async function setUpKeeper(d: Deployments, parent: { resolver: Address }, agents: Record<string, { agentId: string }>, opts = { topUp: true }) {
   const keeper = walletFor(fleetKey("keeper")).account.address;
   console.log(`keeper ${keeper}`);
   await nothingPending("deployer", me);
-  if ((await publicClient.getBalance({ address: keeper })) < AGENT_GAS_FLOOR) {
+  if (opts.topUp && (await publicClient.getBalance({ address: keeper })) < AGENT_GAS_FLOOR) {
     await mined(`send ${AGENT_GAS_TOP_UP} wei of Sepolia ETH to the keeper for gas`, await deployer.sendTransaction({ to: keeper, value: AGENT_GAS_TOP_UP }));
   }
   const keys = [
     "nametag.score",
-    "agent-context",
+    ...PRUNED_KEYS,
     ...Object.values(agents).map((a) => registrationKey(d.chainId, d.erc8004.identityRegistry, BigInt(a.agentId))),
   ];
   for (const key of keys) {
@@ -355,7 +366,33 @@ async function setUpPageWallet(d: Deployments, parent: { subregistry: Address })
 
 // ---------------------------------------------------------------- main
 
+/**
+ * `npm run ens:setup -- --keeper` runs step 5 alone: it grants the keeper any setter role it still lacks, with
+ * no gas top-up, and touches nothing else. Signs with the deployer key only. Steps 1 to 4 would rewrite a
+ * pruned agent's records, so this is how a new pruned key is granted after the fleet is set up.
+ */
+async function keeperOnly() {
+  holdKey("deployer");
+  const d = readDeployments();
+  if ((await publicClient.getChainId()) !== d.chainId) throw new Error("RPC is not Sepolia");
+  const resolver = d.nametag?.parent?.resolver;
+  if (!resolver || !d.nametag?.keeper) throw new Error("run the full setup first");
+  // Check the address before granting anything: a different key here would get roles on every name.
+  if (walletFor(fleetKey("keeper")).account.address !== d.nametag.keeper.account) {
+    throw new Error("the keeper key here does not match deployments/sepolia.json; nothing was granted");
+  }
+  console.log(`deployer ${me}`);
+  await nothingPending("deployer", me);
+  await setUpKeeper(d, { resolver }, d.nametag.agents ?? {}, { topUp: false });
+  console.log("done");
+}
+
 async function main() {
+  // `npm run ens:setup --keeper` (no `--`) would hand npm the flag and run the full setup: refuse it.
+  if (process.env.npm_config_keeper !== undefined) throw new Error("use `npm run ens:setup -- --keeper` (with the --)");
+  const flags = process.argv.slice(2).filter((a) => a.startsWith("-"));
+  if (flags.some((f) => f !== "--keeper")) throw new Error(`unknown option ${flags.find((f) => f !== "--keeper")}`);
+  if (flags.length) return keeperOnly();
   const labels = process.argv.slice(2).length ? process.argv.slice(2) : ["steady"];
   // It signs with the deployer key and, once each, with each agent's key (its ERC-8004 entry).
   for (const l of ["deployer", ...labels]) holdKey(l);

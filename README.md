@@ -89,6 +89,7 @@ None of this is needed to check anything: [docs/PROOF.md](docs/PROOF.md) links e
 forge script script/Deploy.s.sol --rpc-url sepolia --broadcast --slow --verify   # tokens, mined hook, pool, seeded LP
 npm run check:deployments         # every contract address has code and the pool is initialized (no key needed)
 npm run ens:setup steady sniper   # parent name, agent subnames, ERC-8004 entries, records, keeper roles (idempotent)
+npm run ens:setup -- --keeper     # only the keeper's setter roles, for a key added later (never rewrites a pruned name)
 npm run fleet:fund                # gas and test tokens for the fleet (idempotent)
 npm run keeper                    # leave running: checkpoints, grades, score records, prunes
 npm run agents:demo               # the scripted run: a swap at each tier, a block, a refused swap

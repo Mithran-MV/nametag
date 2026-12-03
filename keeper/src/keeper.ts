@@ -7,8 +7,10 @@
  *    (ADR-0006), which grants it setText when the page creates it. A visitor name is written only while its
  *    resolver is the one the page created (no one can upgrade that one), at most VISITOR_WRITES_PER_NAME a
  *    day per name and VISITOR_WRITES_PER_DAY in all, and every score write has a gas ceiling.
- *  - On `AgentBlocked` for a fleet agent, it prunes the agent's name: it clears the ENSIP-25 link and
- *    `agent-context`, then calls `refresh`, which unenrolls it. The block itself is permanent in the hook.
+ *  - On `AgentBlocked` for a fleet agent, it prunes the agent's name: it clears the ENSIP-25 link,
+ *    `agent-context` and `agent-endpoint[mcp]` (PRUNED_KEYS), then calls `refresh`, which unenrolls it. The
+ *    block itself is permanent in the hook. On start it re-checks every blocked fleet name the same way, so
+ *    a prune that was cut short, or a key added to PRUNED_KEYS later, is finished.
  *
  * Money safety (AGENTS.md): one process per key (a lock file); a fee cap on every transaction and a daily
  * transaction cap; nothing new is sent while one of its transactions is unconfirmed, so a timed-out write
@@ -27,6 +29,7 @@ import { hexToString, labelhash, namehash, parseAbi, parseEventLogs, type Hash, 
 import { dnsEncode } from "../../ens/src/dns.ts";
 import { fleetKey, publicClient, redact, walletFor } from "../../ens/src/env.ts";
 import { registrationKey } from "../../ens/src/interop.ts";
+import { PRUNED_KEYS } from "../../ens/src/keeper-keys.ts";
 import { holdKey } from "../../ens/src/lock.ts";
 import { readsBack, resolveText } from "../../ens/src/records.ts";
 import { visitorSalt } from "../../ens/src/visitor.ts";
@@ -179,8 +182,10 @@ async function writeScore(node: Hex) {
 async function prune(node: Hex) {
   const f = fleet.get(node);
   if (!f) return; // only the fleet's own names are pruned; a visitor's name is theirs
-  const regKey = registrationKey(d.chainId, d.erc8004.identityRegistry, BigInt(f.agentId));
-  for (const key of [regKey, "agent-context"]) {
+  const state = await publicClient.readContract({ address: pool.hook, abi: hookAbi, functionName: "agentOf", args: [node] });
+  if (!state.blocked) return; // only a name the hook has blocked is pruned, whatever queued it
+  const keys = [registrationKey(d.chainId, d.erc8004.identityRegistry, BigInt(f.agentId)), ...PRUNED_KEYS];
+  for (const key of keys) {
     if ((await resolveText(f.name, key)) === "") continue;
     await send(`prune ${f.name}: clear ${key}`, { address: resolver, abi: resolverAbi, functionName: "setText", args: [dnsEncode(f.name), key, ""] });
   }
@@ -189,7 +194,7 @@ async function prune(node: Hex) {
     await send(`refresh ${f.name} (unenrolls it)`, { address: pool.hook, abi: hookAbi, functionName: "refresh", args: [node], gas: REFRESH_GAS });
   }
   const after = await publicClient.readContract({ address: pool.hook, abi: hookAbi, functionName: "agentOf", args: [node] });
-  const cleared = await readsBack(async () => String((await resolveText(f.name, regKey)) === "" && (await resolveText(f.name, "agent-context")) === ""), "true");
+  const cleared = await readsBack(async () => String((await Promise.all(keys.map((k) => resolveText(f.name, k)))).every((v) => v === "")), "true");
   if (!cleared || after.enrolled) throw new Error(`prune of ${f.name} incomplete: records cleared ${cleared}, still enrolled ${after.enrolled}`);
 }
 

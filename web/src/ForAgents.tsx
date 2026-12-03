@@ -33,7 +33,7 @@ export function ForAgents({ status }: { status?: Status }) {
       <div className="section-head">
         <h2 id="agents-title">For agents: ask before you trade</h2>
         <p>
-          Every fleet agent's ENS record <code>agent-endpoint[mcp]</code> points to this MCP endpoint (Streamable HTTP). It has two read-only tools, and both answer
+          Every active fleet agent's ENS record <code>agent-endpoint[mcp]</code> points to this MCP endpoint (Streamable HTTP). It has two read-only tools, and both answer
           from Sepolia at call time:
         </p>
       </div>
