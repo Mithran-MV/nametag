@@ -33,11 +33,13 @@ forge test --no-match-path 'test/fork/*'
 
 These tests need no keys and no network. They run against a local v4 PoolManager deployed from its canonical bytecode. If you cloned without `--recurse-submodules`, run `git submodule update --init --recursive` first. Dependency pins (v4-core, v4-periphery, OpenZeppelin, forge-std, hookmate) are listed in [docs/FACTS.md](docs/FACTS.md).
 
-The fork tests run `enroll` and `refresh` against the real Sepolia names, the ENS Universal Resolver and the ERC-8004 registry. They need network access and no keys. They use `RPC_URL` if it is set, else the public Sepolia RPC in `deployments/sepolia.json`:
+The fork tests run `enroll` and `refresh` against the real Sepolia names, the ENS Universal Resolver and the ERC-8004 registry. They need network access and no keys. They use `RPC_URL` if it is set, else the public Sepolia RPC in `deployments/sepolia.json`. They fork the latest block, because free public endpoints serve only recent state. With an archive endpoint, set `FORK_BLOCK` to replay a fixed block.
 
 ```bash
 forge test --match-path 'test/fork/*'
 ```
+
+If a fork fails, Foundry's error can include the RPC URL, so use an endpoint without a key in its URL when you share output.
 
 The TypeScript side (ENS setup and its helpers) has its own tests:
 
@@ -49,7 +51,7 @@ npm run typecheck
 
 `npm run ens:setup` is what created `nametag.eth` and `steady.nametag.eth` on Sepolia. It writes to chain, so it needs a funded Sepolia key in `.env` (copy `.env.example`). It is idempotent, and you do not need to run it to check anything here.
 
-What the Solidity tests cover, by file: `PoolBinding` (one pool, `WrongPool`), `Snapshots` (block-open prices), `Pricing` and `Tiers` (who is swapping, fee tiers, LP fees), `Grading` (markouts, allowance), `Blocking` (`AgentBlocked`, `PreviouslyBlocked`, `NotTheAccount`, the swap that blocks its own agent), `Lock` (`Locked`), `DnsName` (name encoding and namehash), `Gas`, and under `test/fork/`: `EnrollFork` and `EnrollLiveFork` (each `enroll` refusal and `refresh` path on real Sepolia links).
+What the Solidity tests cover, by file: `PoolBinding` (one pool, `WrongPool`), `Snapshots` (block-open prices), `Pricing` and `Tiers` (who is swapping, fee tiers, LP fees), `Grading` (markouts, allowance), `Blocking` (`AgentBlocked`, `PreviouslyBlocked`, `NotTheAccount`, the swap that blocks its own agent), `Lock` (`Locked`), `DnsName` (name encoding and namehash), `RefreshLookups` (`refresh` cannot be starved of gas or made to revert by a resolver), `Gas`, and under `test/fork/`: `EnrollFork` and `EnrollLiveFork` (each `enroll` refusal and `refresh` path on real Sepolia links).
 
 ## Live on Sepolia
 
@@ -64,6 +66,7 @@ What the Solidity tests cover, by file: `PoolBinding` (one pool, `WrongPool`), `
 - Grading sees one pool only. Known gaps are written up in SPEC.md section 5.
 - `enroll` trusts what the ENS Universal Resolver and the ERC-8004 registry return at that moment. Both sit behind upgradeable proxies that we do not control (SPEC.md section 5). `refresh` lets anyone unenroll a name whose links have since broken.
 - The unit tests use `test/utils/NametagHookHarness.sol`, which sets enrollment state directly so that pricing and grading can be tested without ENS. The fork tests use the real `enroll`.
+- `test/utils/LookupDoubles.sol` holds test doubles for the Universal Resolver, a resolver and the ERC-8004 registry. They exist only to starve a lookup of gas and to send a malformed answer, which the real contracts are too cheap or too well-behaved to show. Never deployed.
 - `test/utils/Routers.sol` holds two test routers: one reports its caller through `msgSender()`, the other misbehaves to prove the re-entry lock. Neither is deployed.
 
 ## License
