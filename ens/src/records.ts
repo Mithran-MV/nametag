@@ -49,6 +49,25 @@ export async function resolveAddr(name: string, client: Reader = publicClient): 
   return a === zeroAddress ? undefined : getAddress(a);
 }
 
+/**
+ * Reads `read()` until it returns `want`, at most `tries` times, `waitMs` apart. Right after a receipt, a
+ * load-balanced RPC can answer from a node that is a block behind, so one stale read is not a failed write.
+ * True once it matches.
+ */
+export async function readsBack(
+  read: () => Promise<string>,
+  want: string,
+  tries = 5,
+  waitMs = 3_000,
+  sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms)),
+): Promise<boolean> {
+  for (let i = 0; i < tries; i++) {
+    if ((await read()) === want) return true;
+    if (i < tries - 1) await sleep(waitMs);
+  }
+  return false;
+}
+
 export async function resolveText(name: string, key: string, client: Reader = publicClient): Promise<string> {
   const r = await resolve(name, encodeFunctionData({ abi: recordAbi, functionName: "text", args: [namehash(name), key] }), client);
   if (!r || r === "0x") return "";

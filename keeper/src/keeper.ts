@@ -25,7 +25,7 @@ import { dnsEncode } from "../../ens/src/dns.ts";
 import { fleetKey, publicClient, redact, walletFor } from "../../ens/src/env.ts";
 import { registrationKey } from "../../ens/src/interop.ts";
 import { holdKey } from "../../ens/src/lock.ts";
-import { resolveText } from "../../ens/src/records.ts";
+import { readsBack, resolveText } from "../../ens/src/records.ts";
 import { d, hookAbi, MAX_GAS_PRICE, pool, withMargin } from "../../agents/src/pool.ts";
 
 const MAX_TX_PER_DAY = 3_000;
@@ -110,7 +110,7 @@ async function writeScore(node: Hex) {
   const value = `${a.score}/${a.graded}`;
   if ((await resolveText(name, "nametag.score")) === value) return;
   await send(`${name} nametag.score = ${value}`, { address: resolver, abi: resolverAbi, functionName: "setText", args: [dnsEncode(name), "nametag.score", value] });
-  if ((await resolveText(name, "nametag.score")) !== value) throw new Error(`${name} nametag.score does not read ${value} after the write`);
+  if (!(await readsBack(() => resolveText(name, "nametag.score"), value))) throw new Error(`${name} nametag.score does not read ${value} after the write`);
 }
 
 async function prune(node: Hex) {
@@ -126,7 +126,7 @@ async function prune(node: Hex) {
     await send(`refresh ${f.name} (unenrolls it)`, { address: pool.hook, abi: hookAbi, functionName: "refresh", args: [node], gas: REFRESH_GAS });
   }
   const after = await publicClient.readContract({ address: pool.hook, abi: hookAbi, functionName: "agentOf", args: [node] });
-  const cleared = (await resolveText(f.name, regKey)) === "" && (await resolveText(f.name, "agent-context")) === "";
+  const cleared = await readsBack(async () => String((await resolveText(f.name, regKey)) === "" && (await resolveText(f.name, "agent-context")) === ""), "true");
   if (!cleared || after.enrolled) throw new Error(`prune of ${f.name} incomplete: records cleared ${cleared}, still enrolled ${after.enrolled}`);
 }
 

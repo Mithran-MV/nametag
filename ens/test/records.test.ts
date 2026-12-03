@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createPublicClient, custom, encodeAbiParameters } from "viem";
 import { sepolia } from "viem/chains";
 
-import { resolveText } from "../src/records.ts";
+import { readsBack, resolveText } from "../src/records.ts";
 
 // A client on a stub transport: no network.
 const stub = (handler: (method: string) => unknown) =>
@@ -44,4 +44,18 @@ test("fees are capped at the ceiling, and nothing is sent when the base fee alon
   assert.deepEqual(await capFees({ maxFeePerGas: 9n * gwei, maxPriorityFeePerGas: 3n * gwei }, at(gwei / 2n)), { maxFeePerGas: 2n * gwei, maxPriorityFeePerGas: (3n * gwei) / 2n });
   await assert.rejects(capFees({ maxFeePerGas: 9n * gwei }, at(3n * gwei)), /above the ceiling/);
   await assert.rejects(capFees({ gasPrice: 3n * gwei }, at(gwei)), /above the ceiling/);
+});
+
+test("readsBack waits for a node that is a block behind, and gives up after its tries", async () => {
+  const slept: number[] = [];
+  const sleep = async (ms: number) => void slept.push(ms);
+  const answers = ["7/8", "7/8", "7/9"];
+  assert.equal(await readsBack(async () => answers.shift() ?? "7/9", "7/9", 5, 3_000, sleep), true, "the third read shows the write");
+  assert.deepEqual(slept, [3_000, 3_000], "it waits between reads, not after the one that matched");
+
+  slept.length = 0;
+  let reads = 0;
+  assert.equal(await readsBack(async () => (reads++, "7/8"), "7/9", 4, 1_000, sleep), false);
+  assert.equal(reads, 4, "it reads exactly `tries` times");
+  assert.deepEqual(slept, [1_000, 1_000, 1_000], "no wait after the last read");
 });
