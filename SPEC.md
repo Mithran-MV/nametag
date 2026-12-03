@@ -130,8 +130,11 @@ No Rust or Go: no component has a measurable budget that TypeScript misses (ADR-
 - **`ens/`** sets up identities:
   - Registers the parent `.eth` name on Sepolia ENSv2: commit-reveal through the ETHRegistrar, fee paid in the registrar's MockUSDC (free to mint).
   - Deploys **one** PermissionedResolver instance for all names under the parent. We own every name on it, so a resolver-wide setter grant is safe.
+  - Sets a UserRegistry as the parent's subregistry, so each subname is a real token in it, owned by the deployer (ADR-0003).
   - Creates fleet and visitor subnames and sets their records (section 4).
-  - Registers each fleet agent in the ERC-8004 Identity Registry (`register(agentURI)`, metadata `ens` = the name).
+  - Each fleet agent's key is derived from the deployer key: `keccak256(deployerKey ‖ "nametag/agent/<label>")`. `.env` holds one secret, and each agent still has its own account and nonce sequence.
+  - Each fleet agent registers itself in the ERC-8004 Identity Registry from its own account (`register(agentURI, metadata)`, `agentURI` a `data:` URI holding the registration card, metadata `ens` = the name).
+  - `npm run ens:setup [label]` does all of this. It is idempotent: it skips each step already done on chain, checks every link at the end, and writes the results to the deployments file.
   - Grants the keeper the setter role for the text key `nametag.score` only (`grantSetterRoles`, Enhanced Access Control).
   - ERC-7930 interoperable addresses (for ENSIP-25 and ENSIP-31) are encoded by our own small function, tested against the ENSIP-25 mainnet example.
 - **`keeper/`** (one process, one key):
@@ -301,9 +304,9 @@ The values deployed are recorded in docs/FACTS.md and the README.
 |---|---|
 | `addr` (ETH) | agent account |
 | `agent-registration[<ERC-7930 address of the Sepolia ERC-8004 Identity Registry>][<agentId>]` | `"1"` |
-| `agent-context` | one-line JSON: `{"role":"steady","pool":"<poolId>","hook":"<address>"}`; visitors get `"role":"visitor"` |
+| `agent-context` | one-line JSON: `{"role":"steady","kind":"demo agent","pool":"<poolId>","hook":"<address>"}`; `pool` and `hook` are added once the hook is deployed (module 3); visitors get `"role":"visitor"` |
 | `agent-endpoint[mcp]` | the live page's `/mcp` URL |
-| `payment-preference` | ERC-7930 address of ntUSD on Sepolia |
+| `payment-preference` | ERC-7930 address of ntUSD on Sepolia, set once ntUSD is deployed (module 3) |
 | `nametag.score` | `"<score>/<graded>"`, written by the keeper only (EAC setter role) |
 
 ## 5. Trust assumptions and limits
@@ -312,6 +315,7 @@ The values deployed are recorded in docs/FACTS.md and the README.
 - **The keeper is a convenience, not an authority.** It can write only `nametag.score` (EAC grant), create and remove our own subnames, and call the public `checkpoint` and `grade`. It cannot change any hook state that a stranger couldn't. If it stops, grading still happens on every swap. The ENS score is a mirror; the hook's storage is the truth.
 - **Our subnames are ours.** Visitor subnames live under our parent and resolver, so we could change their records. The hook caches the account at enroll time and only `refresh` can unenroll. A visitor who wants independence uses their own ENSv2 name.
 - **Identity is checked at enrollment, not on every swap.** A transferred name keeps its cached account until someone calls `refresh`, and anyone can.
+- **`enroll` trusts two upgradeable contracts it does not control.** The ENS Universal Resolver proxy and the ERC-8004 Identity Registry are both upgradeable by their operators (docs/FACTS.md). `enroll` and `refresh` trust what they return at that moment. If either one lied, a name could enroll to the wrong account or lose its enrolment; it could not change a score or unblock anyone.
 - **Only names that resolve on chain can enroll.** Names served by an off-chain (CCIP-Read) resolver cannot be checked by a contract. They still trade, at the `ANON` fee.
 - **Sybil identities.** A fresh identity costs a Sepolia ENS name and an ERC-8004 entry and starts at `PROBATION` (0.30%). The 0.05% tier must be earned with graded benign volume, capped by an allowance that toxic grades claw back. So an informed trader that rotates identities pays 0.30% rather than 1.00%, never 0.05%. That is the remaining gap, and PROOF.md states it.
 - **Markout limits:**

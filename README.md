@@ -4,7 +4,7 @@ A Uniswap v4 hook that prices every swap by who is swapping. Agents that trade u
 
 Built during ETHGlobal Agentic Markets (December 2026). Sepolia testnet only.
 
-**Status: module 1 of 6.** The hook core (`src/NametagHook.sol`) and the test token (`src/TestToken.sol`) exist and are tested locally. Nothing is deployed yet. The rest lands module by module (see docs/BUILD_PLAN.md).
+**Status: module 2 of 6.** The hook (`src/NametagHook.sol`) and the test token (`src/TestToken.sol`) are tested locally and on a Sepolia fork. Identity is live on Sepolia: the parent name `nametag.eth` and the first agent, `steady.nametag.eth`, which resolves to its account and is linked both ways to ERC-8004 agent 11532. The hook and pool are not deployed yet (module 3). The rest lands module by module (see docs/BUILD_PLAN.md).
 
 ## How it works
 
@@ -23,24 +23,47 @@ Full protocol, data layouts and trust assumptions: [SPEC.md](SPEC.md). Verified 
 
 ## Quickstart
 
-Needs [Foundry](https://getfoundry.sh) (tested with forge 1.9.0, stable) and git. No keys, RPC or network access: the tests run against a local v4 PoolManager deployed from its canonical bytecode.
+Needs [Foundry](https://getfoundry.sh) (tested with forge 1.9.0, stable), Node 22.12 or later, and git.
 
 ```bash
 git clone --recurse-submodules https://github.com/Mithran-MV/nametag.git
 cd nametag
-forge test
+forge test --no-match-path 'test/fork/*'
 ```
 
-If you cloned without `--recurse-submodules`, run `git submodule update --init --recursive` first. Dependency pins (v4-core, v4-periphery, OpenZeppelin, forge-std, hookmate) are listed in [docs/FACTS.md](docs/FACTS.md).
+These tests need no keys and no network. They run against a local v4 PoolManager deployed from its canonical bytecode. If you cloned without `--recurse-submodules`, run `git submodule update --init --recursive` first. Dependency pins (v4-core, v4-periphery, OpenZeppelin, forge-std, hookmate) are listed in [docs/FACTS.md](docs/FACTS.md).
 
-What the tests cover, by file: `PoolBinding` (one pool, `WrongPool`), `Snapshots` (block-open prices), `Pricing` and `Tiers` (who is swapping, fee tiers, LP fees), `Grading` (markouts, allowance), `Blocking` (`AgentBlocked`, `PreviouslyBlocked`, the swap that blocks its own agent), `Lock` (`Locked`), `Gas`.
+The fork tests run `enroll` and `refresh` against the real Sepolia names, the ENS Universal Resolver and the ERC-8004 registry. They need network access and no keys. They use `RPC_URL` if it is set, else the public Sepolia RPC in `deployments/sepolia.json`:
+
+```bash
+forge test --match-path 'test/fork/*'
+```
+
+The TypeScript side (ENS setup and its helpers) has its own tests:
+
+```bash
+npm ci
+npm run test:ts
+npm run typecheck
+```
+
+`npm run ens:setup` is what created `nametag.eth` and `steady.nametag.eth` on Sepolia. It writes to chain, so it needs a funded Sepolia key in `.env` (copy `.env.example`). It is idempotent, and you do not need to run it to check anything here.
+
+What the Solidity tests cover, by file: `PoolBinding` (one pool, `WrongPool`), `Snapshots` (block-open prices), `Pricing` and `Tiers` (who is swapping, fee tiers, LP fees), `Grading` (markouts, allowance), `Blocking` (`AgentBlocked`, `PreviouslyBlocked`, `NotTheAccount`, the swap that blocks its own agent), `Lock` (`Locked`), `DnsName` (name encoding and namehash), `Gas`, and under `test/fork/`: `EnrollFork` and `EnrollLiveFork` (each `enroll` refusal and `refresh` path on real Sepolia links).
+
+## Live on Sepolia
+
+- `nametag.eth`: the parent name, registered through the ENSv2 ETHRegistrar.
+- `steady.nametag.eth`: the first fleet agent. Its records carry its account, the ENSIP-25 link to ERC-8004 agent 11532, `agent-context` and `agent-endpoint[mcp]`. The ERC-8004 entry names it back in its `ens` metadata.
+- Addresses and the setup block: [deployments/sepolia.json](deployments/sepolia.json).
 
 ## Limits
 
 - Sepolia only, with test tokens. Nothing here touches mainnet.
 - Labelled stand-ins are listed in SPEC.md section 6: the test tokens, the seeded LP position, the scripted informed-flow bot and the demo fleet.
 - Grading sees one pool only. Known gaps are written up in SPEC.md section 5.
-- Enrollment in module 1 is test-only: `test/utils/NametagHookHarness.sol` sets enrollment state directly. The public `enroll`, with its ENS and ERC-8004 checks, arrives in module 2.
+- `enroll` trusts what the ENS Universal Resolver and the ERC-8004 registry return at that moment. Both sit behind upgradeable proxies that we do not control (SPEC.md section 5). `refresh` lets anyone unenroll a name whose links have since broken.
+- The unit tests use `test/utils/NametagHookHarness.sol`, which sets enrollment state directly so that pricing and grading can be tested without ENS. The fork tests use the real `enroll`.
 - `test/utils/Routers.sol` holds two test routers: one reports its caller through `msgSender()`, the other misbehaves to prove the re-entry lock. Neither is deployed.
 
 ## License
