@@ -11,7 +11,8 @@
  * transaction cap; nothing new is sent while one of its transactions is unconfirmed, so a timed-out write
  * is looked up, never re-sent blindly; a reverted write counts as failed; each step re-reads the chain
  * before writing and checks the result after. Each score and prune is retried on its own, so one failing
- * name never stops the others or the checkpoints.
+ * name never stops the others or the checkpoints. Waiting for an unconfirmed write is not a failed try;
+ * an item that fails MAX_TRIES times is saved in .state/dropped.json and tried again on the next start.
  *
  * Usage: npm run keeper            (runs until stopped)
  *        KEEPER_EXIT_IDLE=20 npm run keeper   (exits after 20 blocks with nothing queued and no events)
@@ -48,6 +49,7 @@ const stateDir = fileURLToPath(new URL("../.state/", import.meta.url));
 const usageFile = `${stateDir}usage.json`;
 const cursorFile = `${stateDir}cursor.json`;
 const logFile = `${stateDir}writes.jsonl`;
+const droppedFile = `${stateDir}dropped.json`; // items that failed MAX_TRIES times, retried on the next start
 
 function useTx(what: string) {
   const day = new Date().toISOString().slice(0, 10);
@@ -60,13 +62,16 @@ function useTx(what: string) {
 
 type Call = { address: Hex; abi: readonly unknown[]; functionName: string; args?: readonly unknown[]; gas?: bigint };
 
-/** Throws, so the step is retried later, if any transaction from the keeper is still unconfirmed. */
+/** A keeper transaction is still unconfirmed. Waiting for it is not a failed try. */
+class InFlight extends Error {}
+
+/** Throws InFlight, so the step waits for a later pass, if any keeper transaction is still unconfirmed. */
 async function nothingInFlight() {
   const [latest, pending] = await Promise.all([
     publicClient.getTransactionCount({ address: me, blockTag: "latest" }),
     publicClient.getTransactionCount({ address: me, blockTag: "pending" }),
   ]);
-  if (latest !== pending) throw new Error(`${pending - latest} keeper transaction(s) still pending; waiting for them before sending more`);
+  if (latest !== pending) throw new InFlight(`${pending - latest} keeper transaction(s) still pending; waiting for them before sending more`);
 }
 
 async function send(what: string, call: Call) {
@@ -125,6 +130,20 @@ async function prune(node: Hex) {
   if (!cleared || after.enrolled) throw new Error(`prune of ${f.name} incomplete: records cleared ${cleared}, still enrolled ${after.enrolled}`);
 }
 
+type Dropped = { hook: string; scores: Hex[]; prunes: Hex[] };
+
+function loadDropped(): Dropped {
+  const empty = { hook: pool.hook, scores: [], prunes: [] };
+  if (!existsSync(droppedFile)) return empty;
+  const x = JSON.parse(readFileSync(droppedFile, "utf8")) as Dropped;
+  return x.hook.toLowerCase() === pool.hook.toLowerCase() ? x : empty;
+}
+
+function saveDropped(x: Dropped) {
+  mkdirSync(stateDir, { recursive: true });
+  writeFileSync(droppedFile, `${JSON.stringify(x)}\n`);
+}
+
 function loadCursor(): bigint | undefined {
   if (!existsSync(cursorFile)) return undefined;
   const c = JSON.parse(readFileSync(cursorFile, "utf8")) as { hook: string; from: string };
@@ -139,19 +158,26 @@ function saveCursor(from: bigint) {
 async function main() {
   holdKey("keeper");
   console.log(`keeper ${me}; hook ${pool.hook}`);
-  await nothingInFlight();
 
   const exitIdle = Number(process.env.KEEPER_EXIT_IDLE ?? 0);
   const env = process.env.KEEPER_FROM_BLOCK;
   // With no cursor it starts at the pool's deploy block, so nothing emitted while it was down is missed.
   const deployBlock = BigInt(pool.deployBlock);
   let from = env ? BigInt(env) : (loadCursor() ?? deployBlock);
+  if (from < deployBlock) from = deployBlock; // no events before it, and a lower start breaks the overlap
   let lastHead = from - 1n;
   const seen = new Map<string, bigint>(); // `${tx}:${logIndex}` -> block, for logs read twice in the overlap
   let lastCheckpoint = 0n;
   let idle = 0;
   const scores = new Map<Hex, number>(); // node -> failed tries
   const prunes = new Map<Hex, number>();
+
+  // Items dropped by an earlier run are tried again; if they fail MAX_TRIES times more, they are saved again.
+  const dropped = loadDropped();
+  for (const n of dropped.scores) scores.set(n, 0);
+  for (const n of dropped.prunes) prunes.set(n, 0);
+  if (dropped.scores.length + dropped.prunes.length) console.log(`retrying ${dropped.scores.length + dropped.prunes.length} item(s) dropped by an earlier run`);
+  saveDropped({ hook: pool.hook, scores: [], prunes: [] });
 
   // Reconcile the fleet on start, so nothing that happened while the keeper was down is missed.
   for (const node of fleet.keys()) {
@@ -160,16 +186,20 @@ async function main() {
     if (a.blocked) prunes.set(node, 0);
   }
 
-  async function retry(what: string, items: Map<Hex, number>, step: (node: Hex) => Promise<void>) {
+  async function retry(what: string, kind: "scores" | "prunes", items: Map<Hex, number>, step: (node: Hex) => Promise<void>) {
     for (const [node, tries] of items) {
       try {
         await step(node);
         items.delete(node);
       } catch (err) {
+        if (err instanceof InFlight) return console.log(`  ${what} waits: ${err.message}`); // not a failed try
         const label = fleet.get(node)?.label ?? node;
         if (tries + 1 >= MAX_TRIES) {
           items.delete(node);
-          console.log(`  ${what} ${label} failed ${MAX_TRIES} times; dropped: ${redact(err).split("\n")[0]}`);
+          const d = loadDropped();
+          if (!d[kind].includes(node)) d[kind].push(node);
+          saveDropped(d);
+          console.log(`  ${what} ${label} failed ${MAX_TRIES} times; saved in .state/dropped.json for the next start: ${redact(err).split("\n")[0]}`);
         } else {
           items.set(node, tries + 1);
           console.log(`  ${what} ${label} failed (try ${tries + 1}), will retry: ${redact(err).split("\n")[0]}`);
@@ -208,8 +238,8 @@ async function main() {
     }
 
     // Each step on its own: a failure in one never stops the others.
-    await retry("score for", scores, writeScore);
-    await retry("prune of", prunes, prune);
+    await retry("score for", "scores", scores, writeScore);
+    await retry("prune of", "prunes", prunes, prune);
     try {
       const queued = await publicClient.readContract({ address: pool.hook, abi: hookAbi, functionName: "pendingCount" });
       if (queued > 0n) idle = 0;
@@ -218,7 +248,7 @@ async function main() {
         lastCheckpoint = head;
       }
     } catch (err) {
-      console.log(`  checkpoint failed, will retry: ${redact(err).split("\n")[0]}`);
+      console.log(`  checkpoint ${err instanceof InFlight ? "waits" : "failed, will retry"}: ${redact(err).split("\n")[0]}`);
     }
 
     // Saved only when nothing read so far is still waiting, so a restart replays what was not done.
