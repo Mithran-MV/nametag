@@ -1,0 +1,24 @@
+{
+  "chainId": 11155111,
+  "publicRpc": "https://ethereum-sepolia-rpc.publicnode.com",
+  "ens": {
+    "universalResolver": "0xeEeEEEeE14D718C2B47D9923Deab1335E144EeEe",
+    "rootRegistry": "0xb458d6a3a77919449d03e7a6903c26827c1ec43f",
+    "ethRegistry": "0xd4ebcbbdf463c9c45784603db0ddd499bc44a8b4",
+    "ethRegistrar": "0xf633e7fc17e2bbe0d0965d18ec1821dcb754a3d3",
+    "verifiableFactory": "0xda70306c98e97ece36f997a21368e53298572991",
+    "permissionedResolverImpl": "0x115eb53f0c60696633855f90b138178fb40b2b2c",
+    "userRegistryImpl": "0x9bd8a88719068d09ecee662f36c0e3856708366a",
+    "mockUSDC": "0x240b0316df57887dbbe58b586508b19e633a14aa"
+  },
+  "erc8004": {
+    "identityRegistry": "0x8004A818BFB912233c491871b3d84c89A494BD9e"
+  },
+  "uniswap": {
+    "poolManager": "0xE03A1074c86CFeDd5C142C4F04F1a1536e203543",
+    "positionManager": "0x429ba70129df741B2Ca2a85BC3A2a3328e5c09b4",
+    "poolSwapTest": "0x9b6b46e2c869aa39918db7f52f5557fe577b6eee",
+    "poolModifyLiquidityTest": "0x0c478023803a644c94c4ce1c1e7b9a087e411b0a",
+    "create2Deployer": "0x4e59b44847b379578588920cA78FbF26c0B4956C"
+  }
+}
