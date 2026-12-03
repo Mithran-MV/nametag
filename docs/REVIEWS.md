@@ -114,3 +114,13 @@ Every finished module gets an independent, fresh-context review of its diff agai
   - A resolver that needs more than 400k always fails the check. Stated in SPEC section 3.
   - `enroll` and `refresh` trust the Universal Resolver proxy and the ERC-8004 registry, both upgradeable by others. Stated in SPEC section 5.
   - `6f3946f` was checked by the mutation tests above, not by a fourth review round.
+- Rule check (rule-checker, fresh context, at `504dfee`): ALL PASS.
+
+  | Rule | Status at module 2 |
+  |---|---|
+  | R1 public repo | secret and public-repo checks pass on 68 tracked files; `.env.example` present; README Quickstart covers local, fork and TypeScript tests; npm versions exact, lock file committed, submodules pinned |
+  | R2 commits | every commit `module-N:`, no trailers, working tree clean, HEAD equals origin/main |
+  | R3 review | this entry; every cited hash resolves |
+  | R4 core loop | identity half done: `enroll` and `refresh` tested against the real Sepolia name, Universal Resolver and ERC-8004 registry; fee tiers, the `AgentBlocked` revert and the ENS score mirror on Sepolia are module 3 |
+  | R5 real web3 | no mocks in `src/` or `ens/src/`; no hardcoded addresses; test doubles in `test/utils/` labelled in the README; deployment addresses have code on Sepolia |
+  | R6 scope | Uniswap v4, ENS and ERC-8004 only; nothing outside BUILD_PLAN module 2 |
