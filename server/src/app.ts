@@ -108,7 +108,9 @@ export function startApp(opts: { host: string; port: number; routes?: Route[] })
             });
           case "/api/feed": {
             const limit = Math.min(200, Math.max(1, Number(url.searchParams.get("limit") ?? 60) || 60));
-            return sendJson(res, 200, { ready: state.indexedAt > 0, head: indexer.head, rows: indexer.rows.slice(0, limit) });
+            const counts = { swaps: 0, blocked: 0, graded: 0 };
+            for (const r of indexer.rows) if (r.kind === "swap") counts.swaps++; else if (r.kind === "blocked") counts.blocked++; else if (r.kind === "graded") counts.graded++;
+            return sendJson(res, 200, { ready: state.indexedAt > 0, head: indexer.head, counts, rows: indexer.rows.slice(0, limit) });
           }
           case "/api/agent":
             return sendJson(res, 200, await lookup(url.searchParams.get("name") ?? "", amountParam(url)));
