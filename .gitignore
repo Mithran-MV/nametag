@@ -25,3 +25,7 @@ broadcast/**/*.recovery.lock
 agents/.state/
 keeper/.state/
 .state/
+
+# Playwright output
+test-results/
+playwright-report/
