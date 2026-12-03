@@ -568,10 +568,18 @@ contract NametagHook is BaseHook {
         _unlock();
     }
 
+    /// @notice The least gas `refresh` must have left when it starts. Anyone can call `refresh`, so it
+    ///         must not count a starved lookup as a failed check. `_checkGas` sees an out-of-gas only in
+    ///         the call the hook makes itself; one call further down (the resolver behind the Universal
+    ///         Resolver) the lookup fails with about 1/32 of the gas left. With this minimum, each lookup
+    ///         has over 1.4M gas, far above the ~70-90k a real one costs.
+    uint256 public constant REFRESH_MIN_GAS = 2_000_000;
+
     /// @notice Re-runs the name, ENSIP-25, ownership and back-link checks with the stored name and
     ///         unenrolls the node if any fails. Permissionless. Blocks and the record are untouched.
     function refresh(bytes32 node) external {
         _lock();
+        if (gasleft() < REFRESH_MIN_GAS) revert OutOfGas();
         uint256 idx = nodeToIdx[node];
         if (idx != 0) {
             Agent storage a = _agents[idx - 1];
@@ -613,11 +621,24 @@ contract NametagHook is BaseHook {
         try ensResolver.resolve(dnsName, abi.encodeWithSignature("text(bytes32,string)", node, key)) returns (
             bytes memory r, address
         ) {
-            return r.length >= 64 && bytes(abi.decode(r, (string))).length != 0;
+            return _isNonEmptyString(r);
         } catch {
             _checkGas(g);
             return false;
         }
+    }
+
+    /// @dev True if `r` is the ABI encoding of one non-empty string. Checked by hand, because `abi.decode`
+    ///      reverts on a malformed answer, and a resolver could use that to make `refresh` revert.
+    function _isNonEmptyString(bytes memory r) internal pure returns (bool) {
+        if (r.length < 64) return false;
+        uint256 offset;
+        uint256 len;
+        assembly ("memory-safe") {
+            offset := mload(add(r, 32))
+            len := mload(add(r, 64))
+        }
+        return offset == 32 && len != 0 && len <= r.length - 64;
     }
 
     function _owns(address account, uint256 agentId) internal view returns (bool) {

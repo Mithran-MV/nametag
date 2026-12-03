@@ -188,12 +188,12 @@ contract EnrollLiveForkTest is ForkBase {
     }
 
     /// Anyone can call refresh. Starving its lookups of gas must never count as a failed check: at every gas
-    /// limit, refresh either completes (the agent stays enrolled) or reverts, and the guard's own
-    /// `OutOfGas()` is what stops it for at least some limits.
+    /// limit, below and above `REFRESH_MIN_GAS`, refresh either completes (the agent stays enrolled) or
+    /// reverts, and `OutOfGas()` is what stops it for at least some limits.
     function test_revertsOutOfGas_refreshWithTooLittleGasNeverUnenrolls() public {
         _enrollAsAccount(agentId);
         bool guardFired;
-        for (uint256 gas = 40_000; gas <= 400_000; gas += 5_000) {
+        for (uint256 gas = 40_000; gas <= hook.REFRESH_MIN_GAS() + 200_000; gas += 20_000) {
             (bool ok, bytes memory ret) = address(hook).call{gas: gas}(abi.encodeCall(NametagHook.refresh, (node)));
             assertTrue(hook.agentOf(node).enrolled, "refresh unenrolled an honest agent");
             if (!ok && keccak256(ret) == keccak256(abi.encodeWithSelector(NametagHook.OutOfGas.selector))) {
