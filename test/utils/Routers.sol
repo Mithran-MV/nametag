@@ -51,23 +51,28 @@ contract MsgSenderRouter is IUnlockCallback {
     }
 }
 
-interface IGrade {
-    function grade(uint256 max) external returns (uint256);
-}
-
-/// @notice An allowlisted router that misbehaves: its `msgSender()` tries to call the hook's `grade`
-///         while the swap is in progress. Used to prove the transient lock.
+/// @notice An allowlisted router that misbehaves: its `msgSender()` calls back into the hook while the
+///         swap is in progress, and bubbles up whatever the hook reverts with. Used to prove the lock.
 contract ReentrantRouter is MsgSenderRouter {
-    IGrade public hook;
+    address public target;
+    bytes public reentry;
 
     constructor(IPoolManager manager_) MsgSenderRouter(manager_) {}
 
-    function setHook(IGrade hook_) external {
-        hook = hook_;
+    function setReentry(address target_, bytes calldata reentry_) external {
+        target = target_;
+        reentry = reentry_;
     }
 
     function msgSender() public override returns (address) {
-        hook.grade(1);
+        if (target != address(0)) {
+            (bool ok, bytes memory ret) = target.call(reentry);
+            if (!ok) {
+                assembly ("memory-safe") {
+                    revert(add(ret, 32), mload(ret))
+                }
+            }
+        }
         return super.msgSender();
     }
 }

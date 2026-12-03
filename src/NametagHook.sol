@@ -163,6 +163,8 @@ contract NametagHook is BaseHook {
     uint256 public head;
     uint256 public tail;
 
+    /// @dev Held from beforeSwap to afterSwap, and by `grade` and `checkpoint` while they run.
+    bool private transient _locked;
     // Swap context, passed from beforeSwap to afterSwap of the same swap.
     uint256 private transient _ctxAgent; // agent index + 1, or 0 when the swap is priced ANON
     uint8 private transient _ctxTier;
@@ -264,6 +266,7 @@ contract NametagHook is BaseHook {
         override
         returns (bytes4, BeforeSwapDelta, uint24)
     {
+        _lock();
         uint160 openSqrtPriceX96 = _snapshot();
 
         uint256 idx = _identify(hookData, sender);
@@ -309,6 +312,7 @@ contract NametagHook is BaseHook {
             Agent storage a = _agents[idx - 1];
             a.pending0 = _addCapped(a.pending0, amount0);
         }
+        _unlock();
         return (IHooks.afterSwap.selector, 0);
     }
 
@@ -363,7 +367,9 @@ contract NametagHook is BaseHook {
     /// @notice Grades up to `max` queued trades whose window has closed. Permissionless. It reads only
     ///         recorded block-open prices, so calling it at a chosen moment changes no outcome.
     function grade(uint256 max) external returns (uint256 done) {
+        _lock();
         done = _grade(max);
+        _unlock();
     }
 
     /// @dev FIFO: stops at the first entry whose window is still open (later entries are no older).
@@ -447,12 +453,26 @@ contract NametagHook is BaseHook {
         emit AgentBlocked(a.node);
     }
 
+    // ------------------------------------------------------------------ lock
+
+    /// @dev Reverts before any write, so it also reverts cleanly inside a STATICCALL.
+    function _lock() internal {
+        if (_locked) revert Locked();
+        _locked = true;
+    }
+
+    function _unlock() internal {
+        _locked = false;
+    }
+
     // ------------------------------------------------------------------ snapshots
 
     /// @notice Records the current block's open price if nothing has touched the pool in this block yet.
     ///         Permissionless; the keeper calls it each block so grading windows close without trades.
     function checkpoint() external {
+        _lock();
         _snapshot();
+        _unlock();
     }
 
     /// @dev Returns this block's open price, recording it first if this is the block's first touch.

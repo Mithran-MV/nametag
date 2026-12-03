@@ -21,7 +21,7 @@ import {SwapParams, ModifyLiquidityParams} from "v4-core/src/types/PoolOperation
 import {NametagHook} from "../../src/NametagHook.sol";
 import {TestToken} from "../../src/TestToken.sol";
 import {NametagHookHarness} from "./NametagHookHarness.sol";
-import {MsgSenderRouter} from "./Routers.sol";
+import {MsgSenderRouter, ReentrantRouter} from "./Routers.sol";
 
 /// @notice Local v4 PoolManager, the v4-core test routers, two TestTokens, the Nametag pool
 ///         (dynamic fee, tick spacing 60, price 1:1) with liquidity, and four funded actors.
@@ -51,6 +51,7 @@ abstract contract NametagFixture is Test {
     PoolSwapTest swapRouter;
     PoolModifyLiquidityTest lpRouter;
     MsgSenderRouter msRouter;
+    ReentrantRouter reRouter; // allowlisted too: it re-enters the hook from msgSender()
     TestToken tokenA;
     TestToken tokenB;
     Currency currency0;
@@ -96,6 +97,7 @@ abstract contract NametagFixture is Test {
         swapRouter = new PoolSwapTest(manager);
         lpRouter = new PoolModifyLiquidityTest(manager);
         msRouter = new MsgSenderRouter(manager);
+        reRouter = new ReentrantRouter(manager);
 
         tokenA = new TestToken("Nametag test A", "ntA", 18, ONE, address(this), SUPPLY);
         tokenB = new TestToken("Nametag test B", "ntB", 18, ONE, address(this), SUPPLY);
@@ -123,8 +125,9 @@ abstract contract NametagFixture is Test {
     // ---------------------------------------------------------------- deploy helpers
 
     function _routers() internal view returns (address[] memory routers) {
-        routers = new address[](1);
+        routers = new address[](2);
         routers[0] = address(msRouter);
+        routers[1] = address(reRouter);
     }
 
     function _flagsAt(uint16 namespace) internal pure returns (address) {
@@ -176,6 +179,8 @@ abstract contract NametagFixture is Test {
         tokenB.approve(address(swapRouter), type(uint256).max);
         tokenA.approve(address(msRouter), type(uint256).max);
         tokenB.approve(address(msRouter), type(uint256).max);
+        tokenA.approve(address(reRouter), type(uint256).max);
+        tokenB.approve(address(reRouter), type(uint256).max);
         vm.stopPrank();
     }
 
