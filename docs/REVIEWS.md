@@ -75,3 +75,42 @@ Every finished module gets an independent, fresh-context review of its diff agai
   | R4 core loop | fee tiers, `AgentBlocked` refusal and grading built and tested locally (96 tests); the Sepolia demo and ENS mirror are modules 2–4 |
   | R5 real web3 | no mocks in `src/`; test scaffolding in `test/utils/` is labelled in the README; nothing deployed yet |
   | R6 scope | only the hook, the test token, tests and docs |
+
+### module-2: identity (2026-12-04)
+- Reviews, all in fresh context:
+  - First round on `b91366b`..`4867bbd`: a hostile review against SPEC.md and the project rules, and a money-path review. The money review found nothing blocking.
+  - Second round on the fixes, `835f840`..`987846e`.
+  - Third round on `d3f63e0`.
+- Findings, first round (1 critical, 0 major, 9 minor once duplicates are merged):
+  - [CRITICAL] A third party could force-enroll an account that was not yet enrolled. It sends the account an ERC-8004 entry that names its own name, points that name at the account, and enrolls it. It then gets the name blocked, and every later enrolment of the account inherits the block. Fixed in `6f77b07`: only the account itself can call `enroll` (`NotTheAccount()`). The fork test replays the attack on the real `steady.nametag.eth`.
+  - [MINOR] The setup script could repeat a 0.01 ETH top-up or register a second ERC-8004 entry after a crash or a receipt timeout. Fixed in `987846e`: it stops while a transaction is pending, saves the agentId at once, and refuses to register when the account already holds an unsaved entry. Both paths were dry-run on a local anvil fork.
+  - [MINOR] `refresh` could be starved one call below the Universal Resolver, which the 1/63 gas check cannot see. Fixed in `7933397` with a 2M minimum gas.
+  - [MINOR] A malformed ENSIP-25 answer reverted `refresh`. Fixed in `7933397`.
+  - [MINOR] One account with two agentIds linked to one name could have its record reset by a third party. Closed by `6f77b07`.
+  - [MINOR] Missing tests: the account moving itself, `NotTheAccount` on a fork, `refresh` after the agentId is transferred. Added in `6f77b07`.
+  - [MINOR] Fork tests were pinned to blocks that free public RPCs stop serving after about 128 blocks. Fixed in `6f77b07`: they fork the latest block, with `FORK_BLOCK` optional.
+  - [MINOR] Foundry can print `RPC_URL` in fork errors. README note in `dd8961a`.
+  - [MINOR] The deployer key must never reach the server, since fleet keys derive from it. Handed to modules 3 and 4 in docs/HANDOFF.md and SPEC section 3.
+- Findings, second round (0 critical, 2 major, 2 minor):
+  - [MAJOR] A resolver could still make `refresh` revert. It answers with a huge revert reason or return value sized to the gas left, and the 1/63 check turned the failure into `OutOfGas` at any gas limit. Fixed in `d3f63e0`:
+    - lookups are bounded static calls (at most 1,024 bytes copied, decoded by hand);
+    - with the minimum in place, any failed lookup is a failed check.
+  - [MAJOR] SPEC still had the keeper enrolling spawned agents, which `NotTheAccount` forbids. Fixed in `d3f63e0`: clones are provisioned ahead, the runner enrolls them from the clone's own account, and the server never holds the deployer key.
+  - [MINOR] ADR-0003's gas-sweep text, and a setup error message that invited adopting an unknown ERC-8004 entry. Fixed in `d3f63e0`.
+- Findings, third round (0 critical, 1 major, 2 minor):
+  - [MAJOR] A resolver that answers honestly after burning all the gas it is given left the hook about 1/4096 of its gas after two lookups, so `refresh` reverted below about 20M gas. Fixed in `6f3946f`: each lookup is given exactly `LOOKUP_GAS` (400k), and the 2M minimum covers four full lookups.
+  - [MINOR] The bomb tests did not exercise the 1,024-byte cap, and the guards in `_dynamic` were untested. Fixed in `6f3946f`: tests for an over-long, a short and a bad-offset answer.
+- Mutation checks, run by hand on `6f3946f`. Removing each of these makes its test fail:
+  - the gas cap: the gas-burner test
+  - the answer cap: the over-long answer test
+  - the `n < 32` guard: the short answer test
+  - the offset guard: the bad-offset test
+  - the caller check: the forced-enrolment fork test
+
+  The bomb tests fail against the old 1/63 code.
+- Fixed in: `6f77b07`, `7933397`, `987846e`, `dd8961a`, `d3f63e0`, `6f3946f`. All test first; 116 local, 17 fork and 8 TypeScript tests pass.
+- Not fixed, and why:
+  - The starved-resolver test records the property, but with the per-lookup cap no single guard removal makes it fail, so the 2M minimum's own effect is not isolated by a test. It stays because it is what makes every lookup get exactly 400k whatever the caller sends.
+  - A resolver that needs more than 400k always fails the check. Stated in SPEC section 3.
+  - `enroll` and `refresh` trust the Universal Resolver proxy and the ERC-8004 registry, both upgradeable by others. Stated in SPEC section 5.
+  - `6f3946f` was checked by the mutation tests above, not by a fourth review round.

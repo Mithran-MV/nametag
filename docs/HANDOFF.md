@@ -22,3 +22,30 @@ Append at most 10 lines per module: what exists, key paths, public interfaces, m
 - Module 3 (deploy): anyone can front-run `initialize` with a bad price, so the seed script reads `slot0` and sets slippage; PoolManager comes from hookmate's canonical artifact (v4-core's pragma is 0.8.26).
 - Module 4 (keeper): mirror the score after `Enrolled` as well as `Graded`, since an enrolment can lower a score; call `grade(pendingCount())` whenever `pendingCount() > K`, or a burst of trades can make entries expire.
 - Open: `scripts/check-proof.mjs`, named in PROOF.md, does not exist yet.
+
+## module-2 (2026-12-04)
+- Exists:
+  - `src/NametagHook.sol`: public `enroll(dnsName, account, agentId)`, which only `account` itself may call, and `refresh(node)`, which needs `REFRESH_MIN_GAS` (2M) left and uses about 300k. They check the name through the ENS Universal Resolver proxy and the agent through the ERC-8004 registry, as bounded static calls. Each gets exactly 400k gas, and the hook copies at most 1,024 bytes of the answer.
+  - `src/libraries/DnsName.sol`.
+  - `ens/`, in TypeScript: `npm run ens:setup [label]` (idempotent), `npm run test:ts`, `npm run typecheck`.
+- Live on Sepolia:
+  - `nametag.eth`: the founder's choice, owned by the deployer.
+  - One PermissionedResolver and a UserRegistry subregistry.
+  - `steady.nametag.eth` → account 0xb836…3583, ERC-8004 agent 11532.
+  - All addresses are in `deployments/sepolia.json`.
+- Tests:
+  - `forge test --no-match-path 'test/fork/*'`: 116 local.
+  - `forge test --match-path 'test/fork/*'`: 17 fork. They fork the latest block, because public RPCs serve only about 128 blocks of state.
+  - Enroll costs about 435k gas.
+- **Modules 3 and 4: never put the deployer key on the server.** Fleet keys are derived from it (`ens/src/keys.ts`), and it owns `nametag.eth` and every resolver role. `/etc/nametag/nametag.env` gets only the fleet keys and a separate keeper key.
+  - Provision clones (`steady-2`, …) ahead with `npm run ens:setup steady-2`. Activating a clone is then server-side only: the runner calls `enroll` from the clone's own account, since only the account can enroll itself. SPEC section 3 has this.
+  - Grant the keeper's key only the `nametag.score` setter (`grantSetterRoles`, docs/notes/ens-agents.md), plus whatever pruning a subname needs. Check those roles on a fork first.
+- Module 3:
+  - Set `minAmount0` per token0's decimals in the deploy Params. 1e15 assumes 18 decimals; if token0 is 6-decimal ntUSD, use about 1e3.
+  - Add `pool` and `hook` to each agent's `agent-context`, and set `payment-preference` once ntUSD exists.
+  - Each agent calls `enroll` from its own account.
+  - The keeper calls `refresh` with a gas limit of about 2.1M.
+- Deploy notes: docs/notes/v4-deploy.md. The PositionManager at the pinned periphery takes 2 arguments in `initializePool`. Agents swap through PoolSwapTest, where the identity is `tx.origin`.
+- Open:
+  - `scripts/check-proof.mjs` does not exist yet.
+  - Whether the ENS app lists the subname is unchecked.
