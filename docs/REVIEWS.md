@@ -40,3 +40,28 @@ Every finished module gets an independent, fresh-context review of its diff agai
   | R4 core loop | specified in SPEC section 1; nothing built yet |
   | R5 real web3 | stand-ins listed in SPEC section 6; nothing deployed yet |
   | R6 scope | two partners; features map to SPEC section 7 beats |
+
+### module-1: hook core (2026-12-04)
+- Commits reviewed: `3149867`..`62ef822` (the hook, TestToken, 81 tests), by two fresh-context reviews: one hostile review against SPEC.md and the project rules, and one money-path review. Then a second money-path review of the fix commits `62ef822`..`b00cc71`.
+- Findings, first round (0 critical, 6 major once duplicates are merged, 8 minor):
+  - [MAJOR] Dust trades always graded benign, because rounding put their execution price far from the pool's, so an agent could offset every toxic grade and never be blocked. Fixed in `ea8c681`: trades below `minAmount0` are not graded.
+  - [MAJOR] A toxic trade could expire ungraded: in a quiet pool nobody closed its window, and a flood of trades could push it out of the ring buffer. Fixed in `930cdba`: `checkpoint()` grades `K` entries, and expiry claws back the allowance.
+  - [MAJOR] A blocked agent whose node was later unenrolled (module 2's `refresh`) was priced `ANON` instead of refused. Fixed in `8fa6f28`.
+  - [MAJOR] Re-enrolling with a new agentId or account, or moving the account to a new node, reset a negative score to 0. Fixed in `fb3bd53`: the score is inherited, and moving reverts `TradesPending()` while trades are queued.
+  - [MAJOR] SPEC section 5 said holding the price off fair value "costs real money", which is false on Sepolia. Fixed in `b00cc71`: the limit now says it is cheap on a testnet.
+  - [MAJOR] Score farming by count: many minimum-size benign trades reach `GOOD`. Not fixed in code (see below); written as a limit in `b00cc71`.
+  - [MINOR] A 100% fee was allowed, fee order and `GOOD > FLOOR` were not checked, and the swap argument `params` shadowed the `params()` view. Fixed in `79f65e1`.
+  - [MINOR] The amount0 estimate for token1-specified swaps can overshoot the allowance. Stated as a limit in `b00cc71`.
+  - [MINOR] Anyone can front-run `initialize` with a bad price (module 3), and a third party could displace an account's node through `enroll` (module 2). Both are handed to those modules in docs/HANDOFF.md.
+- Findings, second round, on the fixes (0 critical, 2 major, 4 minor):
+  - [MAJOR] One agentId could back two enrolled records, so a toxic grade on the older one never reached a third record enrolled under that agentId. Fixed in `edf191d`: each agentId has one enrolled record.
+  - [MAJOR] A record blocked only through its agentId let its account start a fresh record at score 0. Fixed in `edf191d`: enrolment reverts `PreviouslyBlocked()` when a predecessor is blocked through any part.
+  - [MINOR] Trades below `minAmount0` kept the 0.30% identity fee while never being graded, so toxic flow split into dust escaped. Fixed in `584dcdd`: they are priced `ANON`.
+  - [MINOR] A wrong comment on `_inherit`. Fixed in `edf191d`.
+  - [MINOR] A swap priced at an identity tier whose real amount0 falls below `minAmount0` (a partial fill) is not queued. The value that escapes grading is under `minAmount0`; stated in SPEC section 5.
+  - [MINOR] Expiry still depends on someone grading: a burst of more than `R × K` entries can make a toxic entry expire. Stated in SPEC section 5; the keeper (module 4) is told to call `grade(pendingCount())` when `pendingCount() > K`.
+- Fixed in: `ea8c681`, `930cdba`, `8fa6f28`, `fb3bd53`, `79f65e1`, `b00cc71`, `edf191d`, `584dcdd`. All are test first; 96 tests pass.
+- Not fixed, and why:
+  - Score by count rather than volume. Grading by volume would change the score scale that the ENS mirror and the demo use. The TRUSTED allowance is already volume-weighted, which caps what farming buys. Written up in SPEC section 5, PROOF.md and ADR-0002.
+  - Toxic if any window price is beyond the threshold, not only the closing price. This rule is stricter and catches moves that reverse inside the window; module 5's simulation measures the false-toxic rate before it is revisited.
+  - Testnet manipulation cost, the amount0 estimate, and expiry under a sustained burst are stated limits.
