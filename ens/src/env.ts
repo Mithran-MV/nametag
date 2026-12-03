@@ -49,7 +49,12 @@ export function rpcUrl(): string {
   return process.env.RPC_URL || readDeployments().publicRpc;
 }
 
-export const publicClient = createPublicClient({ chain, transport: http(rpcUrl()) });
+/**
+ * CCIP-Read (EIP-3668) is off: a name's resolver could otherwise make this process fetch any URL it names, from
+ * inside the server (a visitor can look up any name). Every name this project reads is on chain; SPEC section 5
+ * already says off-chain names cannot be checked, and the hook cannot follow an off-chain lookup either.
+ */
+export const publicClient = createPublicClient({ chain, transport: http(rpcUrl()), ccipRead: false });
 
 /** The deployer signs every ENS write. Its key comes only from .env and is never printed. */
 export function deployerKey(): Hex {
@@ -59,7 +64,7 @@ export function deployerKey(): Hex {
 }
 
 export function walletFor(key: Hex) {
-  return createWalletClient({ account: privateKeyToAccount(key), chain, transport: http(rpcUrl()) });
+  return createWalletClient({ account: privateKeyToAccount(key), chain, transport: http(rpcUrl()), ccipRead: false });
 }
 
 /** Error text with any URL removed, so an RPC URL with a key in it never reaches the console. */

@@ -4,6 +4,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import * as z from "zod/v4";
 
+import { redact } from "../../ens/src/env.ts";
 import { lookup, quoteFee } from "./reads.ts";
 
 /**
@@ -16,6 +17,18 @@ const amount0 = z
   .regex(/^[0-9]{1,15}$/)
   .describe("trade size in ntUSD base units (6 decimals): 100000000 is 100 ntUSD");
 
+/**
+ * One tool call's answer: the read as JSON. A failure is rethrown with every URL removed and on one line, because
+ * the SDK sends the message to the caller and viem's RPC errors name the RPC URL, which may hold a key.
+ */
+export async function toolAnswer(read: () => Promise<unknown>) {
+  try {
+    return { content: [{ type: "text" as const, text: JSON.stringify(await read()) }] };
+  } catch (e) {
+    throw new Error(redact(e instanceof Error ? e.message : e).replace(/\s+/g, " ").trim().slice(0, 300));
+  }
+}
+
 function build(): McpServer {
   const server = new McpServer({ name: "nametag", version: "0.4.0" });
   server.registerTool(
@@ -26,7 +39,7 @@ function build(): McpServer {
       inputSchema: { name },
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
-    async (args) => ({ content: [{ type: "text", text: JSON.stringify(await lookup(args.name)) }] }),
+    (args) => toolAnswer(() => lookup(args.name)),
   );
   server.registerTool(
     "quote_fee",
@@ -36,7 +49,7 @@ function build(): McpServer {
       inputSchema: { name, amount0 },
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
-    async (args) => ({ content: [{ type: "text", text: JSON.stringify(await quoteFee(args.name, BigInt(args.amount0))) }] }),
+    (args) => toolAnswer(() => quoteFee(args.name, BigInt(args.amount0))),
   );
   return server;
 }
