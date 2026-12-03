@@ -3,6 +3,18 @@
 Everything a judge needs to verify the claims in under a minute. Run `node scripts/check-proof.mjs` to re-check against the live chain.
 
 ## Try it
+**[nametag.hacklabs.in](https://nametag.hacklabs.in)**, from any browser, no wallet needed. Every number on the page is read from Sepolia through the page's server.
+- Press "Swap with no name" or "Swap as steady.nametag.eth". The server sends a real 100 ntUSD swap from that demo agent's own account, and the receipt shows the tier and fee the hook charged, with the transaction link.
+- The feed lists each swap the hook priced, each grade and each block, from the hook's events.
+- "A blocked agent cannot swap" runs a dry-run swap as `sniper.nametag.eth` (`eth_call`, nothing sent) and shows the `AgentBlocked` revert next to the recorded refused transaction.
+- Look up any name for its ENS records, its hook record and the fee it would pay now.
+- With a browser wallet on Sepolia, claim test tokens (and a small gas drip if the account is empty), then swap from your own account.
+- Agents can ask the same questions over MCP:
+
+```bash
+curl -s https://nametag.hacklabs.in/mcp -H 'content-type: application/json' -H 'accept: application/json, text/event-stream' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"quote_fee","arguments":{"name":"steady.nametag.eth","amount0":"100000000"}}}'
+```
 ## Deployed
 | Network | Contract | Address | Verified |
 |---|---|---|---|
@@ -40,6 +52,13 @@ Both trades graded toxic, taking its score from 0 to −3 and then −6, the flo
 `sniper` then swapped as itself again, and the hook refused it on chain: [0x361afef5…](https://sepolia.etherscan.io/tx/0x361afef51c87f3ea04bb49e842b4114d50706de093a135f52518e1e28b7a9aa8) (block 12265195, status 0). Replaying that call at the previous block returns `WrappedError(hook, beforeSwap, AgentBlocked(0x81f860be…b022), HookCallFailed())`, the hook's `AgentBlocked(node)` for `namehash("sniper.nametag.eth")` inside v4's wrapper.
 
 The refusal holds after the name is pruned. A dry-run of the same swap (`eth_call`, no transaction), sent after `refresh` had unenrolled `sniper`, still returns `AgentBlocked`: a blocked record keeps applying to its own account whenever it names itself. The same account can still swap without a name, as anyone can, at the anonymous 1.00% fee (Honest limits).
+## The live page (module 4)
+Run on 2026-12-04 by the browser test (`NAMETAG_URL=https://nametag.hacklabs.in npm run test:e2e`, 2 passed), against the live page. Each receipt has status 1.
+- No wallet: the "Swap with no name" button sent `anon`'s 100 ntUSD swap from the server: [0x7793c294…](https://sepolia.etherscan.io/tx/0x7793c2949c166cbde2c7dab66ccbb0c7725f0c0e9677d6a73d239e44ffb8bdcd) (block 12265567). ANON, fee 10,000 (1.00%), so 1 ntUSD went to the LPs.
+- A visitor's own wallet, a fresh account the test created ([0xDc4B…f7d4](https://sepolia.etherscan.io/address/0xDc4B147edB9001bDd7a7df39314D5EfC7Ee2f7d4)). The page's faucet minted it 1,000 ntUSD ([0x56cbe58b…](https://sepolia.etherscan.io/tx/0x56cbe58bf5fd405da8e95dbfb27cf47655bbf19d48176ad30acc5b3797e21734)) and 1 ntETH ([0x0acf6fe7…](https://sepolia.etherscan.io/tx/0x0acf6fe7982d54324a40b5dbd23d8fbaec4722cfb08a089757964d10d00781b8)), and sent it 0.003 Sepolia ETH for gas ([0xff652ebd…](https://sepolia.etherscan.io/tx/0xff652ebde1bb59d36aa464390431c9820d25d228525d975998463a341ad10ffe)). The visitor then swapped 100 ntUSD from its own account with no name: [0xd220780f…](https://sepolia.etherscan.io/tx/0xd220780faa4247994fadc879b7a6db851d0dd1f93a299ca0228ee2af4b886b85) (block 12265572). ANON, 1.00%, so 1 ntUSD to the LPs, paid by someone who is not us.
+- MCP: `quote_fee` for `steady-2.nametag.eth` and 100 ntUSD answers `PROBATION`, 3,000 (0.30%), the same as the hook's `quote()`. `get_agent` returns the ENS records next to the hook's record, so `nametag.score` can be checked against the hook's `score/graded`.
+
+The fleet regrew. Once `sniper` was blocked, the server's agent runner enrolled the clone `steady-2.nametag.eth` (ERC-8004 agent 11557) from the clone's own account: [0x7c09cb71…](https://sepolia.etherscan.io/tx/0x7c09cb7152b420c2640313676402eacb7f87b6f07308dc184d2e1d71c4902770) (block 12265445, sent by [0xd965…Eb0c](https://sepolia.etherscan.io/address/0xd965344bAAD7ABFd607629C7D380aD3de38CEb0c)). It inherits no score: it started at PROBATION and trades 50 ntUSD every 30 minutes. The keeper mirrors each grade into its ENS record, which read `4/4` after its first four trades graded benign ([0x7f3d0d7a…](https://sepolia.etherscan.io/tx/0x7f3d0d7ae72c5a57af79069e62185a8ce0eef76bba15dce2bc322251bf04735b)).
 ## Per partner
 ### ENS and ERC-8004 (identity, module 2)
 Each of these transactions succeeded on Sepolia. Each was checked with `cast receipt <hash> status`, which returned true.
@@ -72,5 +91,6 @@ These are the hook's known limits after the module 1 review. SPEC.md section 5 h
 - **The keeper's roles cover every name under `nametag.eth`.** ENSv2 grants a record setter per key, across all names on a resolver, not per name. The keeper key can write `nametag.score`, `agent-context` and the fleet's ENSIP-25 keys on any of our names. It cannot touch the hook's scores or blocks (SPEC section 5).
 - **The deploy approvals stay open.** `script/Deploy.s.sol` approved Permit2 and the PositionManager without limit, for the deployer's own test tokens, and that approval remains. The script ran once and refuses to run again, so it stays as it ran.
 - **A blocked agent can still trade anonymously.** The block refuses swaps that name the blocked agent. Its account can still send a swap with empty `hookData`, which the hook prices like any stranger's: ANON, 1.00%, with no record kept (SPEC section 4: no name means anonymous). The block takes away the identity's cheaper fees and its standing, not access to a permissionless pool.
-- **The fleet does not regrow yet.** SPEC section 3 has the keeper replace a blocked fleet agent with a clone of the best-graded one (`steady-2`). Module 3 prunes `sniper` but does not spawn the clone; that comes with the keeper and agent runner on the server in module 4.
+- **The page's server holds hot keys.** The demo swaps, the faucet and the clone's trades are signed by the page's server with the keys of `steady`, `anon`, `steady-2` and the faucet wallet, never the deployer's. Each has hard caps in code (README, Limits) and stops below a gas floor. A visitor's own-wallet swap is signed only in their wallet.
+- **One server.** The page, its API and `/mcp` run as one process, with the keeper beside it. If it is down, the page says so. The contracts, the records and every link here stay on Sepolia.
 - **The scripted flow.** `mover` is a labelled stand-in for an informed price move, and `sniper` knows its schedule. The demo shows the mechanism catching flow that trades ahead of moves, not a live arbitrageur.

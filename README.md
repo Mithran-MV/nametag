@@ -4,7 +4,9 @@ A Uniswap v4 hook that prices every swap by who is swapping. Agents that trade u
 
 Built during ETHGlobal Agentic Markets (December 2026). Sepolia testnet only.
 
-**Status: module 3 of 6.** The hook, its pool and two test tokens are deployed on Sepolia, with source verified on Etherscan and Sourcify. The demo fleet has traded through it: a swap at each fee tier, an agent blocked after two toxic trades and then refused on chain, and the keeper mirroring each score into the agent's ENS record. Every transaction is linked in [docs/PROOF.md](docs/PROOF.md). Next come the live page and its MCP endpoint (module 4), then the simulation (module 5); see docs/BUILD_PLAN.md.
+**Live: [nametag.hacklabs.in](https://nametag.hacklabs.in).** Open it with no wallet and make a demo agent swap on Sepolia, watch the hook price each swap in the live feed, check that a blocked agent's swap reverts, or look up any agent's record. With a browser wallet you can claim test tokens and swap yourself. Agents can ask the same questions over MCP at `https://nametag.hacklabs.in/mcp`.
+
+**Status: module 4 of 6.** The hook, its pool and two test tokens are deployed on Sepolia, with source verified on Etherscan and Sourcify. The demo fleet has traded through it: a swap at each fee tier, an agent blocked after two toxic trades and then refused on chain, and the keeper mirroring each score into the agent's ENS record. Since the block, a clone (`steady-2`) has enrolled from its own key and trades at the enrolled fee. Every transaction is linked in [docs/PROOF.md](docs/PROOF.md). Next comes the simulation (module 5); see docs/BUILD_PLAN.md.
 
 ## How it works
 
@@ -17,7 +19,7 @@ Every swap through the Nametag pool:
 5. pays a fee by tier: anonymous 1.00%, enrolled 0.30%, a good record 0.05% (within an allowance earned by benign volume);
 6. sends that fee to the pool's LPs.
 
-A keeper mirrors each agent's score into its ENS record and prunes a blocked fleet agent's name. Regrowing the fleet from its best-graded agent (a clone such as `steady-2`) comes with the live server in module 4. A blocked agent can still swap without naming itself, at the anonymous 1.00% fee, like anyone else. Visitors can claim a subname, enroll it and swap from their own wallet.
+A keeper mirrors each agent's score into its ENS record and prunes a blocked fleet agent's name. Once a fleet agent is blocked, the server enrolls a clone, `steady-2`, from the clone's own key. The clone inherits no score and starts at the enrolled fee, like any new agent. A blocked agent can still swap without naming itself, at the anonymous 1.00% fee, like anyone else. Visitors swap from their own wallet without a name, so they pay the anonymous fee too.
 
 Full protocol, data layouts and trust assumptions: [SPEC.md](SPEC.md). Verified addresses and versions: [docs/FACTS.md](docs/FACTS.md).
 
@@ -41,12 +43,25 @@ forge test --match-path 'test/fork/*'
 
 If a fork fails, Foundry's error can include the RPC URL, so use an endpoint without a key in its URL when you share output.
 
-The TypeScript side (ENS setup and its helpers) has its own tests:
+The TypeScript side (ENS setup, the agents, the keeper and the page's server) has its own tests:
 
 ```bash
 npm ci
 npm run test:ts
 npm run typecheck
+```
+
+The live page and its server run locally without any key. Reads, the feed, name lookups and `/mcp` work. The demo-swap buttons and the faucet show as not set up, because only the hosted server holds those wallets.
+
+```bash
+npm run web:build
+npm run server                    # http://127.0.0.1:3310 (PORT to change it)
+```
+
+The browser test walks the visitor path: a demo swap with no wallet, then an injected wallet that claims test tokens and swaps. It sends real Sepolia transactions, so by default it runs against the live page. It needs Chrome installed.
+
+```bash
+npm run test:e2e                  # NAMETAG_URL=http://127.0.0.1:3310 to point it at a local server
 ```
 
 ### Running it on Sepolia yourself
@@ -62,7 +77,7 @@ npm run keeper                    # leave running: checkpoints, grades, score re
 npm run agents:demo               # the scripted run: a swap at each tier, a block, a refused swap
 ```
 
-Fleet and keeper keys are derived from the deployer key (`ens/src/keys.ts`), or read from `NAMETAG_KEY_<LABEL>` where the deployer key must not be present. Each agent has a per-swap, daily-count and daily-notional cap in `agents/src/caps.ts`.
+Fleet and keeper keys are derived from the deployer key (`ens/src/keys.ts`), or read from `NAMETAG_KEY_<LABEL>` where the deployer key must not be present. The hosted server and keeper hold only those keys, never the deployer key, and the server refuses to start if it sees one. Each agent has a per-swap, daily-count and daily-notional cap in `agents/src/caps.ts`. To run the page's signing paths locally with keys derived from your own `.env`, use `NAMETAG_LOCAL=1 npm run server`. Run it only while no other machine is using those keys, since each key must have a single writer.
 
 What the Solidity tests cover, by file: `PoolBinding` (one pool, `WrongPool`), `Snapshots` (block-open prices), `Pricing` and `Tiers` (who is swapping, fee tiers, LP fees), `Grading` (markouts, allowance), `Blocking` (`AgentBlocked`, `PreviouslyBlocked`, `NotTheAccount`, the swap that blocks its own agent), `Lock` (`Locked`), `DnsName` (name encoding and namehash), `RefreshLookups` (`refresh` cannot be starved of gas or made to revert by a resolver), `Gas`, and under `test/fork/`: `EnrollFork` and `EnrollLiveFork` (each `enroll` refusal and `refresh` path on real Sepolia links).
 
@@ -70,13 +85,15 @@ What the Solidity tests cover, by file: `PoolBinding` (one pool, `WrongPool`), `
 
 - The hook, its pool, ntUSD and ntETH: addresses and verification links in [docs/PROOF.md](docs/PROOF.md#deployed).
 - `nametag.eth`: the parent name, registered through the ENSv2 ETHRegistrar.
-- `steady.nametag.eth` (ERC-8004 agent 11532) and `sniper.nametag.eth` (agent 11550): the fleet agents with identities. Their records carry the account, the ENSIP-25 link, `agent-context` with the pool and hook, `agent-endpoint[mcp]`, `payment-preference` (ntUSD) and `nametag.score`. `sniper` is blocked, and its name has been pruned.
+- The page: [nametag.hacklabs.in](https://nametag.hacklabs.in). Its MCP endpoint is `https://nametag.hacklabs.in/mcp`, a stateless Streamable HTTP server with two tools: `get_agent` and `quote_fee`.
+- `steady.nametag.eth` (ERC-8004 agent 11532), `sniper.nametag.eth` (agent 11550) and `steady-2.nametag.eth` (agent 11557): the fleet agents with identities. Their records carry the account, the ENSIP-25 link, `agent-context` with the pool and hook, `agent-endpoint[mcp]`, `payment-preference` (ntUSD) and `nametag.score`. `sniper` is blocked, and its name has been pruned.
 - Everything is in [deployments/sepolia.json](deployments/sepolia.json). The demo run is in [deployments/sepolia-demo.json](deployments/sepolia-demo.json).
 
 ## Limits
 
 - Sepolia only, with test tokens. Nothing here touches mainnet.
 - Labelled stand-ins are listed in SPEC.md section 6: the test tokens (ntUSD and ntETH), the seeded LP position, the scripted informed-flow bot (`mover`) and the demo fleet. Agents swap through Uniswap's PoolSwapTest contract on Sepolia, so the hook reads the swapper as `tx.origin`.
+- The page's demo swaps and faucet spend from server wallets with hard caps in `server/src/runner.ts`. Demo swaps: 6 per hour and 20 per day per IP, 150 per day in all. Faucet: 1 claim per address and 3 per IP per day, 60 per day in all, with a small gas drip only for empty accounts. Each wallet stops serving below a gas floor, and the page shows why. Every number on the page is read from Sepolia, through the server's JSON API.
 - Grading sees one pool only. Known gaps are written up in SPEC.md section 5.
 - `enroll` trusts what the ENS Universal Resolver and the ERC-8004 registry return at that moment. Both sit behind upgradeable proxies that we do not control (SPEC.md section 5). `refresh` lets anyone unenroll a name whose links have since broken.
 - The unit tests use `test/utils/NametagHookHarness.sol`, which sets enrollment state directly so that pricing and grading can be tested without ENS. The fork tests use the real `enroll`.
