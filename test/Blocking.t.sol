@@ -16,7 +16,10 @@ contract BlockingTest is NametagFixture {
     bytes32 constant AGENT_BLOCKED = keccak256("AgentBlocked(bytes32)");
     bytes32 constant SWAP_PRICED = keccak256("SwapPriced(bytes32,uint8,uint24,uint128)");
     bytes32 constant FRESH = keccak256("fresh.nametag.eth");
+    bytes32 constant TWIN = keccak256("twin.nametag.eth");
+    bytes32 constant THIRD = keccak256("third.nametag.eth");
     address fresh = makeAddr("fresh");
+    address twin = makeAddr("twin");
     uint256 constant FRESH_ID = 99;
     uint256 constant W = 5;
 
@@ -232,6 +235,39 @@ contract BlockingTest is NametagFixture {
         assertEq(hook.agentOf(STEADY).score, 1);
         hook.enrollForTest(FRESH, steady, FRESH_ID);
         assertEq(hook.agentOf(FRESH).score, 0);
+    }
+
+    /// Re-review finding: two enrolled records could share one agentId, so a toxic grade on the older one
+    /// was never seen by a third record enrolled under that agentId. Now, as for nodes and accounts, one
+    /// agentId has one enrolled record: enrolling another unenrolls the first.
+    function test_oneEnrolledRecordPerAgentId() public {
+        hook.enrollForTest(TWIN, twin, STEADY_ID);
+        assertFalse(hook.agentOf(STEADY).enrolled);
+        assertTrue(hook.agentOf(TWIN).enrolled);
+        // The older record no longer applies, so it cannot gather grades out of sight.
+        assertEq(_swapFee(steady, true, -int256(ONE / 100), _id(STEADY)), FEE_ANON);
+        assertEq(hook.pendingCount(), 0);
+    }
+
+    function test_movingAnAgentIdNeverUnenrollsANewerRecordOfItsOldNode() public {
+        hook.enrollForTest(STEADY, fresh, FRESH_ID); // the node moves to a new account and agentId
+        hook.enrollForTest(THIRD, twin, STEADY_ID); // the old agentId moves on too
+        assertTrue(hook.agentOf(STEADY).enrolled);
+        assertEq(hook.agentOf(STEADY).account, fresh);
+        assertEq(hook.nodeOf(fresh), STEADY);
+        assertTrue(hook.agentOf(THIRD).enrolled);
+    }
+
+    /// Re-review finding: a record shown as blocked only through its agentId (the agentId later moved to a
+    /// record that was blocked) let its account start a fresh record at score 0.
+    function test_revertsPreviouslyBlocked_accountWhoseOldRecordIsBlockedThroughItsAgentId() public {
+        hook.enrollForTest(TWIN, twin, STEADY_ID); // twin holds the agentId first
+        hook.enrollForTest(STEADY, steady, STEADY_ID); // then it moves back to steady
+        _block(); // steady is blocked, and with it the agentId
+        assertTrue(hook.agentOf(TWIN).blocked);
+        assertFalse(hook.blockedAccount(twin));
+        vm.expectRevert(NametagHook.PreviouslyBlocked.selector);
+        hook.enrollForTest(THIRD, twin, FRESH_ID);
     }
 
     /// A toxic grade still in the queue would land on the record the agent left. So moving is refused

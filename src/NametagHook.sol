@@ -514,7 +514,8 @@ contract NametagHook is BaseHook {
 
     /// @dev Records `node` as enrolled to `account` and `agentId`. The public `enroll` (module 2) runs the
     ///      ENS and ERC-8004 checks first. Re-enrolling the same identity keeps its record; a different
-    ///      account or agentId for the node starts a new record. One node per account.
+    ///      account or agentId for the node starts a new record. Each node, account and agentId has at
+    ///      most one enrolled record: enrolling another unenrolls the old one.
     ///      A negative score follows each part of the identity: the record enrolled starts at the lowest
     ///      of its own score and the scores of the latest records for its node, account and agentId,
     ///      never above 0 from them. Moving to another record reverts `TradesPending` while any of those
@@ -534,6 +535,8 @@ contract NametagHook is BaseHook {
 
         bytes32 prev = nodeOf[account];
         if (prev != bytes32(0) && prev != node) _unenroll(prev);
+        uint256 prevOfId = _lastIdxOfAgentId[agentId];
+        if (prevOfId != idx) _unenrollRecord(prevOfId);
 
         Agent storage a;
         if (idx != 0) {
@@ -558,25 +561,31 @@ contract NametagHook is BaseHook {
     }
 
     /// @dev The score a record enrolled as `target` (index + 1, 0 for a new record) takes from the earlier
-    ///      record `other`: its score if negative, else 0. Reverts `TradesPending` if `other` is a
-    ///      different record with trades queued. A blocked `other` cannot reach here: it shares the
-    ///      node, account or agentId, which `PreviouslyBlocked` has already refused.
+    ///      record `other`: its score if negative, else 0. Reverts `PreviouslyBlocked` if `other` is
+    ///      blocked through any of its parts (a part it does not share with the new record can be the
+    ///      blocked one), and `TradesPending` if `other` is a different record with trades queued.
     function _inherit(uint256 target, uint256 other) internal view returns (int32) {
         if (other == 0 || other == target) return 0;
         Agent storage o = _agents[other - 1];
+        if (_isBlocked(o)) revert PreviouslyBlocked();
         if (o.pending0 != 0) revert TradesPending();
         return o.score < 0 ? o.score : int32(0);
     }
 
     /// @dev Clears the node's enrollment. Its record and any blocks stay.
     function _unenroll(bytes32 node) internal {
-        uint256 idx = nodeToIdx[node];
-        if (idx == 0) return;
-        Agent storage a = _agents[idx - 1];
+        _unenrollRecord(nodeToIdx[node]);
+    }
+
+    /// @dev Clears record `idxPlusOne`'s enrollment, if it is enrolled. An enrolled record is always its
+    ///      node's current record, so this never touches a newer record for the same node.
+    function _unenrollRecord(uint256 idxPlusOne) internal {
+        if (idxPlusOne == 0) return;
+        Agent storage a = _agents[idxPlusOne - 1];
         if (!a.enrolled) return;
         a.enrolled = false;
-        if (nodeOf[a.account] == node) delete nodeOf[a.account];
-        emit Unenrolled(node);
+        if (nodeOf[a.account] == a.node) delete nodeOf[a.account];
+        emit Unenrolled(a.node);
     }
 
     // ------------------------------------------------------------------ views
