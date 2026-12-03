@@ -28,7 +28,7 @@ Every swap through the Nametag pool runs the same steps:
 
 1. **Snapshot.** In `beforeSwap`, if this is the first touch of the pool in this block, the hook records the pool price as this block's open price.
 2. **Identify.** The swap's `hookData` names an ENS node, or nothing. The identity applies only if the node is enrolled and the account submitting the swap is the account the node is enrolled to (section 4, "Who is swapping").
-3. **Refuse.** If the identity applies and the agent is blocked, `beforeSwap` reverts `AgentBlocked(node)`.
+3. **Refuse.** If the identity applies and the agent is blocked, `beforeSwap` reverts `AgentBlocked(node)`. A blocked record still applies after its node is unenrolled (for example by `refresh`), so the blocked account is refused rather than priced `ANON`.
 4. **Grade.** The hook grades up to `K` queued agent trades whose grading window has closed, using recorded block-open prices only (section 4, markout rule).
 5. **Price.** The hook returns the swapper's tier fee with `OVERRIDE_FEE_FLAG`. If this swap's own grading has just blocked the swapper, the swap is priced `ANON` rather than reverted, so the block is not undone.
 6. **Queue.** In `afterSwap`, if the identity applied and the trade moved at least `minAmount0` of token0, the hook queues the trade with its actual token0 and token1 amounts and its block's snapshot index.
@@ -103,7 +103,7 @@ No Rust or Go: no component has a measurable budget that TypeScript misses (ADR-
 - **`grade(uint256 max)`** is permissionless (and `Locked()` inside a swap). It grades up to `max` entries whose window has closed. It uses only recorded block-open prices, so calling it at a chosen moment changes nothing.
 - **Views:**
   - `agentOf(bytes32 node)`
-  - `quote(bytes32 node, uint256 amount0) returns (Tier, uint24 fee)`
+  - `quote(bytes32 node, uint256 amount0) returns (Tier, uint24 fee)`: a blocked node quotes `(BLOCKED, 0)`, even after it is unenrolled
   - `allowanceOf(bytes32 node)`
   - `pendingCount()`
   - `snapshotAt(uint256 i)`
@@ -200,7 +200,7 @@ Next to cut, in this order, if time runs short:
 ```
 hookData = abi.encode(bytes32 node)          // empty hookData = anon
 submitter = isRouter[sender] ? IMsgSender(sender).msgSender() : tx.origin
-identity applies  <=>  agents[node].enrolled && agents[node].account == submitter
+identity applies  <=>  (agents[node].enrolled || blocked(agents[node])) && agents[node].account == submitter
 ```
 
 - `sender` is the `beforeSwap` argument (the contract that called `PoolManager.swap`). `isRouter` is the constructor allowlist. `msgSender()` is a view call to a contract on that immutable allowlist, which follows Uniswap's documented pattern with the access control its sample omits.

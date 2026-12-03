@@ -68,6 +68,23 @@ contract BlockingTest is NametagFixture {
         assertEq(fee, 0);
     }
 
+    /// Review finding: once module 2's `refresh` unenrolls a blocked agent (its ENS name stops resolving),
+    /// the agent was priced ANON instead of refused. The refusal does not depend on enrolment.
+    function test_revertsAgentBlocked_afterItsNodeIsUnenrolled() public {
+        _block();
+        hook.unenrollForTest(STEADY);
+        vm.expectRevert(
+            _hookRevert(IHooks.beforeSwap.selector, abi.encodeWithSelector(NametagErrors.AgentBlocked.selector, STEADY))
+        );
+        _swap(steady, true, -int256(ONE), _id(STEADY));
+
+        (NametagHook.Tier t, uint24 fee) = hook.quote(STEADY, ONE);
+        assertEq(uint8(t), uint8(NametagHook.Tier.BLOCKED));
+        assertEq(fee, 0);
+        // Someone else copying the node still trades ANON.
+        assertEq(_swapFee(stranger, true, -int256(ONE), _id(STEADY)), FEE_ANON);
+    }
+
     // ---------------------------------------------------------------- the swap that blocks its own agent
 
     function test_swapThatBlocksItsOwnAgentIsPricedAnonAndTheBlockPersists() public {

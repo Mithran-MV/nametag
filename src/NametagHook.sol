@@ -321,15 +321,16 @@ contract NametagHook is BaseHook {
     }
 
     /// @dev Returns the agent index + 1 when the identity applies (SPEC section 4, "Who is swapping"),
-    ///      else 0. The only external call is `msgSender()` on an immutable allowlisted router, made
-    ///      only for an enrolled node.
+    ///      else 0. A blocked record still applies after it is unenrolled, so its own account is refused
+    ///      rather than priced ANON. The only external call is `msgSender()` on an immutable allowlisted
+    ///      router, made only for a node that is enrolled or blocked.
     function _identify(bytes calldata hookData, address sender) internal view returns (uint256) {
         if (hookData.length < 32) return 0;
         bytes32 node = bytes32(hookData[:32]);
         uint256 idx = nodeToIdx[node];
         if (idx == 0) return 0;
         Agent storage a = _agents[idx - 1];
-        if (!a.enrolled) return 0;
+        if (!a.enrolled && !_isBlocked(a)) return 0;
         address submitter = isRouter[sender] ? IMsgSender(sender).msgSender() : tx.origin;
         return a.account == submitter ? idx : 0;
     }
@@ -595,11 +596,13 @@ contract NametagHook is BaseHook {
     }
 
     /// @notice The tier and fee an enrolled node's own account would pay now for a swap of `amount0`
-    ///         token0 base units. A node that is not enrolled quotes ANON.
+    ///         token0 base units. A blocked node quotes BLOCKED, even after it is unenrolled; any other
+    ///         node that is not enrolled quotes ANON.
     function quote(bytes32 node, uint256 amount0) external view returns (Tier tier, uint24 fee) {
         uint256 idx = nodeToIdx[node];
-        if (idx == 0 || !_agents[idx - 1].enrolled) return (Tier.ANON, feeAnon);
+        if (idx == 0) return (Tier.ANON, feeAnon);
         if (_isBlocked(_agents[idx - 1])) return (Tier.BLOCKED, 0);
+        if (!_agents[idx - 1].enrolled) return (Tier.ANON, feeAnon);
         tier = _tierFor(_agents[idx - 1], amount0);
         fee = _feeOf(tier);
     }
