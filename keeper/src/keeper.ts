@@ -2,10 +2,16 @@
  * The keeper (SPEC section 3, keeper/): one process, one key, never the deployer key.
  *  - Each new block, while trades are queued, it calls `checkpoint()`, which records the block-open price
  *    and grades the trades whose window has closed.
- *  - On `Graded`, it writes `nametag.score = "<score>/<graded>"` to the agent's ENS record.
+ *  - On `Graded`, it writes `nametag.score = "<score>/<graded>"` to the agent's ENS record, for names
+ *    under our parent name (the only resolver it can write to).
  *  - On `AgentBlocked` for a fleet agent, it prunes the agent's name: it clears the ENSIP-25 link and
  *    `agent-context`, then calls `refresh`, which unenrolls it. The block itself is permanent in the hook.
- * Its writes are limited in code: a gas price ceiling and a daily transaction cap.
+ *
+ * Money safety (AGENTS.md): one process per key (a lock file); a fee cap on every transaction and a daily
+ * transaction cap; nothing new is sent while one of its transactions is unconfirmed, so a timed-out write
+ * is looked up, never re-sent blindly; a reverted write counts as failed; each step re-reads the chain
+ * before writing and checks the result after. Each score and prune is retried on its own, so one failing
+ * name never stops the others or the checkpoints.
  *
  * Usage: npm run keeper            (runs until stopped)
  *        KEEPER_EXIT_IDLE=20 npm run keeper   (exits after 20 blocks with nothing queued and no events)
@@ -17,12 +23,14 @@ import { hexToString, namehash, parseAbi, parseEventLogs, type Hash, type Hex } 
 import { dnsEncode } from "../../ens/src/dns.ts";
 import { fleetKey, publicClient, redact, walletFor } from "../../ens/src/env.ts";
 import { registrationKey } from "../../ens/src/interop.ts";
+import { holdKey } from "../../ens/src/lock.ts";
 import { resolveText } from "../../ens/src/records.ts";
-import { d, hookAbi, pool, withMargin } from "../../agents/src/pool.ts";
+import { d, hookAbi, MAX_GAS_PRICE, pool, withMargin } from "../../agents/src/pool.ts";
 
-const MAX_GAS_PRICE = 2_000_000_000n; // 2 gwei: above it the keeper waits
 const MAX_TX_PER_DAY = 3_000;
+const MAX_TRIES = 5; // per score write or prune, then it is dropped with a log line
 const REFRESH_GAS = 2_100_000n; // the hook needs REFRESH_MIN_GAS = 2,000,000 left (SPEC section 3)
+const RECEIPT_TIMEOUT_MS = 120_000;
 const POLL_MS = 3_000;
 
 const resolverAbi = parseAbi(["function setText(bytes name, string key, string value)"]);
@@ -30,11 +38,13 @@ const identityAbi = parseAbi(["function getMetadata(uint256 agentId, string meta
 
 const keeper = walletFor(fleetKey("keeper"));
 const me = keeper.account.address;
-const resolver = d.nametag!.parent!.resolver!;
+const parent = d.nametag!.parent!;
+const resolver = parent.resolver!;
 const fleet = new Map(Object.entries(d.nametag?.agents ?? {}).map(([label, a]) => [namehash(a.name), { label, ...a }]));
 
 const stateDir = fileURLToPath(new URL("../.state/", import.meta.url));
 const usageFile = `${stateDir}usage.json`;
+const cursorFile = `${stateDir}cursor.json`;
 const logFile = `${stateDir}writes.jsonl`;
 
 function useTx(what: string) {
@@ -48,133 +58,173 @@ function useTx(what: string) {
 
 type Call = { address: Hex; abi: readonly unknown[]; functionName: string; args?: readonly unknown[]; gas?: bigint };
 
+/** Throws, so the step is retried later, if any transaction from the keeper is still unconfirmed. */
+async function nothingInFlight() {
+  const [latest, pending] = await Promise.all([
+    publicClient.getTransactionCount({ address: me, blockTag: "latest" }),
+    publicClient.getTransactionCount({ address: me, blockTag: "pending" }),
+  ]);
+  if (latest !== pending) throw new Error(`${pending - latest} keeper transaction(s) still pending; waiting for them before sending more`);
+}
+
 async function send(what: string, call: Call) {
-  while ((await publicClient.getGasPrice()) > MAX_GAS_PRICE) {
-    console.log(`  gas price above ${MAX_GAS_PRICE} wei; waiting`);
-    await new Promise((r) => setTimeout(r, 12_000));
-  }
-  const req = { ...call, account: keeper.account } as never;
-  const gas = call.gas ?? withMargin(await publicClient.estimateContractGas(req));
+  await nothingInFlight();
+  const gasPrice = await publicClient.getGasPrice();
+  if (gasPrice > MAX_GAS_PRICE) throw new Error(`gas price ${gasPrice} wei is above the keeper's ceiling ${MAX_GAS_PRICE}`);
+  const gas = call.gas ?? withMargin(await publicClient.estimateContractGas({ ...call, account: keeper.account } as never));
   useTx(what);
-  const hash: Hash = await keeper.writeContract({ ...(call as object), gas } as never);
-  const r = await publicClient.waitForTransactionReceipt({ hash });
-  const ok = r.status === "success";
-  console.log(`  ${what}: ${hash} (block ${r.blockNumber}${ok ? "" : ", REVERTED"})`);
+  const hash: Hash = await keeper.writeContract({ ...(call as object), gas, maxFeePerGas: MAX_GAS_PRICE } as never);
   mkdirSync(stateDir, { recursive: true });
-  writeFileSync(logFile, `${JSON.stringify({ what, hash, block: r.blockNumber.toString(), ok })}\n`, { flag: "a" });
+  writeFileSync(logFile, `${JSON.stringify({ what, hash, sent: new Date().toISOString() })}\n`, { flag: "a" });
+  const r = await publicClient.waitForTransactionReceipt({ hash, timeout: RECEIPT_TIMEOUT_MS });
+  if (r.status !== "success") throw new Error(`${what} reverted: ${hash}`);
+  console.log(`  ${what}: ${hash} (block ${r.blockNumber})`);
   return r;
 }
 
-/** The ENS name for a node: a fleet agent's from the deployments file; any other enrolled agent's from
- *  its ERC-8004 `ens` metadata, accepted only if it hashes back to the node. */
+/** The ENS name for a node, if it is under our parent name: a fleet agent's from the deployments file;
+ *  any other agent's from its ERC-8004 `ens` metadata, accepted only if it hashes back to the node. */
 async function nameOf(node: Hex): Promise<string | undefined> {
   const f = fleet.get(node);
   if (f) return f.name;
   const a = await publicClient.readContract({ address: pool.hook, abi: hookAbi, functionName: "agentOf", args: [node] });
   if (a.agentId === 0n) return undefined;
-  const raw = await publicClient.readContract({ address: d.erc8004.identityRegistry, abi: identityAbi, functionName: "getMetadata", args: [a.agentId, "ens"] }).catch(() => "0x" as Hex);
+  const raw = await publicClient.readContract({ address: d.erc8004.identityRegistry, abi: identityAbi, functionName: "getMetadata", args: [a.agentId, "ens"] });
   const name = hexToString(raw);
-  return namehash(name) === node ? name : undefined;
+  if (namehash(name) !== node || !name.endsWith(`.${parent.name}`)) return undefined;
+  return name;
 }
 
-async function writeScore(node: Hex, score: number, graded: number) {
+/** Mirrors the hook's current score (not the event's, which may be stale by now). */
+async function writeScore(node: Hex) {
   const name = await nameOf(node);
-  if (!name) return console.log(`  no ENS name on our resolver for ${node}; score not mirrored`);
-  const value = `${score}/${graded}`;
+  if (!name) return console.log(`  ${node} is not a name under ${parent.name}; its score is not mirrored`);
+  const a = await publicClient.readContract({ address: pool.hook, abi: hookAbi, functionName: "agentOf", args: [node] });
+  const value = `${a.score}/${a.graded}`;
   if ((await resolveText(name, "nametag.score")) === value) return;
   await send(`${name} nametag.score = ${value}`, { address: resolver, abi: resolverAbi, functionName: "setText", args: [dnsEncode(name), "nametag.score", value] });
+  if ((await resolveText(name, "nametag.score")) !== value) throw new Error(`${name} nametag.score does not read ${value} after the write`);
 }
 
 async function prune(node: Hex) {
   const f = fleet.get(node);
-  if (!f) return; // only the fleet's own names are pruned here; a visitor's name is theirs
+  if (!f) return; // only the fleet's own names are pruned; a visitor's name is theirs
   const regKey = registrationKey(d.chainId, d.erc8004.identityRegistry, BigInt(f.agentId));
   for (const key of [regKey, "agent-context"]) {
     if ((await resolveText(f.name, key)) === "") continue;
     await send(`prune ${f.name}: clear ${key}`, { address: resolver, abi: resolverAbi, functionName: "setText", args: [dnsEncode(f.name), key, ""] });
   }
-  const a = await publicClient.readContract({ address: pool.hook, abi: hookAbi, functionName: "agentOf", args: [node] });
-  if (a.enrolled) {
+  const before = await publicClient.readContract({ address: pool.hook, abi: hookAbi, functionName: "agentOf", args: [node] });
+  if (before.enrolled) {
     await send(`refresh ${f.name} (unenrolls it)`, { address: pool.hook, abi: hookAbi, functionName: "refresh", args: [node], gas: REFRESH_GAS });
   }
+  const after = await publicClient.readContract({ address: pool.hook, abi: hookAbi, functionName: "agentOf", args: [node] });
+  const cleared = (await resolveText(f.name, regKey)) === "" && (await resolveText(f.name, "agent-context")) === "";
+  if (!cleared || after.enrolled) throw new Error(`prune of ${f.name} incomplete: records cleared ${cleared}, still enrolled ${after.enrolled}`);
+}
+
+function loadCursor(): bigint | undefined {
+  if (!existsSync(cursorFile)) return undefined;
+  const c = JSON.parse(readFileSync(cursorFile, "utf8")) as { hook: string; from: string };
+  return c.hook.toLowerCase() === pool.hook.toLowerCase() ? BigInt(c.from) : undefined;
+}
+
+function saveCursor(from: bigint) {
+  mkdirSync(stateDir, { recursive: true });
+  writeFileSync(cursorFile, `${JSON.stringify({ hook: pool.hook, from: from.toString() })}\n`);
 }
 
 async function main() {
+  holdKey("keeper");
   console.log(`keeper ${me}; hook ${pool.hook}`);
-  const [latest, pending] = await Promise.all([
-    publicClient.getTransactionCount({ address: me, blockTag: "latest" }),
-    publicClient.getTransactionCount({ address: me, blockTag: "pending" }),
-  ]);
-  if (latest !== pending) throw new Error(`keeper has ${pending - latest} transaction(s) pending; restart once they are mined`);
+  await nothingInFlight();
 
   const exitIdle = Number(process.env.KEEPER_EXIT_IDLE ?? 0);
-  let from = BigInt(process.env.KEEPER_FROM_BLOCK ?? (await publicClient.getBlockNumber()));
+  const env = process.env.KEEPER_FROM_BLOCK;
+  let from = env ? BigInt(env) : (loadCursor() ?? (await publicClient.getBlockNumber()));
+  let lastHead = from - 1n;
   let lastCheckpoint = 0n;
   let idle = 0;
-  let lastHead = 0n;
-  const pendingScores = new Map<Hex, { score: number; graded: number }>();
-  const pendingPrunes = new Set<Hex>();
-  for (;;) {
-    try {
-      const done = await pass();
-      if (done) return;
-    } catch (err) {
-      // A public RPC behind a load balancer can answer from a node a block behind; retry next tick.
-      // `from` only moves after a successful read, so no event is skipped.
-      console.log(`  pass failed, retrying: ${redact(err).split("\n")[0]}`);
+  const scores = new Map<Hex, number>(); // node -> failed tries
+  const prunes = new Map<Hex, number>();
+
+  // Reconcile the fleet on start, so nothing that happened while the keeper was down is missed.
+  for (const node of fleet.keys()) {
+    const a = await publicClient.readContract({ address: pool.hook, abi: hookAbi, functionName: "agentOf", args: [node] });
+    if (a.graded > 0) scores.set(node, 0);
+    if (a.blocked) prunes.set(node, 0);
+  }
+
+  async function retry(what: string, items: Map<Hex, number>, step: (node: Hex) => Promise<void>) {
+    for (const [node, tries] of items) {
+      try {
+        await step(node);
+        items.delete(node);
+      } catch (err) {
+        const label = fleet.get(node)?.label ?? node;
+        if (tries + 1 >= MAX_TRIES) {
+          items.delete(node);
+          console.log(`  ${what} ${label} failed ${MAX_TRIES} times; dropped: ${redact(err).split("\n")[0]}`);
+        } else {
+          items.set(node, tries + 1);
+          console.log(`  ${what} ${label} failed (try ${tries + 1}), will retry: ${redact(err).split("\n")[0]}`);
+        }
+      }
     }
-    await new Promise((r) => setTimeout(r, POLL_MS));
   }
 
   async function pass(): Promise<boolean> {
-    // One block behind the head, so every node behind the RPC endpoint has it.
+    // One block behind the head, so every node behind a load-balanced endpoint has it. `from` moves only
+    // after a successful read, so no event is skipped.
     const head = (await publicClient.getBlockNumber()) - 1n;
     if (head <= lastHead) return false;
-    if (lastHead) idle += Number(head - lastHead);
-
-    // 1. Events since the last pass, in order.
+    idle += Number(head - lastHead);
     const logs = head >= from ? await publicClient.getLogs({ address: pool.hook, fromBlock: from, toBlock: head }) : [];
     lastHead = head;
     from = head + 1n;
-    const events = parseEventLogs({ abi: hookAbi, logs });
-    const scores = new Map<Hex, { score: number; graded: number }>();
-    const blocked: Hex[] = [];
-    for (const e of events) {
+    for (const e of parseEventLogs({ abi: hookAbi, logs })) {
+      if (e.eventName !== "Graded" && e.eventName !== "AgentBlocked") continue;
+      idle = 0;
+      const who = fleet.get(e.args.node)?.label ?? e.args.node;
       if (e.eventName === "Graded") {
-        console.log(`graded ${fleet.get(e.args.node)?.label ?? e.args.node}: ${e.args.toxic ? "toxic" : "benign"}, score ${e.args.score}, graded ${e.args.graded} (block ${e.blockNumber})`);
-        scores.set(e.args.node, { score: e.args.score, graded: e.args.graded });
-      } else if (e.eventName === "AgentBlocked") {
-        console.log(`BLOCKED ${fleet.get(e.args.node)?.label ?? e.args.node} (block ${e.blockNumber})`);
-        blocked.push(e.args.node);
+        console.log(`graded ${who}: ${e.args.toxic ? "toxic" : "benign"}, score ${e.args.score}, graded ${e.args.graded} (block ${e.blockNumber})`);
+        if (!scores.has(e.args.node)) scores.set(e.args.node, 0);
+      } else {
+        console.log(`BLOCKED ${who} (block ${e.blockNumber})`);
+        if (!prunes.has(e.args.node)) prunes.set(e.args.node, 0);
       }
     }
-    if (events.length) idle = 0;
 
-    // 2. Mirror scores, then prune blocked fleet names. A failure here is retried: these are idempotent.
-    for (const [node, s] of scores) pendingScores.set(node, s);
-    for (const node of blocked) pendingPrunes.add(node);
-    for (const [node, s] of pendingScores) {
-      await writeScore(node, s.score, s.graded);
-      pendingScores.delete(node);
-    }
-    for (const node of pendingPrunes) {
-      await prune(node);
-      pendingPrunes.delete(node);
-    }
-
-    // 3. Checkpoint while trades are queued, once per block: it records the block-open price and grades.
-    const queued = await publicClient.readContract({ address: pool.hook, abi: hookAbi, functionName: "pendingCount" });
-    if (queued > 0n) idle = 0;
-    if (queued > 0n && head > lastCheckpoint) {
-      await send(`checkpoint (${queued} queued)`, { address: pool.hook, abi: hookAbi, functionName: "checkpoint" });
-      lastCheckpoint = head;
+    // Each step on its own: a failure in one never stops the others.
+    await retry("score for", scores, writeScore);
+    await retry("prune of", prunes, prune);
+    try {
+      const queued = await publicClient.readContract({ address: pool.hook, abi: hookAbi, functionName: "pendingCount" });
+      if (queued > 0n) idle = 0;
+      if (queued > 0n && head > lastCheckpoint) {
+        await send(`checkpoint (${queued} queued)`, { address: pool.hook, abi: hookAbi, functionName: "checkpoint" });
+        lastCheckpoint = head;
+      }
+    } catch (err) {
+      console.log(`  checkpoint failed, will retry: ${redact(err).split("\n")[0]}`);
     }
 
-    if (exitIdle && idle >= exitIdle) {
+    // Saved only when nothing read so far is still waiting, so a restart replays what was not done.
+    if (scores.size === 0 && prunes.size === 0) saveCursor(from);
+    if (exitIdle && idle >= exitIdle && scores.size === 0 && prunes.size === 0) {
       console.log(`idle for ${idle} blocks; exiting`);
       return true;
     }
     return false;
+  }
+
+  for (;;) {
+    try {
+      if (await pass()) return;
+    } catch (err) {
+      console.log(`  pass failed, retrying: ${redact(err).split("\n")[0]}`);
+    }
+    await new Promise((r) => setTimeout(r, POLL_MS));
   }
 }
 

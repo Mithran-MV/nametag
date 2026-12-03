@@ -44,10 +44,10 @@ import {
 } from "./abis.ts";
 import { readDeployments, writeDeployments, type Deployments } from "./deployments.ts";
 import { dnsEncode } from "./dns.ts";
-import { deployerKey, publicClient, redact, walletFor } from "./env.ts";
+import { deployerKey, fleetKey, publicClient, redact, walletFor } from "./env.ts";
+import { holdKey } from "./lock.ts";
 import { erc7930, registrationKey } from "./interop.ts";
 import { resolveAddr, resolveText } from "./records.ts";
-import { agentKey } from "./keys.ts";
 
 /** First choice, then the fallbacks agreed for the build (docs/BUILD_PLAN.md "Fallbacks"). */
 const PARENT_LABELS = ["nametag", "nametags", "nametaghook", "nametagxyz"];
@@ -206,7 +206,7 @@ async function setUpParent(d: Deployments, label: string) {
 
 async function setUpAgent(d: Deployments, parent: { name: string; resolver: Address; subregistry: Address }, label: string) {
   const name = `${label}.${parent.name}`;
-  const wallet = walletFor(agentKey(deployerKey(), label));
+  const wallet = walletFor(fleetKey(label));
   const account = wallet.account.address;
   console.log(`agent ${name} -> account ${account}`);
   await nothingPending("deployer", me);
@@ -300,7 +300,7 @@ const resolverRolesAbi = parseAbi(["function hasRoles(uint256 resource, uint256 
  * A setter grant covers that key on every name on our resolver; every name on it is ours.
  */
 async function setUpKeeper(d: Deployments, parent: { resolver: Address }, agents: Record<string, { agentId: string }>) {
-  const keeper = walletFor(agentKey(deployerKey(), "keeper")).account.address;
+  const keeper = walletFor(fleetKey("keeper")).account.address;
   console.log(`keeper ${keeper}`);
   await nothingPending("deployer", me);
   if ((await publicClient.getBalance({ address: keeper })) < AGENT_GAS_FLOOR) {
@@ -326,6 +326,8 @@ async function setUpKeeper(d: Deployments, parent: { resolver: Address }, agents
 
 async function main() {
   const labels = process.argv.slice(2).length ? process.argv.slice(2) : ["steady"];
+  // It signs with the deployer key and, once each, with each agent's key (its ERC-8004 entry).
+  for (const l of ["deployer", ...labels]) holdKey(l);
   const d = readDeployments();
   if ((await publicClient.getChainId()) !== d.chainId) throw new Error("RPC is not Sepolia");
   console.log(`deployer ${me}`);
