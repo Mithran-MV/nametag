@@ -14,6 +14,7 @@ import {BalanceDelta} from "v4-core/src/types/BalanceDelta.sol";
 import {BeforeSwapDelta, BeforeSwapDeltaLibrary} from "v4-core/src/types/BeforeSwapDelta.sol";
 import {SwapParams} from "v4-core/src/types/PoolOperation.sol";
 import {StateLibrary} from "v4-core/src/libraries/StateLibrary.sol";
+import {FullMath} from "v4-core/src/libraries/FullMath.sol";
 
 /// @title NametagHook
 /// @notice A Uniswap v4 hook that prices every swap by who is swapping (SPEC.md sections 1 to 4).
@@ -104,6 +105,8 @@ contract NametagHook is BaseHook {
     event Unenrolled(bytes32 indexed node);
     /// @notice `node == 0` means the swap was priced anonymously.
     event SwapPriced(bytes32 indexed node, uint8 tier, uint24 fee, uint128 amount0);
+    event Graded(bytes32 indexed node, bool toxic, int32 score, uint32 graded, uint128 allowance);
+    event GradeExpired(bytes32 indexed node);
 
     // ------------------------------------------------------------------ immutables
 
@@ -258,6 +261,7 @@ contract NametagHook is BaseHook {
         _snapshot();
 
         uint256 idx = _identify(hookData, sender);
+        _grade(K);
         Tier tier = Tier.ANON;
         if (idx != 0) tier = _tierFor(_agents[idx - 1]);
         uint24 fee = _feeOf(tier);
@@ -318,6 +322,83 @@ contract NametagHook is BaseHook {
         if (tier == Tier.TRUSTED) return feeTrusted;
         if (tier == Tier.PROBATION || tier == Tier.VERIFIED) return feeBase;
         return feeAnon;
+    }
+
+    // ------------------------------------------------------------------ grading
+
+    /// @notice Grades up to `max` queued trades whose window has closed. Permissionless. It reads only
+    ///         recorded block-open prices, so calling it at a chosen moment changes no outcome.
+    function grade(uint256 max) external returns (uint256 done) {
+        done = _grade(max);
+    }
+
+    /// @dev FIFO: stops at the first entry whose window is still open (later entries are no older).
+    ///      Never reverts: amounts are capped, the scan is bounded by W + 1 snapshots per entry.
+    function _grade(uint256 max) internal returns (uint256 done) {
+        uint256 h = head;
+        uint256 t = tail;
+        uint256 n = snapCount;
+        while (done < max && h < t) {
+            Pending memory e = _queue[h];
+            Agent storage a = _agents[e.agentIdx];
+            if (n - e.snapIdx > R) {
+                // The trade's snapshot has been overwritten: its window can no longer be read.
+                a.pending0 = _subFloor(a.pending0, e.amount0);
+                emit GradeExpired(a.node);
+            } else {
+                (bool closed, bool toxic) = _markout(e, _queueAmount1[h], n);
+                if (!closed) break;
+                _applyGrade(a, e.amount0, toxic);
+            }
+            delete _queue[h];
+            delete _queueAmount1[h];
+            unchecked {
+                ++h;
+                ++done;
+            }
+        }
+        head = h;
+    }
+
+    /// @dev Window prices: every snapshot after the trade's own (blocks b+1 .. b+W) and the first one
+    ///      after block b+W (the closing price). `closed` is false until that closing price exists.
+    ///      Toxic if any window price P is beyond the execution price X = amount1 / amount0 by theta:
+    ///      a sell (zeroForOne) when P < X (1 - theta), a buy when P > X (1 + theta). Prices in X96.
+    function _markout(Pending memory e, uint256 amount1, uint256 n) internal view returns (bool closed, bool toxic) {
+        uint256 s = e.snapIdx;
+        uint256 end = uint256(_snaps[s % R].blockNumber) + W;
+        uint256 factor = e.zeroForOne ? 10_000 - thetaBps : 10_000 + thetaBps;
+        uint256 threshold = FullMath.mulDiv(amount1, factor << 96, uint256(e.amount0) * 10_000);
+        for (uint256 j = s + 1; j < n; ++j) {
+            Snap memory snap = _snaps[j % R];
+            uint256 priceX96 = FullMath.mulDiv(snap.sqrtPriceX96, snap.sqrtPriceX96, 1 << 96);
+            if (e.zeroForOne ? priceX96 < threshold : priceX96 > threshold) toxic = true;
+            if (snap.blockNumber > end) return (true, toxic);
+        }
+        return (false, false);
+    }
+
+    /// @dev Toxic: score - PENALTY, allowance clawed back by C x amount0. Benign: score + REWARD,
+    ///      allowance + amount0 / C. Score clamped to [FLOOR, scoreMax].
+    function _applyGrade(Agent storage a, uint128 amount0, bool toxic) internal {
+        int256 score = a.score;
+        uint128 allowance = a.allowance0;
+        if (toxic) {
+            score -= PENALTY;
+            allowance = _subFloor(allowance, uint256(amount0) * C);
+        } else {
+            score += REWARD;
+            allowance = _addCapped(allowance, amount0 / C);
+        }
+        if (score < FLOOR) score = FLOOR;
+        else if (score > scoreMax) score = scoreMax;
+        uint32 graded = a.graded == type(uint32).max ? a.graded : a.graded + 1;
+
+        a.score = int32(score);
+        a.graded = graded;
+        a.allowance0 = allowance;
+        a.pending0 = _subFloor(a.pending0, amount0);
+        emit Graded(a.node, toxic, int32(score), graded, allowance);
     }
 
     // ------------------------------------------------------------------ snapshots
