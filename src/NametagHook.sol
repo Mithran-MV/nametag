@@ -253,17 +253,17 @@ contract NametagHook is BaseHook {
 
     // ------------------------------------------------------------------ swap callbacks
 
-    function _beforeSwap(address sender, PoolKey calldata, SwapParams calldata, bytes calldata hookData)
+    function _beforeSwap(address sender, PoolKey calldata, SwapParams calldata params, bytes calldata hookData)
         internal
         override
         returns (bytes4, BeforeSwapDelta, uint24)
     {
-        _snapshot();
+        uint160 openSqrtPriceX96 = _snapshot();
 
         uint256 idx = _identify(hookData, sender);
         _grade(K);
         Tier tier = Tier.ANON;
-        if (idx != 0) tier = _tierFor(_agents[idx - 1]);
+        if (idx != 0) tier = _tierFor(_agents[idx - 1], _estimateAmount0(params, openSqrtPriceX96));
         uint24 fee = _feeOf(tier);
 
         _ctxAgent = idx;
@@ -313,9 +313,30 @@ contract NametagHook is BaseHook {
         return a.account == submitter ? idx : 0;
     }
 
-    function _tierFor(Agent storage a) internal view returns (Tier) {
+    /// @dev TRUSTED needs M grades, score >= GOOD and room in the allowance for this trade on top of
+    ///      the agent's trades still queued: pending0 + amount0 <= allowance0.
+    function _tierFor(Agent storage a, uint256 amount0) internal view returns (Tier) {
         if (a.graded < M) return Tier.PROBATION;
+        uint128 allowance = a.allowance0;
+        if (a.score >= GOOD && amount0 <= allowance && a.pending0 <= allowance - amount0) return Tier.TRUSTED;
         return Tier.VERIFIED;
+    }
+
+    /// @dev The swap's token0 amount from `amountSpecified` (negative = exact input). Exact when token0
+    ///      is the specified side; otherwise token1 converted at the block-open price, amount1 / P.
+    ///      `afterSwap` queues the actual amount. Saturates instead of reverting.
+    function _estimateAmount0(SwapParams calldata params, uint160 sqrtPriceX96) internal pure returns (uint256) {
+        int256 specified = params.amountSpecified;
+        bool exactIn = specified < 0;
+        uint256 magnitude;
+        if (!exactIn) magnitude = uint256(specified);
+        else if (specified == type(int256).min) magnitude = 1 << 255;
+        else magnitude = uint256(-specified);
+        if (params.zeroForOne == exactIn) return magnitude; // token0 in (exact in) or token0 out (exact out)
+        if (sqrtPriceX96 == 0 || magnitude > type(uint128).max) return type(uint256).max;
+        uint256 x = FullMath.mulDiv(magnitude, 1 << 96, sqrtPriceX96);
+        if (x > type(uint128).max) return type(uint256).max;
+        return FullMath.mulDiv(x, 1 << 96, sqrtPriceX96);
     }
 
     function _feeOf(Tier tier) internal view returns (uint24) {
@@ -519,10 +540,9 @@ contract NametagHook is BaseHook {
     /// @notice The tier and fee an enrolled node's own account would pay now for a swap of `amount0`
     ///         token0 base units. A node that is not enrolled quotes ANON.
     function quote(bytes32 node, uint256 amount0) external view returns (Tier tier, uint24 fee) {
-        amount0;
         uint256 idx = nodeToIdx[node];
         if (idx == 0 || !_agents[idx - 1].enrolled) return (Tier.ANON, feeAnon);
-        tier = _tierFor(_agents[idx - 1]);
+        tier = _tierFor(_agents[idx - 1], amount0);
         fee = _feeOf(tier);
     }
 
