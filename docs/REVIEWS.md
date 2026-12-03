@@ -255,3 +255,15 @@ Every finished module gets an independent, fresh-context review of its diff agai
   - sniper's three keys read back empty; steady's records are untouched;
   - the other sites on the founder's server answer with the same HTTP status before and after the redeploy (11 hosts).
 - **The simulation re-run** (`node scripts/check-proof.mjs --rerun`, at `4717428`) reproduced `sim/results.jsonl` byte for byte.
+- Rule check (rule-checker, fresh context, at `2731143`): ALL PASS.
+
+  | Rule | Status at module 5 |
+  |---|---|
+  | R1 public repo | secret and public-repo checks pass on 144 tracked files; `.env.example` present; README Quickstart; `npm run sim` and `node scripts/check-proof.mjs` need no keys |
+  | R2 commits | every commit `module-5:`, no trailers, working tree clean, HEAD equals origin/main |
+  | R3 review | this entry; all 8 cited hashes resolve |
+  | R4 core loop | `node scripts/check-proof.mjs`: 41 passed, including each tier swap's `SwapPriced` fee, the refused swap replayed now (`AgentBlocked`) and the prune of `sniper` |
+  | R5 real web3 | `npm run check:deployments`: 26 contract addresses with code on chain 11155111; no mocks outside tests (`MockUSDC` is the ENS registrar's own Sepolia payment token); the simulation runs the deployed hook's code locally and says so |
+  | R6 scope | BUILD_PLAN module 5 (the simulation, PROOF, check-proof) plus the two gate items (README permalinks, full prune); nothing outside SPEC |
+
+  Tests at `2731143`: 121 local Solidity (5 in `test/sim`), 77 TypeScript, typecheck clean.
