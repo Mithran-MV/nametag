@@ -551,16 +551,17 @@ contract NametagHook is BaseHook {
     /// @notice Enrolls `account` and `agentId` under the DNS-encoded ENS name, after checking on chain, in
     ///         order: no part is blocked; the name resolves to `account`; the name carries the ENSIP-25
     ///         record for `agentId`; `account` owns `agentId` in ERC-8004; and the agentId's `ens` metadata
-    ///         is this name. Permissionless and idempotent, except that only the account itself can move
-    ///         off the node it is enrolled under. These are the hook's only ENS and ERC-8004 calls; the lock
-    ///         keeps them out of swaps and keeps swaps and grading out of them.
+    ///         is this name. Only the account itself can call it (`NotTheAccount`): otherwise a third party
+    ///         could send the account an ERC-8004 entry naming the third party's own name and enroll it
+    ///         there, then pass that name's bad score or block on to it. Idempotent. These are the hook's
+    ///         only ENS and ERC-8004 calls; the lock keeps them out of swaps and keeps swaps and grading
+    ///         out of them.
     function enroll(bytes calldata dnsName, address account, uint256 agentId) external returns (bytes32 node) {
         _lock();
+        if (msg.sender != account) revert NotTheAccount();
         if (!DnsName.isValid(dnsName)) revert NameNotResolved();
         node = DnsName.namehash(dnsName);
         if (blockedNode[node] || blockedAccount[account] || blockedAgentId[agentId]) revert PreviouslyBlocked();
-        bytes32 current = nodeOf[account];
-        if (current != bytes32(0) && current != node && msg.sender != account) revert NotTheAccount();
         bytes4 err = _identityError(dnsName, node, account, agentId);
         if (err != bytes4(0)) _revertWith(err);
         _enroll(node, account, agentId, dnsName); // checks the blocks again, after the external calls

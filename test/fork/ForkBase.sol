@@ -14,6 +14,8 @@ import {IERC8004Identity} from "../../src/interfaces/IERC8004Identity.sol";
 /// @notice Base for tests against a Sepolia fork: the real ENSv2 Universal Resolver, the real ERC-8004
 ///         Identity Registry and the real PoolManager, with addresses from deployments/sepolia.json.
 ///         The fork uses `RPC_URL` from `.env` if set, else the public endpoint in the deployments file.
+///         It forks the latest block, because free public endpoints serve only about the last 128 blocks
+///         of state. With an archive endpoint, set `FORK_BLOCK` to replay a fixed block.
 abstract contract ForkBase is Test {
     string internal deployments;
     IPoolManager internal manager;
@@ -22,10 +24,12 @@ abstract contract ForkBase is Test {
     bytes internal registryInterop;
     NametagHook internal hook;
 
-    function _fork(uint256 blockNumber) internal {
+    function _fork() internal {
         deployments = vm.readFile("deployments/sepolia.json");
         string memory rpc = vm.envOr("RPC_URL", vm.parseJsonString(deployments, ".publicRpc"));
-        vm.createSelectFork(rpc, blockNumber);
+        uint256 blockNumber = vm.envOr("FORK_BLOCK", uint256(0));
+        if (blockNumber == 0) vm.createSelectFork(rpc);
+        else vm.createSelectFork(rpc, blockNumber);
         manager = IPoolManager(_addr(".uniswap.poolManager"));
         ensResolver = IUniversalResolver(_addr(".ens.universalResolver"));
         identityRegistry = IERC8004Identity(_addr(".erc8004.identityRegistry"));

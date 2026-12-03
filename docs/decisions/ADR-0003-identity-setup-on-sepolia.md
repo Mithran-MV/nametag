@@ -10,7 +10,7 @@ Source: docs/BUILD_PLAN.md module 2; SPEC.md sections 3 and 4; docs/notes/ensv2-
 - **Each agent registers its own ERC-8004 entry** from its own account. Its `agentURI` is a `data:` URI holding the registration card, and its metadata `ens` is the name.
 - **The hook reads names through the Universal Resolver proxy** `0xeEeE…EeEe`, the address the ENS docs and ensjs both use.
 - **Two refusals the module 1 review asked for:**
-  - only the account itself can move off the node it is enrolled under (`NotTheAccount()`)
+  - only the account itself can call `enroll` for itself (`NotTheAccount()`)
   - a lookup that runs out of gas reverts `OutOfGas()` instead of counting as a failed check
 
 ## Why
@@ -19,7 +19,7 @@ Source: docs/BUILD_PLAN.md module 2; SPEC.md sections 3 and 4; docs/notes/ensv2-
 - **Derived keys.** `.env` keeps one secret. Each agent still has its own account and nonce sequence, which the identity binding requires.
 - **Self-registered ERC-8004 entries.** ERC-8004 clears `agentWallet` on transfer, and registering from the agent's own account is the path a visitor takes too. A `data:` URI needs no hosting.
 - **UserRegistry implementation.** Two exist on Sepolia, and the docs and ensjs disagree (friction.md). We use ensjs 5.4.0's `0x0822…a126`, since ensjs is what writes to it.
-- **`NotTheAccount()`.** Otherwise anyone could move an account to a name whose records they control, for example by sending it an ERC-8004 entry that already names their own name.
+- **`NotTheAccount()`.** Every link `enroll` checks can be set up without the account's consent: an ERC-8004 entry can be transferred to any account with its `ens` metadata intact, and a name's owner can point it at any account. The first version refused a third party only when the account was already enrolled. The module 2 review showed that a third party could therefore enroll an account that was not yet enrolled, under the third party's own name, and then get that name blocked. After that, every enrolment the account tried inherited the block. Now only the account itself can enroll. The fork test `test_revertsNotTheAccount_aThirdPartyCannotForceAnAccountUnderItsOwnName` replays the attack.
 - **`OutOfGas()`.** Otherwise anyone could call `refresh` with too little gas and turn a starved lookup into an unenrolment. The fork test sweeps gas limits from 40k to 400k and checks this at each.
 
 ## Consequences

@@ -178,21 +178,34 @@ contract BlockingTest is NametagFixture {
     /// (Local tests pass no resolver, so reaching a lookup would revert differently.)
     function test_revertsPreviouslyBlocked_enrollRefusesBeforeAnyLookup() public {
         _block();
+        vm.prank(steady);
         vm.expectRevert(NametagHook.PreviouslyBlocked.selector);
         hook.enroll(FRESH_DNS, steady, FRESH_ID); // the account is blocked
+        vm.prank(fresh);
         vm.expectRevert(NametagHook.PreviouslyBlocked.selector);
         hook.enroll(FRESH_DNS, fresh, STEADY_ID); // the agentId is blocked
     }
 
-    /// Review finding (module 1): `enroll` is permissionless, so without this anyone whose name resolves
-    /// to an account could move that account off its node. Only the account itself can move.
+    /// Review finding (module 1): without this, anyone whose name resolves to an account could move that
+    /// account off its node.
     function test_revertsNotTheAccount_aThirdPartyCannotMoveAnAccountOffItsNode() public {
         vm.prank(stranger);
         vm.expectRevert(NametagHook.NotTheAccount.selector);
         hook.enroll(FRESH_DNS, steady, FRESH_ID);
     }
 
+    /// Review finding (module 2): a third party could send an unenrolled account an ERC-8004 entry that
+    /// names the third party's own name, enroll the account under that name, and later get the name
+    /// blocked. Every enrolment the account tried after that inherited the block. Only the account
+    /// itself enrolls, so this is refused before any lookup.
+    function test_revertsNotTheAccount_aThirdPartyCannotEnrollAnAccountThatIsNotEnrolled() public {
+        vm.prank(stranger);
+        vm.expectRevert(NametagHook.NotTheAccount.selector);
+        hook.enroll(FRESH_DNS, fresh, FRESH_ID);
+    }
+
     function test_revertsNameNotResolved_malformedName() public {
+        vm.prank(fresh);
         vm.expectRevert(NametagHook.NameNotResolved.selector);
         hook.enroll(hex"03657468", fresh, FRESH_ID); // no terminating zero byte
     }

@@ -12,11 +12,18 @@ interface IPermissionedResolverWrites {
 }
 
 interface IERC8004Writes {
+    struct MetadataEntry {
+        string metadataKey;
+        bytes metadataValue;
+    }
+
     function setMetadata(uint256 agentId, string calldata metadataKey, bytes calldata metadataValue) external;
+    function register(string calldata agentURI, MetadataEntry[] calldata metadata) external returns (uint256);
+    function transferFrom(address from, address to, uint256 tokenId) external;
 }
 
 /// SPEC section 3, `enroll` and `refresh`, against the real Sepolia name the ENS setup script registered
-/// (`npm run ens:setup`): name, account, agentId and fork block all come from deployments/sepolia.json.
+/// (`npm run ens:setup`): name, account and agentId come from deployments/sepolia.json.
 /// Each failure is produced by breaking one real link on the fork, the way its owner could on chain.
 contract EnrollLiveForkTest is ForkBase {
     event Enrolled(bytes32 indexed node, address indexed account, uint256 agentId);
@@ -31,7 +38,7 @@ contract EnrollLiveForkTest is ForkBase {
 
     function setUp() public {
         string memory d = vm.readFile("deployments/sepolia.json");
-        _fork(vm.parseUint(vm.parseJsonString(d, ".nametag.agents.steady.setupBlock")));
+        _fork();
         _deployHook();
         string memory dotted = vm.parseJsonString(d, ".nametag.agents.steady.name");
         name = _dns(dotted);
@@ -48,7 +55,8 @@ contract EnrollLiveForkTest is ForkBase {
         vm.expectEmit(address(hook));
         emit Enrolled(node, account, agentId);
         uint256 g = gasleft();
-        bytes32 enrolled = hook.enroll(name, account, agentId); // permissionless: anyone may call it
+        vm.prank(account); // only the account enrolls itself
+        bytes32 enrolled = hook.enroll(name, account, agentId);
         console2.log("enroll gas (first enrolment, warm fork)", g - gasleft());
 
         assertEq(enrolled, node);
@@ -62,8 +70,8 @@ contract EnrollLiveForkTest is ForkBase {
     }
 
     function test_enrollIsIdempotent() public {
-        hook.enroll(name, account, agentId);
-        hook.enroll(name, account, agentId);
+        _enrollAsAccount(agentId);
+        _enrollAsAccount(agentId);
         assertTrue(hook.agentOf(node).enrolled);
     }
 
@@ -73,12 +81,12 @@ contract EnrollLiveForkTest is ForkBase {
         vm.prank(nameOwner);
         resolver.setAddress(name, 60, abi.encodePacked(makeAddr("someone else")));
         vm.expectRevert(NametagHook.NameNotResolved.selector);
-        hook.enroll(name, account, agentId);
+        _enrollAsAccount(agentId);
     }
 
     function test_revertsRegistryLinkMissing_otherAgentId() public {
         vm.expectRevert(NametagHook.RegistryLinkMissing.selector);
-        hook.enroll(name, account, agentId + 1); // the name carries no ENSIP-25 record for it
+        _enrollAsAccount(agentId + 1); // the name carries no ENSIP-25 record for it
     }
 
     function test_revertsAgentNotOwned_recordPointsAtSomeoneElsesAgent() public {
@@ -86,26 +94,74 @@ contract EnrollLiveForkTest is ForkBase {
         vm.prank(nameOwner);
         resolver.setText(name, _registrationKey(other), "1");
         vm.expectRevert(NametagHook.AgentNotOwned.selector);
-        hook.enroll(name, account, other);
+        _enrollAsAccount(other);
     }
 
     function test_revertsBackLinkMissing_agentNamesAnotherName() public {
         vm.prank(account);
         IERC8004Writes(address(identityRegistry)).setMetadata(agentId, "ens", bytes("other.nametag.eth"));
         vm.expectRevert(NametagHook.BackLinkMissing.selector);
+        _enrollAsAccount(agentId);
+    }
+
+    // ---------------------------------------------------------------- only the account enrolls itself
+
+    function test_revertsNotTheAccount_aThirdPartyCannotEnrollTheRealAccount() public {
+        vm.prank(makeAddr("third party"));
+        vm.expectRevert(NametagHook.NotTheAccount.selector);
         hook.enroll(name, account, agentId);
+    }
+
+    /// Review finding (module 2): a third party registers an ERC-8004 entry naming its own name, sends
+    /// it to the account, points its name at the account with the ENSIP-25 record, and enrolls the
+    /// account under its name. Every link checks out, so only the caller check stops it.
+    function test_revertsNotTheAccount_aThirdPartyCannotForceAnAccountUnderItsOwnName() public {
+        address attacker = makeAddr("attacker");
+        IERC8004Writes.MetadataEntry[] memory m = new IERC8004Writes.MetadataEntry[](1);
+        m[0] = IERC8004Writes.MetadataEntry("ens", bytes("evil.nametag.eth"));
+        vm.startPrank(attacker);
+        uint256 y = IERC8004Writes(address(identityRegistry)).register("data:,x", m);
+        IERC8004Writes(address(identityRegistry)).transferFrom(attacker, account, y);
+        vm.stopPrank();
+        bytes memory evil = _dns("evil.nametag.eth"); // a stand-in for a name the attacker controls
+        vm.startPrank(nameOwner);
+        resolver.setAddress(evil, 60, abi.encodePacked(account));
+        resolver.setText(evil, _registrationKey(y), "1");
+        vm.stopPrank();
+
+        vm.prank(attacker);
+        vm.expectRevert(NametagHook.NotTheAccount.selector);
+        hook.enroll(evil, account, y);
+        assertEq(hook.nodeOf(account), bytes32(0));
+    }
+
+    function test_theAccountMovesItselfToAnotherName() public {
+        _enrollAsAccount(agentId);
+        bytes memory other = _dns("other.nametag.eth");
+        vm.startPrank(nameOwner);
+        resolver.setAddress(other, 60, abi.encodePacked(account));
+        resolver.setText(other, _registrationKey(agentId), "1");
+        vm.stopPrank();
+        vm.prank(account);
+        IERC8004Writes(address(identityRegistry)).setMetadata(agentId, "ens", bytes("other.nametag.eth"));
+
+        vm.prank(account);
+        bytes32 moved = hook.enroll(other, account, agentId);
+        assertEq(moved, vm.ensNamehash("other.nametag.eth"));
+        assertEq(hook.nodeOf(account), moved);
+        assertFalse(hook.agentOf(node).enrolled);
     }
 
     // ---------------------------------------------------------------- refresh
 
     function test_refreshKeepsAHealthyAgent() public {
-        hook.enroll(name, account, agentId);
+        _enrollAsAccount(agentId);
         hook.refresh(node);
         assertTrue(hook.agentOf(node).enrolled);
     }
 
     function test_refreshUnenrollsOnceTheNameNoLongerResolvesToTheAccount() public {
-        hook.enroll(name, account, agentId);
+        _enrollAsAccount(agentId);
         vm.prank(nameOwner);
         resolver.setAddress(name, 60, abi.encodePacked(makeAddr("new owner")));
         vm.expectEmit(address(hook));
@@ -115,8 +171,16 @@ contract EnrollLiveForkTest is ForkBase {
         assertEq(hook.nodeOf(account), bytes32(0));
     }
 
+    function test_refreshUnenrollsOnceTheAgentIdIsTransferred() public {
+        _enrollAsAccount(agentId);
+        vm.prank(account);
+        IERC8004Writes(address(identityRegistry)).transferFrom(account, makeAddr("buyer"), agentId);
+        hook.refresh(node);
+        assertFalse(hook.agentOf(node).enrolled);
+    }
+
     function test_refreshUnenrollsOnceTheBackLinkIsRemoved() public {
-        hook.enroll(name, account, agentId);
+        _enrollAsAccount(agentId);
         vm.prank(account);
         IERC8004Writes(address(identityRegistry)).setMetadata(agentId, "ens", "");
         hook.refresh(node);
@@ -127,7 +191,7 @@ contract EnrollLiveForkTest is ForkBase {
     /// limit, refresh either completes (the agent stays enrolled) or reverts, and the guard's own
     /// `OutOfGas()` is what stops it for at least some limits.
     function test_revertsOutOfGas_refreshWithTooLittleGasNeverUnenrolls() public {
-        hook.enroll(name, account, agentId);
+        _enrollAsAccount(agentId);
         bool guardFired;
         for (uint256 gas = 40_000; gas <= 400_000; gas += 5_000) {
             (bool ok, bytes memory ret) = address(hook).call{gas: gas}(abi.encodeCall(NametagHook.refresh, (node)));
@@ -140,6 +204,11 @@ contract EnrollLiveForkTest is ForkBase {
     }
 
     // ---------------------------------------------------------------- helpers
+
+    function _enrollAsAccount(uint256 id) internal {
+        vm.prank(account);
+        hook.enroll(name, account, id);
+    }
 
     function _registrationKey(uint256 id) internal view returns (string memory) {
         return

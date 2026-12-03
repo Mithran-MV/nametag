@@ -89,14 +89,14 @@ No Rust or Go: no component has a measurable budget that TypeScript misses (ADR-
   - `routers` is an immutable allowlist of routers that implement `msgSender()` (the Sepolia Universal Router deployments in docs/FACTS.md).
   - `Params` holds `feeAnon`, `feeBase`, `feeTrusted`, `W`, `thetaBps`, `K`, `M`, `GOOD`, `FLOOR`, `REWARD`, `PENALTY`, `scoreMax`, `C`, `R` and `minAmount0`.
   - Everything is **immutable**: no owner, no setters.
-- **`enroll(bytes dnsName, address account, uint256 agentId) returns (bytes32 node)`** is permissionless and idempotent. It and `refresh` are the **only** functions that make ENS or ERC-8004 external calls, and neither is reachable from a swap callback: the transient lock makes them revert `Locked()`, and while they run no swap, `grade` or `checkpoint` can start. `dnsName` is DNS-encoded; a malformed name reverts `NameNotResolved()`. Checks, in order:
+- **`enroll(bytes dnsName, address account, uint256 agentId) returns (bytes32 node)`** can only be called by `account` itself (`NotTheAccount()`), and is idempotent. It and `refresh` are the **only** functions that make ENS or ERC-8004 external calls, and neither is reachable from a swap callback: the transient lock makes them revert `Locked()`, and while they run no swap, `grade` or `checkpoint` can start. `dnsName` is DNS-encoded; a malformed name reverts `NameNotResolved()`. Checks, in order:
   1. node, account and agentId are not blocked (`PreviouslyBlocked()`); checked again after the external calls
   2. the name resolves on chain to `account` (Universal Resolver `addr`), else `NameNotResolved()`
   3. the text record `agent-registration[<registryInterop>][<agentId>]` is non-empty (ENSIP-25), else `RegistryLinkMissing()`. `<registryInterop>` is written as lowercase hex with `0x`
   4. `identityRegistry.ownerOf(agentId) == account`, else `AgentNotOwned()`
   5. the ERC-8004 metadata key `ens` for `agentId` equals the name as a dotted UTF-8 string (for example `steady.nametag.eth`), which makes the link two-way, else `BackLinkMissing()`
 
-  **Only the account moves itself.** If `account` is enrolled under another node, only `account` itself can call `enroll` for the new node (`NotTheAccount()`). Otherwise anyone whose name resolves to an account could move it off its node.
+  **Only the account enrolls itself.** `enroll` reverts `NotTheAccount()` unless `msg.sender == account`, before any other check. Every link can be set up without the account's consent: an ERC-8004 entry can be transferred to any account with its `ens` metadata intact, and a name's owner can point it at any account. So without this check, anyone could enroll an account under a name they control, or move it off its node, and then pass that name's bad score or block on to the account (the module 2 review, ADR-0003).
   **Out of gas is not a failed check.** If a lookup fails with less than 1/63 of its gas left, `enroll` and `refresh` revert `OutOfGas()` rather than treat it as a failed check, so nobody can unenroll an honest agent by calling `refresh` with too little gas.
 
   Each node, account and agentId has at most one enrolled record: enrolling another unenrolls the old one (`nodeOf[account]` gives an account's node). Re-enrolling the same node with the same account and agentId keeps its record; any other combination starts a new record.
