@@ -9,6 +9,10 @@ import {LPFeeLibrary} from "v4-core/src/libraries/LPFeeLibrary.sol";
 import {PoolKey} from "v4-core/src/types/PoolKey.sol";
 import {PoolId} from "v4-core/src/types/PoolId.sol";
 import {Currency} from "v4-core/src/types/Currency.sol";
+import {BalanceDelta} from "v4-core/src/types/BalanceDelta.sol";
+import {BeforeSwapDelta, BeforeSwapDeltaLibrary} from "v4-core/src/types/BeforeSwapDelta.sol";
+import {SwapParams} from "v4-core/src/types/PoolOperation.sol";
+import {StateLibrary} from "v4-core/src/libraries/StateLibrary.sol";
 
 /// @title NametagHook
 /// @notice A Uniswap v4 hook that prices every swap by who is swapping (SPEC.md sections 1 to 4).
@@ -16,6 +20,8 @@ import {Currency} from "v4-core/src/types/Currency.sol";
 ///         set the LP fee. Unknown flow pays the most, clean agents the least, blocked agents are refused.
 ///         Bound to one pool. No owner, no setters: every parameter is immutable.
 contract NametagHook is BaseHook {
+    using StateLibrary for IPoolManager;
+
     // ------------------------------------------------------------------ types
 
     enum Tier {
@@ -55,6 +61,12 @@ contract NametagHook is BaseHook {
         uint128 allowance0; // TRUSTED allowance, token0 base units
         uint128 pending0; // token0 amount of this agent's trades still queued
         bytes dnsName; // for refresh() (module 2)
+    }
+
+    /// @notice A block-open price. One slot.
+    struct Snap {
+        uint64 blockNumber;
+        uint160 sqrtPriceX96;
     }
 
     /// @notice Read-only view of an agent.
@@ -118,6 +130,11 @@ contract NametagHook is BaseHook {
     mapping(bytes32 node => bool) public blockedNode;
     mapping(address account => bool) public blockedAccount;
     mapping(uint256 agentId => bool) public blockedAgentId;
+
+    /// @dev Ring buffer of block-open prices: snapshot i lives at `_snaps[i % R]`.
+    mapping(uint256 slot => Snap) internal _snaps;
+    /// @notice Number of snapshots ever recorded.
+    uint256 public snapCount;
 
     // ------------------------------------------------------------------ constructor
 
@@ -208,6 +225,49 @@ contract NametagHook is BaseHook {
         return IHooks.beforeInitialize.selector;
     }
 
+    // ------------------------------------------------------------------ swap callbacks
+
+    function _beforeSwap(address, PoolKey calldata, SwapParams calldata, bytes calldata)
+        internal
+        override
+        returns (bytes4, BeforeSwapDelta, uint24)
+    {
+        _snapshot();
+        return (IHooks.beforeSwap.selector, BeforeSwapDeltaLibrary.ZERO_DELTA, feeAnon | LPFeeLibrary.OVERRIDE_FEE_FLAG);
+    }
+
+    function _afterSwap(address, PoolKey calldata, SwapParams calldata, BalanceDelta, bytes calldata)
+        internal
+        override
+        returns (bytes4, int128)
+    {
+        return (IHooks.afterSwap.selector, 0);
+    }
+
+    // ------------------------------------------------------------------ snapshots
+
+    /// @notice Records the current block's open price if nothing has touched the pool in this block yet.
+    ///         Permissionless; the keeper calls it each block so grading windows close without trades.
+    function checkpoint() external {
+        _snapshot();
+    }
+
+    /// @dev Returns this block's open price, recording it first if this is the block's first touch.
+    ///      Runs before any price-moving step of the swap, so the recorded price is the block's open.
+    ///      Returns 0 (and records nothing) before the pool is initialised.
+    function _snapshot() internal returns (uint160) {
+        uint256 n = snapCount;
+        if (n != 0) {
+            Snap memory last = _snaps[(n - 1) % R];
+            if (last.blockNumber == block.number) return last.sqrtPriceX96;
+        }
+        (uint160 sqrtPriceX96,,,) = poolManager.getSlot0(poolId);
+        if (sqrtPriceX96 == 0) return 0;
+        _snaps[n % R] = Snap({blockNumber: uint64(block.number), sqrtPriceX96: sqrtPriceX96});
+        snapCount = n + 1;
+        return sqrtPriceX96;
+    }
+
     // ------------------------------------------------------------------ enrollment bookkeeping
 
     /// @dev Records `node` as enrolled to `account` and `agentId`. The public `enroll` (module 2) runs the
@@ -290,6 +350,13 @@ contract NametagHook is BaseHook {
             allowance0: a.allowance0,
             pending0: a.pending0
         });
+    }
+
+    /// @notice Snapshot `i` (0-based). Empty if not recorded yet or already overwritten in the ring buffer.
+    function snapshotAt(uint256 i) external view returns (Snap memory s) {
+        uint256 n = snapCount;
+        if (i >= n || n - i > R) return s;
+        return _snaps[i % R];
     }
 
     function _isBlocked(Agent storage a) internal view returns (bool) {
