@@ -101,16 +101,31 @@ function headline(name, s) {
   );
   if (diff !== 0n) {
     lines.push(
-      `- Of that difference, ${usd(arbDiff)} ntUSD (${pct(Number(arbDiff), Number(diff))}) is the arbitrageur's row, ${usd(anonDiff)} (${pct(Number(anonDiff), Number(diff))}) the anonymous trader's and ${usd(namedNt - namedSt)} (${pct(Number(namedNt - namedSt), Number(diff))}) the named flow's. The first two pay the anonymous 1.00% instead of 0.30%, and the arbitrageur trades less often. The anonymous trader's part holds only if that flow stays at 1.00% (SPEC section 5). A static 1.00% pool would get both parts too, but it would charge honest agents 1.00% as well.`,
+      `- Of that difference, ${usd(arbDiff)} ntUSD (${pct(Number(arbDiff), Number(diff))}) is the arbitrageur's row, ${usd(anonDiff)} (${pct(Number(anonDiff), Number(diff))}) the anonymous trader's and ${usd(namedNt - namedSt)} (${pct(Number(namedNt - namedSt), Number(diff))}) the named flow's. The first two pay the anonymous 1.00% instead of 0.30%, and the arbitrageur trades less often. The anonymous trader's part holds only if that flow stays at 1.00% (SPEC section 5). So this gain comes from charging unnamed flow 1.00%, not from grading. A flat 1.00% pool, which the simulation does not run, would get both parts and charge the named flow 1.00% too: with the flow held fixed, as here, it would likely earn the LP at least as much as the Nametag pool from every flow (reasoning, not measured). Nametag's case against a flat 1.00% pool rests on named, benign flow choosing the cheaper fee, which this simulation does not model.`,
     );
     const apart = lossSt === 0n ? 0 : Math.abs(Number(lossNt - lossSt)) / Number(lossSt < 0n ? -lossSt : lossSt);
+    const skipped = nt.grades.informedSkipped;
+    const loss = (x, f) => mean(x.fees[f]) - mean(x.net[f]);
+    const why =
+      skipped === 0
+        ? " With the flow held fixed, the informed agent's trades still happen in every pool."
+        : ` Once blocked, the informed agent skipped ${count(skipped)} trades in the Nametag pool, and the LP's markout loss to it fell from ${usd(loss(st, "informed"))} to ${usd(loss(nt, "informed"))} ntUSD a run; its markout loss to the arbitrageur went from ${usd(loss(st, "arbitrageur"))} to ${usd(loss(nt, "arbitrageur"))}.`;
     lines.push(
-      `- Before fees, the LP lost ${usd(lossSt)} ntUSD to price moves (its markout loss) in the static pool and ${usd(lossNt)} in the Nametag pool${apart < 0.05 ? `, within ${pct(Math.abs(Number(lossNt - lossSt)), Number(lossSt))} of each other. So the difference is fee income, not smaller losses: with the flow held fixed, the informed agent's trades still happen` : ""}.`,
+      `- Before fees, the LP lost ${usd(lossSt)} ntUSD to price moves (its markout loss) in the static pool and ${usd(lossNt)} in the Nametag pool${apart < 0.05 ? `, within ${pct(Math.abs(Number(lossNt - lossSt)), Number(lossSt))} of each other. So the difference is fee income, not smaller losses.` : "."}${why}`,
     );
   }
   lines.push(
     `- On the named flow alone (honest agents and the informed agent), the LP's net was ${usd(namedSt)} ntUSD in the static pool and ${usd(namedNt)} in the Nametag pool, ${namedNt >= namedSt ? "higher" : "lower"} by ${usd(namedNt >= namedSt ? namedNt - namedSt : namedSt - namedNt)}. The honest agents paid ${usd(honestSaved)} ntUSD less in fees (${pct(Number(honestSaved), Number(mean(st.fees.honest)))} of what they paid in the static pool), and with the same flow that discount comes out of the LP's income. The informed agent's row moved from ${usd(mean(st.net.informed))} to ${usd(mean(nt.net.informed))} ntUSD when, once blocked, it traded with no name at 1.00%, and to ${usd(mean(rt.net.informed))} when it came back under new identities instead.`,
   );
+  const saved = mean(nt.net.informed) - mean(st.net.informed);
+  if (saved > 0n) {
+    const kept = Number(mean(rt.net.informed) - mean(st.net.informed)) / Number(saved);
+    lines.push(
+      kept < 0.1
+        ? `- When the informed agent came back under a new identity each time it was blocked, the LP lost to it about what it loses in the static pool: ${usd(mean(rt.net.informed))} ntUSD a run in \`nametag-rotate\`, against ${usd(mean(st.net.informed))}. Identity rotation, which costs nothing on Sepolia, cancels the hook's protection from informed flow (SPEC section 5).`
+        : `- Coming back under a new identity each time it was blocked kept ${pct(Math.round(kept * 1000), 1000)} of what blocking the informed agent saved the LP.`,
+    );
+  }
   const hv = mean(nt.volume.honest);
   const hn = mean(nt.net.honest);
   if (namedNt < namedSt) {
@@ -158,7 +173,8 @@ function settingsLine(runs) {
   const p = runs[0].run.params;
   const ppb = (x) => `${(x / 1e7).toFixed(2).replace(/\.?0+$/, "")}%`;
   return [
-    `Settings (fixed in [ADR-0007](decisions/ADR-0007-lp-simulation.md) before the first run): ${count(c.blocks)} blocks a run, then ${c.tail} with only the arbitrageur and the keeper; markout ${c.horizon} blocks after each swap; fair-price steps uniform within ±${ppb(c.diffusionPpb)} a block; news in ${(c.newsPpm / 1e4).toFixed(0)}% of blocks; ${c.honest} honest agents and one anonymous trader, each trading in ${(c.honestPpm / 1e4).toFixed(0)}% of blocks, ${usd(BigInt(c.sizeMin))} to ${usd(BigInt(c.sizeMax))} ntUSD; the informed agent trades ${usd(BigInt(c.informedSize))} ntUSD one block before each piece of news.`,
+    `Settings, from [ADR-0007](decisions/ADR-0007-lp-simulation.md), which says they were fixed before the first full run. That is our own account: git first shows them in the same commits as the results. They are: `
+    + `${count(c.blocks)} blocks a run, then ${c.tail} with only the arbitrageur and the keeper; markout ${c.horizon} blocks after each swap; fair-price steps uniform within ±${ppb(c.diffusionPpb)} a block; news in ${(c.newsPpm / 1e4).toFixed(0)}% of blocks; ${c.honest} honest agents and one anonymous trader, each trading in ${(c.honestPpm / 1e4).toFixed(0)}% of blocks, ${usd(BigInt(c.sizeMin))} to ${usd(BigInt(c.sizeMax))} ntUSD; the informed agent trades ${usd(BigInt(c.informedSize))} ntUSD one block before each piece of news.`,
     `Hook parameters, the live hook's (\`node scripts/check-proof.mjs\` compares them): fees ${p.feeAnon} / ${p.feeBase} / ${p.feeTrusted}, W ${p.W}, θ ${p.thetaBps} bps, K ${p.K}, M ${p.M}, GOOD ${p.GOOD}, FLOOR ${p.FLOOR}, REWARD ${p.REWARD}, PENALTY ${p.PENALTY}, scoreMax ${p.scoreMax}, C ${p.C}, R ${p.R}, minAmount0 ${usd(BigInt(p.minAmount0))} ntUSD. Pools start at the live pool's price and liquidity (${runs[0].run.liquidity}).`,
   ].join("\n\n");
 }
