@@ -30,8 +30,8 @@ Every swap through the Nametag pool runs the same steps:
 2. **Identify.** The swap's `hookData` names an ENS node, or nothing. The identity applies only if the node is enrolled and the account submitting the swap is the account the node is enrolled to (section 4, "Who is swapping").
 3. **Refuse.** If the identity applies and the agent is blocked, `beforeSwap` reverts `AgentBlocked(node)`. A blocked record still applies after its node is unenrolled (for example by `refresh`), so the blocked account is refused rather than priced `ANON`.
 4. **Grade.** The hook grades up to `K` queued agent trades whose grading window has closed, using recorded block-open prices only (section 4, markout rule).
-5. **Price.** The hook returns the swapper's tier fee with `OVERRIDE_FEE_FLAG`. If this swap's own grading has just blocked the swapper, the swap is priced `ANON` rather than reverted, so the block is not undone.
-6. **Queue.** In `afterSwap`, if the identity applied and the trade moved at least `minAmount0` of token0, the hook queues the trade with its actual token0 and token1 amounts and its block's snapshot index.
+5. **Price.** The hook returns the swapper's tier fee with `OVERRIDE_FEE_FLAG`. If this swap's own grading has just blocked the swapper, the swap is priced `ANON` rather than reverted, so the block is not undone. A trade whose estimated amount0 is below `minAmount0` is also priced `ANON`: it is too small to grade, so it gets no identity discount.
+6. **Queue.** In `afterSwap`, if the swap was priced at an identity tier and the trade actually moved at least `minAmount0` of token0, the hook queues the trade with its actual token0 and token1 amounts and its block's snapshot index.
 7. **Pay LPs.** The LP fee accrues to the pool's liquidity providers through the PoolManager's fee growth.
 
 > The Uniswap v4 hook's fee, set from the swapper's ENS agent identity and its pool-graded record, moves money from unverified or toxic flow to the pool's LPs, and reverts swaps from blocked agents.
@@ -265,10 +265,10 @@ Why this resists manipulation:
 
 | Tier | Condition | Starting fee |
 |---|---|---|
-| `ANON` | no identity applies (no or unenrolled node, wrong submitter), or the swapper was blocked by this swap's own grading | 10,000 (1.00%) |
+| `ANON` | no identity applies (no or unenrolled node, wrong submitter), the swapper was blocked by this swap's own grading, or this swap's amount0 `< minAmount0` | 10,000 (1.00%) |
 | `PROBATION` | identity applies, `graded < M` | 3,000 (0.30%) |
 | `VERIFIED` | identity applies, `graded >= M`, not `TRUSTED` | 3,000 (0.30%) |
-| `TRUSTED` | identity applies, `graded >= M`, `score >= GOOD`, this swap's amount0 `>= minAmount0`, and `pending0 + this swap's amount0 <= allowance0` | 500 (0.05%) |
+| `TRUSTED` | identity applies, `graded >= M`, `score >= GOOD`, and `pending0 + this swap's amount0 <= allowance0` | 500 (0.05%) |
 | `BLOCKED` | identity applies and the node is blocked | revert `AgentBlocked` |
 
 For `TRUSTED`, the swap's `amount0` is estimated in `beforeSwap` from `amountSpecified`: exact. For exact-input `oneForZero` and exact-output `zeroForOne`, it is converted at the block-open price. `afterSwap` queues the actual amount.
@@ -288,7 +288,7 @@ For `TRUSTED`, the swap's `amount0` is estimated in `beforeSwap` from `amountSpe
 | `PENALTY` | 3 | An honest agent drifts upward only if its false-toxic rate stays under 25%; the simulation tunes θ and W so random price noise stays well under that |
 | `C` | 10 | Building `TRUSTED` allowance by wash trading at the trusted fee costs `C × 0.05% = 0.5%` of the allowance, more than the `0.25%` saved on the trade it unlocks |
 | `R` | 64 | Snapshots |
-| `minAmount0` | about 1 USD of token0, in its base units (tests: `1e15` of an 18-decimal token) | Trades below it are priced but never graded. Rounding gives a dust trade an execution price far from the pool's, so it would always grade benign and could farm the score (module 1 review) |
+| `minAmount0` | about 1 USD of token0, in its base units (tests: `1e15` of an 18-decimal token) | Trades below it are never graded, so they are priced `ANON`. Rounding gives a dust trade an execution price far from the pool's, so it would always grade benign and could farm the score; and an ungraded trade at an identity fee would let toxic flow split into dust escape grading (module 1 reviews) |
 
 The values deployed are recorded in docs/FACTS.md and the README.
 
@@ -316,7 +316,7 @@ The values deployed are recorded in docs/FACTS.md and the README.
   - Someone could hold the pool price away from fair value across a block boundary to make an honest agent look toxic. On mainnet that costs real money, because arbitrageurs trade against them. **On Sepolia it is cheap:** there are few arbitrageurs and the tokens are free, so the demo shows the mechanism, not its economic security.
   - Any window price beyond the threshold makes the trade toxic, not only the closing one. A move that reverses inside the window still counts, which raises the false-toxic rate from noise. Module 5's simulation measures that rate; the rule is revisited only if it is too high (ADR-0002).
   - **The score counts trades, not volume.** Every graded trade of at least `minAmount0` moves the score by `REWARD` or `PENALTY`, whatever its size. An agent can reach `GOOD` with many minimum-size benign trades, paying 0.30% on each. What that buys is capped: the TRUSTED allowance grows by `amount0 / C` per benign trade, so cheap trades earn a small allowance, and each toxic grade claws back `C ×` its size (ADR-0002).
-  - **The amount0 estimate.** When the swap names a token1 amount, the TRUSTED check converts it at the block-open price. Price impact and earlier swaps in the block can make the real amount0 larger, so one trade can overshoot the remaining allowance. The real amount0 is what is queued and graded.
+  - **The amount0 estimate.** When the swap names a token1 amount, the tier check converts it at the block-open price. Price impact and earlier swaps in the block can make the real amount0 larger, so one trade can overshoot the remaining allowance. The real amount0 is what is queued and graded. A swap priced at an identity tier whose real amount0 falls below `minAmount0` (for example a partial fill at a price limit) is not queued; what escapes grading is less than `minAmount0`.
   - **Expiry.** An entry still expires ungraded if more than `R` touched blocks pass before it is graded, for example if more than `K` entries close in every block for a long time. Expiry claws back the allowance but leaves the score alone, so a flood can delay a toxic score change. The flood's own trades are graded and pay their fees.
   - Random price noise can mark an honest trade toxic. θ and W are chosen so that this stays rare, and the simulation reports the false-toxic rate it measured.
 - **The simulation assumes flow stays.** In it, anonymous flow keeps trading at 1.00%. Real flow could move to a cheaper pool, so the LP gain it reports is an upper bound, and PROOF.md says so.

@@ -87,15 +87,16 @@ contract PricingTest is NametagFixture {
         assertEq(hook.agentOf(STEADY).pending0, 6 * ONE);
     }
 
-    function test_tradesBelowTheMinimumArePricedButNeverQueued() public {
-        // 10 wei and 1e14 (below MIN_AMOUNT0 = 1e15): rounding makes such trades look benign.
+    function test_tradesBelowTheMinimumArePricedAnonAndNeverQueued() public {
+        // 10 wei and 1e14 (below MIN_AMOUNT0 = 1e15): rounding would make such trades look benign, so
+        // they are not graded, and an ungraded trade gets no identity discount.
         vm.expectEmit(address(hook));
-        emit SwapPriced(STEADY, uint8(NametagHook.Tier.PROBATION), FEE_BASE, 10);
+        emit SwapPriced(bytes32(0), uint8(NametagHook.Tier.ANON), FEE_ANON, 10);
         _swap(steady, true, -10, _id(STEADY));
-        _swap(steady, true, -1e14, _id(STEADY));
+        assertEq(_swapFee(steady, true, -1e14, _id(STEADY)), FEE_ANON);
         assertEq(hook.pendingCount(), 0);
         assertEq(hook.agentOf(STEADY).pending0, 0);
-        _swap(steady, true, -int256(uint256(MIN_AMOUNT0)), _id(STEADY));
+        assertEq(_swapFee(steady, true, -int256(uint256(MIN_AMOUNT0)), _id(STEADY)), FEE_BASE);
         assertEq(hook.pendingCount(), 1);
     }
 

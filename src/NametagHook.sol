@@ -290,6 +290,7 @@ contract NametagHook is BaseHook {
         if (idx != 0 && _isBlocked(_agents[idx - 1])) idx = 0;
         Tier tier = Tier.ANON;
         if (idx != 0) tier = _tierFor(_agents[idx - 1], _estimateAmount0(swapParams, openSqrtPriceX96));
+        if (tier == Tier.ANON) idx = 0; // a trade too small to grade is priced, logged and kept as anonymous
         uint24 fee = _feeOf(tier);
 
         _ctxAgent = idx;
@@ -342,12 +343,14 @@ contract NametagHook is BaseHook {
         return a.account == submitter ? idx : 0;
     }
 
-    /// @dev TRUSTED needs M grades, score >= GOOD and room in the allowance for this trade on top of
-    ///      the agent's trades still queued: pending0 + amount0 <= allowance0.
+    /// @dev A trade below minAmount0 is never graded, so it gets no identity discount: ANON. TRUSTED
+    ///      needs M grades, score >= GOOD and room in the allowance for this trade on top of the agent's
+    ///      trades still queued: pending0 + amount0 <= allowance0.
     function _tierFor(Agent storage a, uint256 amount0) internal view returns (Tier) {
+        if (amount0 < minAmount0) return Tier.ANON;
         if (a.graded < M) return Tier.PROBATION;
         uint128 allowance = a.allowance0;
-        if (a.score >= GOOD && amount0 >= minAmount0 && amount0 <= allowance && a.pending0 <= allowance - amount0) {
+        if (a.score >= GOOD && amount0 <= allowance && a.pending0 <= allowance - amount0) {
             return Tier.TRUSTED;
         }
         return Tier.VERIFIED;

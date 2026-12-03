@@ -75,12 +75,15 @@ contract TiersTest is NametagFixture {
         assertEq(uint8(_tierOfSwap(steady, true, -int256(ONE / 100))), uint8(NametagHook.Tier.VERIFIED));
     }
 
-    function test_tradesBelowTheMinimumAreNeverTrusted() public {
+    /// Re-review finding: trades below the minimum are never graded, so at an identity fee a toxic agent
+    /// could split its flow into them and never be penalised. They pay ANON, even for a trusted agent.
+    function test_tradesBelowTheMinimumPayAnonEvenWhenTrusted() public {
         _makeTrusted();
-        // Not queued, so it could never count against the allowance: no 0.05% for it.
-        assertEq(uint8(_tierOfSwap(steady, true, -1e14)), uint8(NametagHook.Tier.VERIFIED));
-        (NametagHook.Tier t,) = hook.quote(STEADY, 1e14);
-        assertEq(uint8(t), uint8(NametagHook.Tier.VERIFIED));
+        assertEq(uint8(_tierOfSwap(steady, true, -1e14)), uint8(NametagHook.Tier.ANON));
+        (NametagHook.Tier t, uint24 fee) = hook.quote(STEADY, 1e14);
+        assertEq(uint8(t), uint8(NametagHook.Tier.ANON));
+        assertEq(fee, FEE_ANON);
+        assertEq(uint8(_tierOfSwap(steady, true, -int256(uint256(MIN_AMOUNT0)))), uint8(NametagHook.Tier.TRUSTED));
     }
 
     // ---------------------------------------------------------------- the amount0 estimate
