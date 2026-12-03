@@ -5,7 +5,7 @@ import { redact } from "../../ens/src/env.ts";
 import { d, pool } from "../../agents/src/pool.ts";
 import { clientIp, HttpError, ReadLimiter, readJson, sendJson, serveStatic } from "./http.ts";
 import { handleMcp } from "./mcp.ts";
-import { Indexer, InputError, lookup, poolStats, quoteFee, refusalCheck } from "./reads.ts";
+import { fixedFacts, Indexer, InputError, lookup, poolStats, quoteFee, refusalCheck } from "./reads.ts";
 
 /**
  * The live page's server (ADR-0005): read routes, `/mcp`, and the built page. It holds no key in this
@@ -59,6 +59,7 @@ export function startApp(opts: { host: string; port: number; routes?: Route[] })
 
   const stats = cached(15_000, poolStats);
   const refusal = cached(60_000, () => refusalCheck());
+  const fixed = cached(3_600_000, fixedFacts);
   const reads = new ReadLimiter(120, 60_000);
   const mcpLimit = new ReadLimiter(60, 60_000);
 
@@ -99,9 +100,11 @@ export function startApp(opts: { host: string; port: number; routes?: Route[] })
                 poolSwapTest: d.uniswap.poolSwapTest,
                 identityRegistry: d.erc8004.identityRegistry,
               },
+              poolKey: { currency0: pool.currency0, currency1: pool.currency1, fee: pool.fee, tickSpacing: pool.tickSpacing, hooks: pool.hook },
               parent: d.nametag?.parent?.name,
               fleet,
               pool: await stats(),
+              ...(await fixed()),
             });
           case "/api/feed": {
             const limit = Math.min(200, Math.max(1, Number(url.searchParams.get("limit") ?? 60) || 60));

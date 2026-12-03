@@ -66,3 +66,20 @@ test("a bad name is the visitor's input: a short message, no stack", async () =>
     assert.throws(() => parseName(bad), (e) => e instanceof InputError && !e.message.includes("\n") && e.message.length < 200);
   }
 });
+
+test("IPv6 visitors are keyed by their /64; IPv4 and mapped IPv4 as the address", async () => {
+  const { limitKey } = await import("../src/http.ts");
+  assert.equal(limitKey("203.0.113.9"), "203.0.113.9");
+  assert.equal(limitKey("::ffff:203.0.113.9"), "203.0.113.9");
+  assert.equal(limitKey("2001:db8:aa:1::5"), "2001:db8:aa:1::/64");
+  assert.equal(limitKey("2001:0db8:00aa:0001:ffff:1:2:3"), "2001:db8:aa:1::/64", "two addresses in one /64 share a key");
+  assert.equal(limitKey("2001:db8::1"), "2001:db8:0:0::/64");
+});
+
+test("POST bodies must be declared as JSON", async () => {
+  const { requireJson } = await import("../src/http.ts");
+  const req = (type?: string) => ({ headers: type ? { "content-type": type } : {} }) as never;
+  assert.doesNotThrow(() => requireJson(req("application/json; charset=utf-8")));
+  assert.throws(() => requireJson(req("text/plain")), (e) => e instanceof HttpError && e.status === 415);
+  assert.throws(() => requireJson(req()), (e) => e instanceof HttpError && e.status === 415);
+});

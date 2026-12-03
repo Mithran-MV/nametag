@@ -23,9 +23,10 @@ const swapEvent = managerAbi.find((x) => x.type === "event" && x.name === "Swap"
 const parent = d.nametag!.parent!.name;
 const agents = d.nametag?.agents ?? {};
 /** Fleet and scripted accounts, for labels on the feed (SPEC section 6 stand-ins). */
-const known = new Map<string, { label: string; role: string }>([
-  ...Object.entries(agents).map(([label, a]) => [a.account.toLowerCase(), { label, role: "demo agent" }] as [string, { label: string; role: string }]),
-  ...Object.entries(d.nametag?.accounts ?? {}).map(([label, a]) => [a.toLowerCase(), { label, role: label === "mover" ? "scripted informed flow" : "demo agent" }] as [string, { label: string; role: string }]),
+const ROLE: Record<string, string> = { mover: "scripted informed flow (mover)", anon: "demo trader with no name (anon)", faucet: "the page's faucet" };
+const known = new Map<string, string>([
+  ...Object.entries(agents).map(([label, a]) => [a.account.toLowerCase(), `demo agent ${label}`] as [string, string]),
+  ...Object.entries(d.nametag?.accounts ?? {}).map(([label, a]) => [a.toLowerCase(), ROLE[label] ?? `demo account ${label}`] as [string, string]),
 ]);
 const fleetNames = new Map<Hex, string>(Object.values(agents).map((a) => [namehash(a.name), a.name]));
 
@@ -119,8 +120,7 @@ export class Indexer {
 
 function senderLabel(a?: Address): string | undefined {
   if (!a) return undefined;
-  const k = known.get(a.toLowerCase());
-  return k ? `${k.role} ${k.label}` : "visitor";
+  return known.get(a.toLowerCase()) ?? "visitor";
 }
 
 /** Pool price, liquidity and the LP fees the seeded position has earned since the pool opened. */
@@ -146,6 +146,34 @@ export async function poolStats() {
       feesNtUSD: positionFees(g0, positionLiquidity).toString(),
       feesNtETH: positionFees(g1, positionLiquidity).toString(),
     },
+  };
+}
+
+const faucetAbi = parseAbi(["function faucetAmount() view returns (uint256)"]);
+
+/** The hook's fixed parameters (immutable) and each test token's faucet amount. */
+export async function fixedFacts() {
+  const [p, usd, eth] = await Promise.all([
+    publicClient.readContract({ address: pool.hook, abi: hookAbi, functionName: "params" }),
+    publicClient.readContract({ address: pool.ntUSD, abi: faucetAbi, functionName: "faucetAmount" }),
+    publicClient.readContract({ address: pool.ntETH, abi: faucetAbi, functionName: "faucetAmount" }),
+  ]);
+  return {
+    params: {
+      feeAnon: p.feeAnon,
+      feeBase: p.feeBase,
+      feeTrusted: p.feeTrusted,
+      gradedForTrust: p.M,
+      goodScore: p.GOOD,
+      blockAtScore: p.FLOOR,
+      reward: p.REWARD,
+      penalty: p.PENALTY,
+      scoreMax: p.scoreMax,
+      windowBlocks: p.W,
+      thetaBps: p.thetaBps,
+      minAmount0: p.minAmount0.toString(),
+    },
+    faucetAmount: { ntUSD: usd.toString(), ntETH: eth.toString() },
   };
 }
 

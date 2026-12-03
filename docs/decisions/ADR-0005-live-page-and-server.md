@@ -43,3 +43,9 @@ Source: SPEC section 3 (`web/`, `keeper/`, `agents/`), section 6 (stand-ins) and
 - `agents/src/caps.ts` gains `steady-2` and `faucet` limits.
 - PROOF gains the live URL, the regrowth transactions and visitor swaps once they happen.
 - Hosting follows the founder's server rules; no server details go in public files.
+
+## Amended during the build (2026-12-04, on autopilot, after two money reviews)
+- **Gas drips:** at most 30 a day in all, inside the faucet's 60 claims. A drip goes only to an account with no code, with the node's gas estimate, and is skipped above 250,000 gas. On Sepolia a transfer that creates an account costs 207,391 gas, not 21,000 (docs/FACTS.md). The faucet's limits live in `server/src/runner.ts`, beside the demo limits.
+- **Unknown outcomes:** each key's queue keeps every hash with no receipt, and sends nothing while any is pending or while the node holds an unmined transaction for that key. Such a job shows as "unknown", never as done.
+- **Per-IP limits:** an IPv6 visitor is keyed by its /64. POST bodies must be `application/json`.
+- **One writer per key across machines:** once the server holds `steady`, `anon`, `steady-2` and `faucet`, the fleet scripts (`npm run agents:demo`) must not run elsewhere for those labels.

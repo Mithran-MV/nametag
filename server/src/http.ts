@@ -6,17 +6,42 @@ import { extname, join, resolve, sep } from "node:path";
 
 const LOCAL = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
 
+let warned = false;
+
 /**
  * The visitor's IP. Behind the local reverse proxy, the right-most X-Forwarded-For entry is the address
  * the proxy saw; entries to its left are whatever the client sent and are not trusted. A request that does
- * not come from the proxy is keyed by its own socket address.
+ * not come from the proxy is keyed by its own socket address. An IPv6 address is keyed by its /64, since
+ * one visitor usually holds the whole /64.
  */
 export function clientIp(remote: string | undefined, forwarded: string | string[] | undefined): string {
   const socket = remote ?? "unknown";
-  if (!LOCAL.has(socket) || forwarded === undefined) return socket;
+  if (LOCAL.has(socket) && forwarded === undefined && !warned && process.env.NODE_ENV === "production") {
+    warned = true; // every visitor would share one limit bucket: the proxy must send X-Forwarded-For
+    console.error("warning: a request through the proxy had no X-Forwarded-For; per-IP limits are shared");
+  }
+  if (!LOCAL.has(socket) || forwarded === undefined) return limitKey(socket);
   const header = Array.isArray(forwarded) ? forwarded.join(",") : forwarded;
   const last = header.split(",").map((s) => s.trim()).filter(Boolean).at(-1);
-  return last ?? socket;
+  return limitKey(last ?? socket);
+}
+
+/** IPv4 as is; IPv6 cut to its first four groups (its /64); an IPv4-mapped IPv6 address as IPv4. */
+export function limitKey(ip: string): string {
+  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(ip);
+  if (mapped) return mapped[1];
+  if (!ip.includes(":")) return ip;
+  const [head, tail = ""] = ip.toLowerCase().split("::");
+  const left = head ? head.split(":") : [];
+  const right = tail ? tail.split(":") : [];
+  const groups = ip.includes("::") ? [...left, ...Array(Math.max(0, 8 - left.length - right.length)).fill("0"), ...right] : left;
+  return `${groups.slice(0, 4).map((g) => g.replace(/^0+(?=.)/, "") || "0").join(":")}::/64`;
+}
+
+/** POST bodies must be JSON: a cross-site form cannot send that content type without a preflight. */
+export function requireJson(req: IncomingMessage): void {
+  const type = (req.headers["content-type"] ?? "").split(";")[0].trim().toLowerCase();
+  if (type !== "application/json") throw new HttpError(415, "send the body as application/json");
 }
 
 export class HttpError extends Error {
