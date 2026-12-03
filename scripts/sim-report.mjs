@@ -17,8 +17,9 @@ export const README = "README.md";
 export const README_START = "<!-- sim:headline:start: written by scripts/sim-report.mjs from sim/results.jsonl; do not edit by hand -->";
 export const README_END = "<!-- sim:headline:end -->";
 
-const POOLS = ["static", "nametag", "nametag-rotate"];
-const POOL_LABEL = { static: "static 0.30%", nametag: "Nametag", "nametag-rotate": "Nametag, blocked agents rotate" };
+const POOLS = ["static", "nametag", "nametag-rotate", "flat-1pct"];
+const POOL_LABEL = { static: "static 0.30%", nametag: "Nametag", "nametag-rotate": "Nametag, blocked agents rotate", "flat-1pct": "flat 1.00%" };
+const HOOKED = new Set(["nametag", "nametag-rotate"]);
 const FLOWS = ["honest", "informed", "anonymous", "arbitrageur"];
 const FLOW_LABEL = { honest: "honest agents", informed: "informed agent", anonymous: "anonymous traders", arbitrageur: "arbitrageur" };
 const SETTINGS = { "news-2pct": "±2% news", "news-1pct": "±1% news" };
@@ -80,13 +81,39 @@ function summarise(runs) {
 
 // ---------------------------------------------------------------- PROOF.md block
 
+/** The measured comparison with the flat 1.00% pool (ADR-0007 addendum). */
+function flatPoint(st, nt, fl, flatDiff) {
+  const hGap = mean(nt.net.honest) - mean(fl.net.honest);
+  const paidFl = mean(fl.fees.honest);
+  const paidNt = mean(nt.fees.honest);
+  const mostlyHonest = flatDiff !== 0n && Number(hGap) / Number(flatDiff) > 0.5;
+  const head =
+    flatDiff === 0n
+      ? `- The flat 1.00% pool's LP and the Nametag pool's LP had the same mean net.`
+      : `- Against the flat 1.00% pool, the honest agents' row is ${usd(hGap < 0n ? -hGap : hGap)} ntUSD ${hGap < 0n ? "lower" : "higher"} in the Nametag pool: ${pct(Number(hGap), Number(flatDiff))} of the difference between the two.`;
+  const so =
+    flatDiff < 0n && mostlyHonest
+      ? ` So, with the flow held fixed, a flat 1.00% pool earns the LP more than the Nametag pool, and the difference is mostly the discount Nametag gives named agents with good records. Nametag's case against a flat 1.00% pool is that named, benign flow would choose the cheaper fee, or avoid a pool that charges it 1.00%. The simulation holds flow fixed, so it does not test that.`
+      : "";
+  return `${head} The honest agents pay 1.00% in the flat pool and their named tier's 0.30% or 0.05% in the Nametag pool: they paid ${usd(paidFl)} ntUSD in fees a run in the flat pool and ${usd(paidNt)} in the Nametag pool, ${pct(Number(paidFl - paidNt), Number(paidFl))} less. The arbitrageur's row was ${usd(mean(nt.net.arbitrageur))} in the Nametag pool and ${usd(mean(fl.net.arbitrageur))} in the flat pool, and the anonymous trader's ${usd(mean(nt.net.anonymous))} and ${usd(mean(fl.net.anonymous))}: both pay 1.00% in both pools. The informed agent's row was ${usd(mean(nt.net.informed))} and ${usd(mean(fl.net.informed))}.${so}`;
+}
+
+/** What the flat pool's informed agent did, when the news was too small to beat its fee. */
+function flatSkip(fl) {
+  const skipped = fl.grades.informedSkipped;
+  if (skipped === 0) return "";
+  return fl.trades.informed === 0
+    ? ` In the flat 1.00% pool the news was never bigger than the 1.00% fee, so the informed agent skipped all ${count(skipped)} of its trades.`
+    : ` In the flat 1.00% pool the informed agent skipped ${count(skipped)} trades where the news was not bigger than the 1.00% fee.`;
+}
+
 function headline(name, s) {
   const st = s.pools.static;
   const nt = s.pools.nametag;
   const rt = s.pools["nametag-rotate"];
+  const fl = s.pools["flat-1pct"];
   const n = s.runs.length;
   const c = s.runs[0].config;
-  const better = nt.totalNet.filter((x, i) => x > st.totalNet[i]).length;
   const diff = mean(nt.totalNet) - mean(st.totalNet);
   const arbDiff = mean(nt.net.arbitrageur) - mean(st.net.arbitrageur);
   const anonDiff = mean(nt.net.anonymous) - mean(st.net.anonymous);
@@ -95,15 +122,23 @@ function headline(name, s) {
   const lossSt = mean(st.totalFees) - mean(st.totalNet);
   const lossNt = mean(nt.totalFees) - mean(nt.totalNet);
   const honestSaved = mean(st.fees.honest) - mean(nt.fees.honest);
+  const flatDiff = mean(nt.totalNet) - mean(fl.totalNet);
+  const runsWhere = (d, a, b) => (d >= 0n ? `better in ${count(a.filter((x, i) => x > b[i]).length)}` : `worse in ${count(a.filter((x, i) => x < b[i]).length)}`);
+  const lossFl = mean(fl.totalFees) - mean(fl.totalNet);
+  const cmp = (d) => (d >= 0n ? "better" : "worse");
+  const abs = (d) => (d >= 0n ? d : -d);
   const lines = [];
   lines.push(
-    `**${SETTINGS[name]}.** Over ${count(n)} runs of ${count(c.blocks)} blocks each, the LP's net result was a mean of ${usd(mean(st.totalNet))} ntUSD a run in the static 0.30% pool and ${usd(mean(nt.totalNet))} ntUSD in the Nametag pool (runs ranged from ${usd(min(st.totalNet))} to ${usd(max(st.totalNet))}, and from ${usd(min(nt.totalNet))} to ${usd(max(nt.totalNet))}). The Nametag pool's LP did ${diff >= 0n ? "better" : "worse"} by ${usd(diff >= 0n ? diff : -diff)} ntUSD a run on average, and better in ${count(better)} of ${count(n)} runs.`,
+    `**${SETTINGS[name]}.** Over ${count(n)} runs of ${count(c.blocks)} blocks each, the LP's net result was a mean of ${usd(mean(st.totalNet))} ntUSD a run in the static 0.30% pool, ${usd(mean(nt.totalNet))} in the Nametag pool and ${usd(mean(fl.totalNet))} in the flat 1.00% pool (runs ranged from ${usd(min(st.totalNet))} to ${usd(max(st.totalNet))}, from ${usd(min(nt.totalNet))} to ${usd(max(nt.totalNet))}, and from ${usd(min(fl.totalNet))} to ${usd(max(fl.totalNet))}). The Nametag pool's LP did ${cmp(diff)} than the static pool's by ${usd(abs(diff))} ntUSD a run on average, and ${runsWhere(diff, nt.totalNet, st.totalNet)} of ${count(n)} runs. It did ${cmp(flatDiff)} than the flat pool's by ${usd(abs(flatDiff))} ntUSD a run, and ${runsWhere(flatDiff, nt.totalNet, fl.totalNet)} of ${count(n)} runs.`,
   );
   if (diff !== 0n) {
     lines.push(
-      `- Of that difference, ${usd(arbDiff)} ntUSD (${pct(Number(arbDiff), Number(diff))}) is the arbitrageur's row, ${usd(anonDiff)} (${pct(Number(anonDiff), Number(diff))}) the anonymous trader's and ${usd(namedNt - namedSt)} (${pct(Number(namedNt - namedSt), Number(diff))}) the named flow's. The first two pay the anonymous 1.00% instead of 0.30%, and the arbitrageur trades less often. The anonymous trader's part holds only if that flow stays at 1.00% (SPEC section 5). So this gain comes from charging unnamed flow 1.00%, not from grading. A flat 1.00% pool, which the simulation does not run, would get both parts and charge the named flow 1.00% too: with the flow held fixed, as here, it would likely earn the LP at least as much as the Nametag pool from every flow (reasoning, not measured). Nametag's case against a flat 1.00% pool rests on named, benign flow choosing the cheaper fee, which this simulation does not model.`,
+      `- Of the difference from the static pool, ${usd(arbDiff)} ntUSD (${pct(Number(arbDiff), Number(diff))}) is the arbitrageur's row, ${usd(anonDiff)} (${pct(Number(anonDiff), Number(diff))}) the anonymous trader's and ${usd(namedNt - namedSt)} (${pct(Number(namedNt - namedSt), Number(diff))}) the named flow's. The first two pay the anonymous 1.00% instead of 0.30%, and the arbitrageur trades less often. The anonymous trader's part holds only if that flow stays at 1.00% (SPEC section 5). So this gain comes from charging unnamed flow 1.00%, not from grading.`,
     );
-    const apart = lossSt === 0n ? 0 : Math.abs(Number(lossNt - lossSt)) / Number(lossSt < 0n ? -lossSt : lossSt);
+    lines.push(flatPoint(st, nt, fl, flatDiff));
+    const losses = [lossSt, lossNt, lossFl];
+    const spread = max(losses) - min(losses);
+    const apart = lossSt === 0n ? 0 : Number(spread) / Number(abs(lossSt));
     const skipped = nt.grades.informedSkipped;
     const loss = (x, f) => mean(x.fees[f]) - mean(x.net[f]);
     const why =
@@ -111,7 +146,7 @@ function headline(name, s) {
         ? " With the flow held fixed, the informed agent's trades still happen in every pool."
         : ` Once blocked, the informed agent skipped ${count(skipped)} trades in the Nametag pool, and the LP's markout loss to it fell from ${usd(loss(st, "informed"))} to ${usd(loss(nt, "informed"))} ntUSD a run; its markout loss to the arbitrageur went from ${usd(loss(st, "arbitrageur"))} to ${usd(loss(nt, "arbitrageur"))}.`;
     lines.push(
-      `- Before fees, the LP lost ${usd(lossSt)} ntUSD to price moves (its markout loss) in the static pool and ${usd(lossNt)} in the Nametag pool${apart < 0.05 ? `, within ${pct(Math.abs(Number(lossNt - lossSt)), Number(lossSt))} of each other. So the difference is fee income, not smaller losses.` : "."}${why}`,
+      `- Before fees, the LP lost ${usd(lossSt)} ntUSD to price moves (its markout loss) in the static pool, ${usd(lossNt)} in the Nametag pool and ${usd(lossFl)} in the flat pool${apart < 0.05 ? `, within ${pct(Number(spread), Number(abs(lossSt)))} of each other. So the differences between the pools are fee income, not smaller losses.` : "."}${why}${flatSkip(fl)}`,
     );
   }
   lines.push(
@@ -131,7 +166,7 @@ function headline(name, s) {
   if (namedNt < namedSt) {
     lines.push(
       hn > 0n && hv > 0n
-        ? `- At the honest agents' measured LP net per ntUSD traded in the Nametag pool, their volume there would have to be ${pct(Number(namedSt - namedNt), Number(hn))} higher for the named flow to earn the LP what it earns in the static pool. The simulation keeps volume fixed (SPEC section 5), so it does not show whether a lower fee brings that volume.`
+        ? `- At the honest agents' measured LP net per ntUSD traded in the Nametag pool, their volume there would have to be ${pct(Number(namedSt - namedNt), Number(hn))} higher for the named flow to earn the LP what it earns in the static pool${flatDiff < 0n ? `, and ${pct(Number(-flatDiff), Number(hn))} higher for the Nametag pool's LP to earn what the flat pool's LP earns if the flat pool keeps its flow` : ""}. The simulation keeps volume fixed (SPEC section 5), so it does not show whether a lower fee brings that volume, or whether a 1.00% fee drives it away.`
         : `- The honest agents' LP net in the Nametag pool is not positive, so more of their volume would not close the gap.`,
     );
   }
@@ -157,12 +192,12 @@ function table(name, s) {
   rows.push(row("LP markout loss, all flow (fees minus net)", p.map((x) => usd(mean(x.totalFees) - mean(x.totalNet)))));
   rows.push(row("fees the honest agents paid", p.map((x) => usd(mean(x.fees.honest)))));
   rows.push(row("fees the informed agent paid", p.map((x) => usd(mean(x.fees.informed)))));
-  const hooked = (fn) => ["n/a", ...p.slice(1).map(fn)];
+  const hooked = (fn, noHook = () => "n/a") => POOLS.map((k) => (HOOKED.has(k) ? fn(s.pools[k]) : noHook(s.pools[k])));
   rows.push(row("honest trades graded toxic (false-toxic rate)", hooked((x) => `${count(x.grades.honestToxic)} of ${count(x.grades.honestGraded)} (${pct(x.grades.honestToxic, x.grades.honestGraded)})`)));
   rows.push(row("honest agents blocked", hooked((x) => count(x.grades.honestBlocked))));
   rows.push(row("informed named trades graded toxic", hooked((x) => `${count(x.grades.informedToxic)} of ${count(x.grades.informedGraded)} (${pct(x.grades.informedToxic, x.grades.informedGraded)})`)));
   rows.push(row("times the informed agent was blocked", hooked((x) => count(x.grades.informedBlocked))));
-  rows.push(row("informed trades skipped (blocked, news below the 1.00% fee)", hooked((x) => count(x.grades.informedSkipped))));
+  rows.push(row("informed trades skipped (news not above the 1.00% fee it faces)", hooked((x) => count(x.grades.informedSkipped), (x) => count(x.grades.informedSkipped))));
   rows.push(row("honest named trades priced TRUSTED", hooked((x) => pct(x.grades.honestTrusted, x.grades.honestNamedTrades))));
   rows.push(row("entries expired ungraded", hooked((x) => count(x.grades.expired))));
   return rows.join("\n");
@@ -198,7 +233,7 @@ export function splice(text, start, end, block, file) {
 
 // ---------------------------------------------------------------- chart: LP net by flow, grouped bars
 
-const COLORS = { static: "#257de0", nametag: "#f47230", "nametag-rotate": "#00b894" }; // validated, light surface
+const COLORS = { static: "#257de0", nametag: "#f47230", "nametag-rotate": "#00b894", "flat-1pct": "#f2a600" }; // validated in this order, light surface
 const INK = "#191919";
 const INK2 = "#666666";
 const GRID = "#e6e6e6";
@@ -231,7 +266,7 @@ function chart(s) {
   const out = [];
   out.push(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" font-family="${FONT}" role="img" aria-labelledby="t d">`);
   out.push(`<title id="t">LP net result by flow, ${SETTINGS["news-2pct"]}, mean of ${s.runs.length} simulated runs</title>`);
-  out.push(`<desc id="d">Grouped bars, in ntUSD, for the static 0.30% pool and the two Nametag pools. The same numbers are in the table in docs/PROOF.md.</desc>`);
+  out.push(`<desc id="d">Grouped bars, in ntUSD, for the static 0.30% pool, the two Nametag pools and the flat 1.00% pool. The same numbers are in the table in docs/PROOF.md.</desc>`);
   out.push(`<rect width="${W}" height="${H}" fill="${SURFACE}"/>`);
   out.push(`<text x="16" y="28" font-size="16" font-weight="600" fill="${INK}">What the LP made or lost, by who traded (${SETTINGS["news-2pct"]})</text>`);
   out.push(`<text x="16" y="48" font-size="12" fill="${INK2}">Mean of ${s.runs.length} simulated runs of ${count(s.runs[0].config.blocks)} blocks, ntUSD, fees included, marked ${s.runs[0].config.horizon} blocks after each swap. Same flow in every pool.</text>`);
