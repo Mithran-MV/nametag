@@ -20,3 +20,6 @@ broadcast/*/31337/
 deployments/*.dryrun.json
 broadcast/**/dry-run/
 broadcast/**/*.recovery.lock
+
+# Agent usage counters (daily caps)
+agents/.state/

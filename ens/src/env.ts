@@ -6,6 +6,7 @@ import { sepolia } from "viem/chains";
 import { addEnsContracts } from "@ensdomains/ensjs";
 
 import { readDeployments } from "./deployments.ts";
+import { agentKey } from "./keys.ts";
 
 const envFile = fileURLToPath(new URL("../../.env", import.meta.url));
 if (existsSync(envFile)) process.loadEnvFile(envFile);
@@ -35,4 +36,14 @@ export function walletFor(key: Hex) {
 export function redact(err: unknown): string {
   const text = err instanceof Error ? (err.stack ?? err.message) : String(err);
   return text.replace(/https?:\/\/[^\s"'`)]+/g, "<url>");
+}
+
+/**
+ * A fleet agent's or the keeper's key: `NAMETAG_KEY_<LABEL>` if set (the server, which holds only these
+ * keys and never the deployer key), else derived from the deployer key (keys.ts). Never printed.
+ */
+export function fleetKey(label: string): Hex {
+  const v = process.env[`NAMETAG_KEY_${label.toUpperCase().replace(/-/g, "_")}`];
+  if (v) return (v.startsWith("0x") ? v : `0x${v}`) as Hex;
+  return agentKey(deployerKey(), label);
 }

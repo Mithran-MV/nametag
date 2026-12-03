@@ -12,7 +12,9 @@
  *  3. Deploy a UserRegistry as the parent's subregistry, so subnames are real tokens.
  *  4. For each agent: fund its account, register it in the ERC-8004 Identity Registry with metadata
  *     `ens` = its name (from its own account), create its subname, and write its records, including
- *     the ENSIP-25 link back to the ERC-8004 entry.
+ *     the ENSIP-25 link back to the ERC-8004 entry, and the pool, hook and payment preference once the
+ *     pool is deployed (script/Deploy.s.sol).
+ *  5. Give the keeper's own key the setText role for `nametag.score` and the keys it clears to prune.
  *
  * Usage: npm run ens:setup [-- <agent label> ...]   (default: steady)
  */
@@ -20,6 +22,7 @@ import {
   encodeFunctionData,
   keccak256,
   labelhash,
+  parseAbi,
   parseEther,
   parseEventLogs,
   stringToHex,
@@ -29,7 +32,7 @@ import {
   type Hash,
   type Hex,
 } from "viem";
-import { createSubname, deploySubregistry, deployVerifiableProxy, setParent, setRecords, setResolver, setSubregistry } from "@ensdomains/ensjs/wallet/v2";
+import { createSubname, deploySubregistry, deployVerifiableProxy, grantResolverRoles, setParent, setRecords, setResolver, setSubregistry } from "@ensdomains/ensjs/wallet/v2";
 
 import {
   erc20Abi,
@@ -43,7 +46,7 @@ import {
 import { readDeployments, writeDeployments, type Deployments } from "./deployments.ts";
 import { dnsEncode } from "./dns.ts";
 import { deployerKey, publicClient, redact, walletFor } from "./env.ts";
-import { registrationKey } from "./interop.ts";
+import { erc7930, registrationKey } from "./interop.ts";
 import { agentKey } from "./keys.ts";
 
 /** First choice, then the fallbacks agreed for the build (docs/BUILD_PLAN.md "Fallbacks"). */
@@ -56,7 +59,12 @@ const SUBNAME_ROLES = ((1n << 24n) | (1n << 20n)) | (((1n << 24n) | (1n << 20n))
 const AGENT_GAS_FLOOR = parseEther("0.005");
 const AGENT_GAS_TOP_UP = parseEther("0.01");
 const LIVE_URL = "https://nametag.hacklabs.in";
-const ROLES: Record<string, string> = { steady: "benign two-sided rebalancing" };
+const ROLES: Record<string, string> = {
+  steady: "benign two-sided rebalancing",
+  sniper: "informed flow: trades just ahead of a known price move",
+};
+/** PermissionedResolver role for `setText`; a setter grant scopes it to one key (docs/notes/ensv2-writes.md). */
+const ROLE_SET_TEXT = 1n << 4n;
 
 const deployer = walletFor(deployerKey());
 const me = deployer.account.address;
@@ -275,11 +283,14 @@ async function setUpAgent(d: Deployments, parent: { name: string; resolver: Addr
   }
 
   const regKey = registrationKey(d.chainId, d.erc8004.identityRegistry, agentId);
-  const context = JSON.stringify({ role: label, kind: "demo agent" });
+  const pool = d.nametag?.pool;
+  // SPEC section 4, ENS records: `pool` and `hook` once the hook is deployed; `payment-preference` once ntUSD is.
+  const context = JSON.stringify(pool ? { role: label, kind: "demo agent", pool: pool.poolId, hook: pool.hook } : { role: label, kind: "demo agent" });
   const texts = [
     { key: regKey, value: "1" },
     { key: "agent-context", value: context },
     { key: "agent-endpoint[mcp]", value: `${LIVE_URL}/mcp` },
+    ...(pool ? [{ key: "payment-preference", value: erc7930(d.chainId, pool.ntUSD) }] : []),
   ];
   const missing = [];
   for (const t of texts) if ((await resolveText(d, name, t.key)) !== t.value) missing.push(t);
@@ -301,6 +312,40 @@ async function setUpAgent(d: Deployments, parent: { name: string; resolver: Addr
   const saved = d.nametag?.agents?.[label]?.setupBlock;
   const setupBlock = lastBlock ? lastBlock.toString() : (saved ?? (await publicClient.getBlockNumber()).toString());
   return { name, account, agentId: agentId.toString(), setupBlock };
+}
+
+// ---------------------------------------------------------------- keeper roles
+
+const resolverRolesAbi = parseAbi(["function hasRoles(uint256 resource, uint256 roleBitmap, address account) view returns (bool)"]);
+
+/**
+ * The keeper's own key (derived like a fleet key, so the server never holds the deployer key) gets the
+ * `setText` role for exactly these keys, through Enhanced Access Control (SPEC section 3, keeper/):
+ *  - `nametag.score`, which it mirrors from the hook's `Graded` events
+ *  - `agent-context` and each fleet agent's ENSIP-25 key, which it clears to prune a blocked agent's name
+ * A setter grant covers that key on every name on our resolver; every name on it is ours.
+ */
+async function setUpKeeper(d: Deployments, parent: { resolver: Address }, agents: Record<string, { agentId: string }>) {
+  const keeper = walletFor(agentKey(deployerKey(), "keeper")).account.address;
+  console.log(`keeper ${keeper}`);
+  await nothingPending("deployer", me);
+  if ((await publicClient.getBalance({ address: keeper })) < AGENT_GAS_FLOOR) {
+    await mined(`send ${AGENT_GAS_TOP_UP} wei of Sepolia ETH to the keeper for gas`, await deployer.sendTransaction({ to: keeper, value: AGENT_GAS_TOP_UP }));
+  }
+  const keys = [
+    "nametag.score",
+    "agent-context",
+    ...Object.values(agents).map((a) => registrationKey(d.chainId, d.erc8004.identityRegistry, BigInt(a.agentId))),
+  ];
+  for (const key of keys) {
+    const has = await publicClient.readContract({ address: parent.resolver, abi: resolverRolesAbi, functionName: "hasRoles", args: [BigInt(keccak256(stringToHex(key))), ROLE_SET_TEXT, keeper] });
+    if (has) continue;
+    await mined(`grant the keeper setText for ${key}`, await grantResolverRoles(deployer, { resolverAddress: parent.resolver, targetAccount: keeper, scope: "setter", setter: { kind: "text", key } }));
+    const now = await publicClient.readContract({ address: parent.resolver, abi: resolverRolesAbi, functionName: "hasRoles", args: [BigInt(keccak256(stringToHex(key))), ROLE_SET_TEXT, keeper] });
+    if (!now) throw new Error(`keeper still lacks setText for ${key}`);
+  }
+  console.log(`  keeper holds setText for ${keys.length} keys: ok`);
+  return { account: keeper };
 }
 
 // ---------------------------------------------------------------- main
@@ -325,6 +370,8 @@ async function main() {
     d.nametag.agents = { ...(d.nametag.agents ?? {}), [agentLabel]: agent };
     writeDeployments(d);
   }
+  d.nametag.keeper = await setUpKeeper(d, parent, d.nametag.agents ?? {});
+  writeDeployments(d);
   console.log("done; deployments/sepolia.json updated");
 }
 

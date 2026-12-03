@@ -42,7 +42,13 @@
         "name": "steady.nametag.eth",
         "account": "0xb836A89623f2EddA61d5a29Ed1A51B3620DE3583",
         "agentId": "11532",
-        "setupBlock": "12264830"
+        "setupBlock": "12265089"
+      },
+      "sniper": {
+        "name": "sniper.nametag.eth",
+        "account": "0x0572EE0fdae68b38f02C3751707D862e135d689C",
+        "agentId": "11550",
+        "setupBlock": "12265094"
       }
     },
     "pool": {
@@ -58,6 +64,13 @@
       "positionTokenId": "42900",
       "sqrtPriceX96": "1771595571142957102961017161607260",
       "tickSpacing": 60
+    },
+    "keeper": {
+      "account": "0xd817D71b762a4e7F4965b3ebdA0f15501F0FD0A6"
+    },
+    "accounts": {
+      "mover": "0xdeFb7714b4cF2ef016F2dF71a5d6F7C2678014d6",
+      "anon": "0xd39fb1E8a73E9922d112b5bbF0629F2680ef8D15"
     }
   }
 }
