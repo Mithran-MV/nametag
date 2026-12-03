@@ -6,17 +6,20 @@
     "node": ">=22.12"
   },
   "scripts": {
-    "test:ts": "node --import tsx --test 'ens/test/*.test.ts' 'agents/test/*.test.ts'",
+    "test:ts": "node --import tsx --test 'ens/test/*.test.ts' 'agents/test/*.test.ts' 'server/test/*.test.ts'",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "ens:setup": "node --import tsx ens/src/setup.ts",
     "fleet:fund": "node --import tsx agents/src/fund.ts",
     "agents:demo": "node --import tsx agents/src/demo.ts",
     "keeper": "node --import tsx keeper/src/keeper.ts",
-    "check:deployments": "node --import tsx ens/src/check-deployments.ts"
+    "check:deployments": "node --import tsx ens/src/check-deployments.ts",
+    "server": "node --import tsx server/src/main.ts"
   },
   "dependencies": {
     "@ensdomains/ensjs": "5.4.0",
-    "viem": "2.58.8"
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "viem": "2.58.8",
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@types/node": "22.20.7",

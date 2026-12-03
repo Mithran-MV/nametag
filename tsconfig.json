@@ -10,5 +10,5 @@
     "resolveJsonModule": true,
     "types": ["node"]
   },
-  "include": ["ens/**/*.ts", "agents/**/*.ts", "keeper/**/*.ts"]
+  "include": ["ens/**/*.ts", "agents/**/*.ts", "keeper/**/*.ts", "server/**/*.ts"]
 }
