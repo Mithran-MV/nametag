@@ -90,7 +90,7 @@ export function Footer({ status }: { status?: Status }) {
         <ul>
           <li>ntUSD and ntETH are test tokens with a public faucet.</li>
           <li>steady, sniper, steady-2, the no-name trader and the mover account are our own demo agents. The mover moves the price on purpose so the hook has toxic flow to catch.</li>
-          <li>Everything else is real: the hook, the pool, the ENS names and the ERC-8004 entries. Every number on this page is read from Sepolia when you load it.</li>
+          <li>Everything else is real: the hook, the pool, the ENS names and the ERC-8004 entries. Every number about the pool, the agents and their fees is read from Sepolia when you load it; only the page's own usage limits are counted by its server.</li>
         </ul>
         <p>
           <a href="https://github.com/Mithran-MV/nametag">Source on GitHub</a>

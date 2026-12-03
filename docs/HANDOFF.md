@@ -37,7 +37,7 @@ Append at most 10 lines per module: what exists, key paths, public interfaces, m
   - `forge test --no-match-path 'test/fork/*'`: 116 local.
   - `forge test --match-path 'test/fork/*'`: 17 fork. They fork the latest block, because public RPCs serve only about 128 blocks of state.
   - Enroll costs about 435k gas.
-- **Modules 3 and 4: never put the deployer key on the server.** Fleet keys are derived from it (`ens/src/keys.ts`), and it owns `nametag.eth` and every resolver role. `/etc/nametag/nametag.env` gets only the fleet keys and a separate keeper key.
+- **Modules 3 and 4: never put the deployer key on the server.** Fleet keys are derived from it (`ens/src/keys.ts`), and it owns `nametag.eth` and every resolver role. The server's env file gets only the fleet keys and a separate keeper key.
   - Provision clones (`steady-2`, …) ahead with `npm run ens:setup steady-2`. Activating a clone is then server-side only: the runner calls `enroll` from the clone's own account, since only the account can enroll itself. SPEC section 3 has this.
   - Grant the keeper's key only the `nametag.score` setter (`grantSetterRoles`, docs/notes/ens-agents.md), plus whatever pruning a subname needs. Check those roles on a fork first.
 - Module 3:

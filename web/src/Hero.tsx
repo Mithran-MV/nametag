@@ -45,12 +45,12 @@ export function Hero({ status, actions, feed, onSwapped }: Props) {
             hook prices it.
           </p>
           <div className="demo-buttons">
-            <DemoButton label={`Swap as ${steadyName}`} tier={demo?.steady.tier ?? "TRUSTED"} state={demo?.steady} busy={busy} onClick={() => run("steady")} />
+            <DemoButton label={`Swap as ${steadyName}`} tier={demo?.steady.tier} state={demo?.steady} busy={busy} onClick={() => run("steady")} />
             <DemoButton label="Swap with no name" tier="ANON" state={demo?.anon} busy={busy} onClick={() => run("anon")} />
           </div>
           {demo && (
             <p className="demo-limits">
-              You have {demo.yourLeftThisHour} of 6 demo swaps left this hour. The page allows {demo.leftToday} more today for everyone.
+              You have {demo.yourLeftThisHour} demo swaps left this hour. The page allows {demo.leftToday} more today for everyone.
             </p>
           )}
           {error && (
@@ -66,11 +66,11 @@ export function Hero({ status, actions, feed, onSwapped }: Props) {
   );
 }
 
-function DemoButton(props: { label: string; tier: Tier; state?: { enabled: boolean; reason?: string }; busy: boolean; onClick: () => void }) {
+function DemoButton(props: { label: string; tier?: Tier; state?: { enabled: boolean; reason?: string }; busy: boolean; onClick: () => void }) {
   const off = props.busy || props.state?.enabled === false;
   return (
     <div className="demo-button-wrap">
-      <button type="button" className={`button button-demo tier-${props.tier.toLowerCase()}`} disabled={off} onClick={props.onClick}>
+      <button type="button" className={`button button-demo${props.tier ? ` tier-${props.tier.toLowerCase()}` : ""}`} disabled={off} onClick={props.onClick}>
         <span className="button-band" aria-hidden="true" />
         {props.label}
       </button>
@@ -85,7 +85,7 @@ function FeeLadder({ params }: { params: Status["params"] }) {
     { tier: "PROBATION", fee: pct(params.feeBase), rule: `Enrolled, with fewer than ${params.gradedForTrust} graded trades` },
     { tier: "VERIFIED", fee: pct(params.feeBase), rule: `${params.gradedForTrust} or more graded trades` },
     { tier: "TRUSTED", fee: pct(params.feeTrusted), rule: `Score of ${params.goodScore} or more, and the trade fits the allowance its clean trades earned` },
-    { tier: "BLOCKED", fee: "reverts", rule: `Score fell to ${params.blockAtScore}: blocked for good, ENS records pruned` },
+    { tier: "BLOCKED", fee: "reverts", rule: `Score fell to ${params.blockAtScore}: blocked for good; a fleet agent's ENS name is pruned` },
   ];
   return (
     <table className="ladder">

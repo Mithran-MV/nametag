@@ -102,7 +102,11 @@ export class Indexer {
 
   private async label(rows: Row[]) {
     for (const r of rows) {
-      if ("node" in r && r.node && !this.names.has(r.node)) this.names.set(r.node, await this.nameOf(r.node));
+      if ("node" in r && r.node && !this.names.has(r.node)) {
+        // Not cached until found: a node seen before its Enrolled event gets its name on a later pass.
+        const name = await this.nameOf(r.node);
+        if (name !== null) this.names.set(r.node, name);
+      }
       if (r.kind === "swap" && !this.senders.has(r.tx)) this.senders.set(r.tx, (await publicClient.getTransaction({ hash: r.tx })).from);
       if (!this.times.has(r.block)) this.times.set(r.block, Number((await publicClient.getBlock({ blockNumber: BigInt(r.block) })).timestamp));
     }
