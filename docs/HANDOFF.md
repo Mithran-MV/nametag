@@ -49,3 +49,14 @@ Append at most 10 lines per module: what exists, key paths, public interfaces, m
 - Open:
   - `scripts/check-proof.mjs` does not exist yet.
   - Whether the ENS app lists the subname is unchecked.
+
+## module-3 (2026-12-04)
+- Live on Sepolia (all addresses in `deployments/sepolia.json`, every tx in docs/PROOF.md): hook `0x6c41…E0C0`, ntUSD (token0, 6 decimals) and ntETH (18), pool `0x58c8…62d1` with the seeded full-range position, `minAmount0` 1 ntUSD. Fleet: `steady` (7/7), `sniper` (blocked at −6/2, pruned), `mover` and `anon` (no names), keeper `0xd817…0A6` with the three setter roles.
+- Run order: `forge script … --broadcast` (refuses a second run), `npm run check:deployments`, `npm run ens:setup <labels>`, `npm run fleet:fund`, `npm run keeper`, `npm run agents:demo`. Each takes a pid lock per key in `.state/locks/`.
+- Sepolia gas runs about 3× Foundry's cancun numbers for state writes. Every estimate goes through `withMargin` (+20% + 600k), because a node estimates on top of the latest block, where the block-open snapshot may already exist.
+- Read records through the Universal Resolver (`ens/src/records.ts`): the PermissionedResolver reverts on direct `text()`. A failed read throws; it never reads as empty.
+- **Module 4:**
+  - The keeper and runner run only on the server, with `NAMETAG_KEY_<LABEL>` keys and never the deployer key. The keeper resumes from `keeper/.state/cursor.json`, or from the pool's deploy block.
+  - Build the fleet regrowth (SPEC section 3, DEMO 1:50–2:25): provision `steady-2` ahead with `npm run ens:setup steady-2` from the Mac; on `AgentBlocked`, the runner enrolls it from its own account. The keeper's ENSIP-25 setter grant must cover the clone's key; `ens:setup` grants it.
+  - A blocked agent can still swap anonymously at 1.00%. Show it as a limit, not a bug.
+- Open: whether the fork-rehearsal broadcast file `run-1796327959904.json` is removed (founder's yes asked); `scripts/check-proof.mjs` (module 5); whether the ENS app lists the subnames.
