@@ -1,12 +1,16 @@
 # Nametag: specification
 
-Version 0.2 (draft for review), 2026-12-03. The source of truth for the protocol, data layouts and interfaces. Change it in the same commit as the code it changes.
+Version 0.3 (draft for review), 2026-12-03. The source of truth for the protocol, data layouts and interfaces. Change it in the same commit as the code it changes.
 
 Nametag is a Uniswap v4 hook that prices every swap by who is swapping. The swapper's identity is an ENSv2 agent name linked both ways to an ERC-8004 registry entry. Its record is graded by the pool itself: did the agent's past trades profit at the LPs' expense? Unknown flow pays the most. Agents with a clean record pay the least. Agents whose record falls below a floor are refused.
 
 This is not a pass/fail gate. The identity and its graded record set a price, and the price is what LPs earn.
 
 Addresses, chain ids and versions referenced here live in `docs/FACTS.md`; this file never hardcodes them.
+
+**Changes in v0.3** (the event's submission rules, 2026-12-03):
+- The live page gets a no-wallet path: demo swap buttons, a dry-run refusal check and the read-only feed. It is never cut (section 3).
+- The demo video is 3:30–3:50 at 1080p, voice only, no music (section 7).
 
 **Changes from v0.1** (after a hostile review, 2026-12-03):
 - Identity binds to the account that actually submits the swap, instead of a signed intent.
@@ -130,6 +134,11 @@ Honest limit: a blocked agent can still trade from a fresh address with no ident
 - **`web/`** is the live page (Vite, React, viem). It reads Sepolia live and has no hardcoded agent values:
   - **Name lookup:** any ENS name, showing its records, enrollment, tier, score, allowance and a fee quote for a given size.
   - **Feed:** recent `SwapPriced`, `Graded` and `AgentBlocked` events, plus LP fees earned from pool fee growth.
+  - **No-wallet path.** The event requires a live deployment that anyone with the link can use, so a visitor with no wallet, no Sepolia ETH and no ENS name must still see the core loop work:
+    - the feed and name lookup are read-only and need no wallet;
+    - **demo swap buttons** ("swap as `steady`", "swap anonymously"): the web server asks the agent runner to send one real swap as that fleet agent. The runner is the only process that holds each fleet key and its nonce sequence, so demo swaps never race the scripted ones. The page shows the transaction, the fee tier charged and the LP fee earned. These are real swaps, graded like any other;
+    - **refusal check:** a dry-run call (`eth_call`, no transaction) of a swap by a blocked fleet agent returns `AgentBlocked`, next to the link to the recorded revert transaction from the demo run;
+    - limits in code: a global per-day cap on demo swaps, plus a per-IP rate limit. When the demo wallets run low, the buttons say so and the feed still shows past swaps.
   - **Visitor actions** from their own wallet:
     - claim test tokens
     - swap anonymously
@@ -141,7 +150,7 @@ Honest limit: a blocked agent can still trade from a fresh address with no ident
 
     The server rate-limits subname claims per address and per day.
   - **MCP endpoint** `/mcp` (Streamable HTTP) with `get_agent(name)` and `quote_fee(name, amount0)`. Each agent's `agent-endpoint[mcp]` points here.
-  - **Hosting:** the founder's existing server or a free static tier, with no new cost.
+  - **Hosting:** the founder's existing server, at no new cost. The demo swaps, subname claims and MCP endpoint need a server process. A free static tier can serve the read-only view as a fallback.
 
 ### Partner features used (exact, versions in docs/FACTS.md)
 
@@ -163,14 +172,15 @@ Honest limit: a blocked agent can still trade from a fresh address with no ident
 - README section "Where the integrations live": permalinks to the exact hook lines (fee override, msgSender binding, grading, enroll's ENS and ERC-8004 calls) and to the ENS setup scripts.
 - `docs/UNISWAP.md` and `docs/ENS.md`: per-partner evidence pages with transactions and permalinks, written at proof time.
 
-### Cut (in this order if time runs short; the first four are already out of v0.2)
+### Cut
 
-1. MCP `build_swap_intent` (out)
-2. ERC-8004 Reputation Registry feedback (out)
-3. Attested enrollment fallback (out: on-chain resolution measured as working)
-4. "Demo agent swap now" button (out)
-5. Visitor subname claim (fall back to visitor anon swaps only)
-6. Simulation shrinks from ~1,000 to ~200 swaps
+Already out: MCP `build_swap_intent`, ERC-8004 Reputation Registry feedback, and the attested enrollment fallback (on-chain resolution was measured as working).
+
+Never cut: the no-wallet path on the live page (demo swap buttons, refusal check, read-only feed). The event only judges projects with a live link that anyone can use. This replaces v0.2's cut "swap now" button.
+
+Next to cut, in this order, if time runs short:
+1. Visitor subname claim (fall back to visitor anon swaps from their own wallet)
+2. Simulation shrinks from ~1,000 to ~200 swaps
 
 ## 4. Data layouts
 
@@ -300,7 +310,8 @@ The values deployed are recorded in docs/FACTS.md and the README.
 - **Zero spend.** The project spends no money at all.
   - Sepolia ETH comes only from no-cost faucets that need no mainnet balance.
   - RPC access uses free public endpoints or free API tiers.
-  - The live page runs on the founder's existing server or a free static tier, with no new domain, paid API or card-gated trial.
+  - The live page runs on the founder's existing server, with no new domain, paid API or card-gated trial.
+  - The demo wallets behind the no-wallet buttons are funded only from those faucets, and a daily cap in code stops anyone draining them.
   - Consequences for the design:
     - there is no mainnet ENS name (the ENS mainnet bonus is out of reach)
     - the fleet stays small, to save faucet ETH
@@ -319,6 +330,7 @@ Each stand-in is labelled in the README and in the UI.
 | Our own seeded LP position | Someone has to provide the first liquidity; its fee income is what the demo measures | "seeded by the project" on the LP panel |
 | `mover`, the scripted informed price move | Real informed flow is not available on demand on a testnet | "scripted informed flow" in the feed |
 | Fleet agents `steady`, `sniper`, `anon` and their clones | Show each tier on demand | Fleet names under our parent; `agent-context` says "demo agent" |
+| Demo swaps sent by the server for visitors with no wallet | A visitor with no Sepolia ETH still sees a real swap priced live | "sent by demo agent `<name>`" on the swap row |
 
 Real, not stand-ins:
 - the hook, the pool, the fees, the grades and the reverts on Sepolia
@@ -329,16 +341,18 @@ Real, not stand-ins:
 
 ## 7. Demo
 
-The 4-minute script lives in docs/DEMO.md (written after module 3). The consequence appears in the first 60 seconds.
+The script lives in docs/DEMO.md (spoken lines written after module 3). The consequence appears in the first 60 seconds.
+
+**Video rules (the event's, plus ours):** 3:30–3:50 long, inside the event's 2:00–4:00 window. Recorded at 1080p; the event minimum is 720p. Real time, no speed-up. The founder's own voice, recorded live, with no music bed and no synthetic voiceover. Uploaded to ETHGlobal with the submission.
 
 | Time | Beat | On screen |
 |---|---|---|
-| 0:00–0:20 | LPs lose money to traders who know more than they do. Agents now have names. What if a name carried a price, earned in this pool? | Title, one sentence |
-| 0:20–1:00 | `steady.<parent>.eth` swaps at 0.05%; an anonymous bot swaps the same size at 1.00%. Same pool, two fees; the LP fee counter rises by each fee | Live page feed + explorer |
-| 1:00–2:00 | `sniper` trades one block before `mover`, several times. Once each window closes, its trades grade toxic; its `nametag.score` falls in the ENS app; its allowance is clawed back; then its next identity swap reverts `AgentBlocked` | ENS app record, explorer revert |
-| 2:00–2:40 | The keeper prunes `sniper` and regrows the fleet from its best agent: `steady-2` appears under the same parent and enrolls at `PROBATION` | ENS app subtree, `Enrolled` event |
-| 2:40–3:20 | Measured, on the same simulated flow: LP net result in a static 0.30% pool vs the Nametag pool, the fees the honest agent saved, and the false-toxic rate (method in docs/PROOF.md) | One chart |
-| 3:20–3:50 | Anyone can join: a visitor claims a subname, enrolls and swaps from their own wallet; another agent asks the MCP endpoint for a fee quote | Live page, MCP call |
-| 3:50–4:00 | What is real, what is a stand-in, where to verify | PROOF.md link |
+| 0:00–0:15 | LPs lose money to traders who know more than they do. Agents now have names. What if a name carried a price, earned in this pool? | Title, one sentence |
+| 0:15–0:55 | `steady.<parent>.eth` swaps at 0.05%; an anonymous bot swaps the same size at 1.00%. Same pool, two fees; the LP fee counter rises by each fee | Live page feed + explorer |
+| 0:55–1:50 | `sniper` trades one block before `mover`, several times. Once each window closes, its trades grade toxic; its `nametag.score` falls in the ENS app; its allowance is clawed back; then its next identity swap reverts `AgentBlocked` | ENS app record, explorer revert |
+| 1:50–2:25 | The keeper prunes `sniper` and regrows the fleet from its best agent: `steady-2` appears under the same parent and enrolls at `PROBATION` | ENS app subtree, `Enrolled` event |
+| 2:25–3:00 | Measured, on the same simulated flow: LP net result in a static 0.30% pool vs the Nametag pool, the fees the honest agent saved, and the false-toxic rate (method in docs/PROOF.md) | One chart |
+| 3:00–3:30 | Anyone can try it from the link. A fresh browser with no wallet presses "swap as `steady`" and sees the fee charged. A visitor with a wallet claims a subname, enrolls and swaps. Another agent asks the MCP endpoint for a fee quote | Live page in a fresh browser, MCP call |
+| 3:30–3:45 | What is real, what is a stand-in, where to verify | PROOF.md link |
 
 The parent `.eth` name is chosen in module 2, after an availability check on Sepolia ENSv2.
