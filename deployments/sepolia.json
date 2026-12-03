@@ -49,6 +49,12 @@
         "account": "0x0572EE0fdae68b38f02C3751707D862e135d689C",
         "agentId": "11550",
         "setupBlock": "12265094"
+      },
+      "steady-2": {
+        "name": "steady-2.nametag.eth",
+        "account": "0xd965344bAAD7ABFd607629C7D380aD3de38CEb0c",
+        "agentId": "11557",
+        "setupBlock": "12265421"
       }
     },
     "pool": {
@@ -70,7 +76,8 @@
     },
     "accounts": {
       "mover": "0xdeFb7714b4cF2ef016F2dF71a5d6F7C2678014d6",
-      "anon": "0xd39fb1E8a73E9922d112b5bbF0629F2680ef8D15"
+      "anon": "0xd39fb1E8a73E9922d112b5bbF0629F2680ef8D15",
+      "faucet": "0x89e9A5f0AfF81f2A4F780A7D29256802863a1eE1"
     }
   }
 }

@@ -62,6 +62,7 @@ const LIVE_URL = "https://nametag.hacklabs.in";
 const ROLES: Record<string, string> = {
   steady: "benign two-sided rebalancing",
   sniper: "informed flow: trades just ahead of a known price move",
+  "steady-2": "regrown clone of steady: the same benign two-sided rebalancing, slower",
 };
 /** PermissionedResolver role for `setText`; a setter grant scopes it to one key (docs/notes/ensv2-writes.md). */
 const ROLE_SET_TEXT = 1n << 4n;
