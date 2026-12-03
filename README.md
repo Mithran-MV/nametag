@@ -17,7 +17,7 @@ Every swap through the Nametag pool:
 5. pays a fee by tier: anonymous 1.00%, enrolled 0.30%, a good record 0.05% (within an allowance earned by benign volume);
 6. sends that fee to the pool's LPs.
 
-A keeper mirrors each agent's score into its ENS record and replaces blocked fleet agents with a clone of the best-graded one. Visitors can claim a subname, enroll it and swap from their own wallet.
+A keeper mirrors each agent's score into its ENS record and prunes a blocked fleet agent's name. Regrowing the fleet from its best-graded agent (a clone such as `steady-2`) comes with the live server in module 4. A blocked agent can still swap without naming itself, at the anonymous 1.00% fee, like anyone else. Visitors can claim a subname, enroll it and swap from their own wallet.
 
 Full protocol, data layouts and trust assumptions: [SPEC.md](SPEC.md). Verified addresses and versions: [docs/FACTS.md](docs/FACTS.md).
 
@@ -55,6 +55,7 @@ None of this is needed to check anything: [docs/PROOF.md](docs/PROOF.md) links e
 
 ```bash
 forge script script/Deploy.s.sol --rpc-url sepolia --broadcast --slow --verify   # tokens, mined hook, pool, seeded LP
+npm run check:deployments         # every contract address has code and the pool is initialized (no key needed)
 npm run ens:setup steady sniper   # parent name, agent subnames, ERC-8004 entries, records, keeper roles (idempotent)
 npm run fleet:fund                # gas and test tokens for the fleet (idempotent)
 npm run keeper                    # leave running: checkpoints, grades, score records, prunes

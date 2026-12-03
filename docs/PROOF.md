@@ -6,7 +6,7 @@ Everything a judge needs to verify the claims in under a minute. Run `node scrip
 ## Deployed
 | Network | Contract | Address | Verified |
 |---|---|---|---|
-| Sepolia | `NametagHook` (address mined for its three permission flags) | [0x6c41cEF8…E0C0](https://sepolia.etherscan.io/address/0x6c41cEF8c9a281898dea8a890d94E3B6C3c3E0C0#code) | Etherscan, and [Sourcify](https://sourcify.dev/server/v2/contract/11155111/0x6c41cEF8c9a281898dea8a890d94E3B6C3c3E0C0) exact match |
+| Sepolia | `NametagHook` (address mined for its three permission flags) | [0x6c41cEF8…E0C0](https://sepolia.etherscan.io/address/0x6c41cEF8c9a281898dea8a890d94E3B6C3c3E0C0#code) | Etherscan, and [Sourcify](https://sourcify.dev/server/v2/contract/11155111/0x6c41cEF8c9a281898dea8a890d94E3B6C3c3E0C0) `match` (not `exact_match`: the build leaves out the metadata hash) |
 | Sepolia | ntUSD test token (6 decimals), token0 | [0xa3207140…2941](https://sepolia.etherscan.io/address/0xa32071409e8874dB0C1116a4eD69666e03a42941#code) | Etherscan and Sourcify |
 | Sepolia | ntETH test token (18 decimals), token1 | [0xFA839228…2762](https://sepolia.etherscan.io/address/0xFA8392285be9eE5cBC0EbB1Ef227216CeE0e2762#code) | Etherscan and Sourcify |
 
@@ -26,7 +26,7 @@ One scripted run on Sepolia (`npm run agents:demo`, with `npm run keeper` runnin
 
 Over the whole run, the pool's fee growth grew by 209.067945 ntUSD and 0.10023806 ntETH of fees for its LPs (`getFeeGrowthGlobals` times liquidity, before and after). Most of it is the 1.00% that `mover`'s anonymous 2% price moves paid.
 
-`steady` reached TRUSTED with seven benign grades. Three came from a first run that stopped after two of its swaps ran out of gas (docs/PROBLEM_LOG.md). The other four came from the run above. Its first-run PROBATION swaps were [0xe370b3ab…](https://sepolia.etherscan.io/tx/0xe370b3ab09941fe7406516d54f1cbddea50539171c03898bff3152c56cb875d8), [0xa144633e…](https://sepolia.etherscan.io/tx/0xa144633e59b6535e0a95d12c388e0fd0127e10e9c54207336e50067d5b18eca5) and [0x58bd2cd9…](https://sepolia.etherscan.io/tx/0x58bd2cd9108dd4822463447c2407f0f6b901da99d6e7812bc5fb59f1fd99cae7).
+`steady` reached TRUSTED with five benign grades. Three came from a first run that stopped after two of its swaps ran out of gas (docs/PROBLEM_LOG.md), and two from the run's PROBATION trades above. Its TRUSTED and VERIFIED swaps were then graded benign too, so its record reads `7/7`. Its first-run PROBATION swaps were [0xe370b3ab…](https://sepolia.etherscan.io/tx/0xe370b3ab09941fe7406516d54f1cbddea50539171c03898bff3152c56cb875d8), [0xa144633e…](https://sepolia.etherscan.io/tx/0xa144633e59b6535e0a95d12c388e0fd0127e10e9c54207336e50067d5b18eca5) and [0x58bd2cd9…](https://sepolia.etherscan.io/tx/0x58bd2cd9108dd4822463447c2407f0f6b901da99d6e7812bc5fb59f1fd99cae7).
 
 Both fleet agents enrolled themselves on the deployed hook, each from its own account: `steady` [0x8f67ee78…](https://sepolia.etherscan.io/tx/0x8f67ee78c8c94917e12c21d797486c2665f8647b9d8bbef1f4595a6e042d78bd) (block 12265137) and `sniper` [0x02f0d300…](https://sepolia.etherscan.io/tx/0x02f0d300fca52674f59a1c0d12c8372a4f841b45ce82d3c0e152b2ea17e65f47) (block 12265138).
 ## Refusal
@@ -38,7 +38,7 @@ Both trades graded toxic, taking its score from 0 to −3 and then −6, the flo
 
 `sniper` then swapped as itself again, and the hook refused it on chain: [0x361afef5…](https://sepolia.etherscan.io/tx/0x361afef51c87f3ea04bb49e842b4114d50706de093a135f52518e1e28b7a9aa8) (block 12265195, status 0). Replaying that call at the previous block returns `WrappedError(hook, beforeSwap, AgentBlocked(0x81f860be…b022), HookCallFailed())`, the hook's `AgentBlocked(node)` for `namehash("sniper.nametag.eth")` inside v4's wrapper.
 
-The refusal holds after the name is pruned. A dry-run of the same swap (`eth_call`, no transaction), sent after `refresh` had unenrolled `sniper`, still returns `AgentBlocked`: a blocked record keeps applying to its own account.
+The refusal holds after the name is pruned. A dry-run of the same swap (`eth_call`, no transaction), sent after `refresh` had unenrolled `sniper`, still returns `AgentBlocked`: a blocked record keeps applying to its own account whenever it names itself. The same account can still swap without a name, as anyone can, at the anonymous 1.00% fee (Honest limits).
 ## Per partner
 ### ENS and ERC-8004 (identity, module 2)
 Each of these transactions succeeded on Sepolia. Each was checked with `cast receipt <hash> status`, which returned true.
@@ -70,4 +70,6 @@ These are the hook's known limits after the module 1 review. SPEC.md section 5 h
 - **Gas.** Measured in Foundry against a plain 0.30% pool, the hook adds about 16k to 43k gas to an anonymous swap, 128k to an identity swap (which is queued), and 140k to a swap that grades three trades (`forge test --match-contract GasTest -vv`). Sepolia's current gas schedule charges about three times more for state writes, so the receipts above are higher: an anonymous swap used 311k to 504k gas, an identity swap 467k to 775k, `enroll` 1.1M to 1.2M and a `checkpoint` that records a price about 176k (ADR-0004).
 - **The keeper's roles cover every name under `nametag.eth`.** ENSv2 grants a record setter per key, across all names on a resolver, not per name. The keeper key can write `nametag.score`, `agent-context` and the fleet's ENSIP-25 keys on any of our names. It cannot touch the hook's scores or blocks (SPEC section 5).
 - **The deploy approvals stay open.** `script/Deploy.s.sol` approved Permit2 and the PositionManager without limit, for the deployer's own test tokens, and that approval remains. The script ran once and refuses to run again, so it stays as it ran.
+- **A blocked agent can still trade anonymously.** The block refuses swaps that name the blocked agent. Its account can still send a swap with empty `hookData`, which the hook prices like any stranger's: ANON, 1.00%, with no record kept (SPEC section 4: no name means anonymous). The block takes away the identity's cheaper fees and its standing, not access to a permissionless pool.
+- **The fleet does not regrow yet.** SPEC section 3 has the keeper replace a blocked fleet agent with a clone of the best-graded one (`steady-2`). Module 3 prunes `sniper` but does not spawn the clone; that comes with the keeper and agent runner on the server in module 4.
 - **The scripted flow.** `mover` is a labelled stand-in for an informed price move, and `sniper` knows its schedule. The demo shows the mechanism catching flow that trades ahead of moves, not a live arbitrageur.

@@ -14,7 +14,7 @@ Source: docs/BUILD_PLAN.md module 3; SPEC.md sections 3, 4 and 6; docs/notes/v4-
 - **`minAmount0` is 1 ntUSD (`1e6`, 6 decimals),** because ntUSD sorts first, so it is token0. This follows SPEC section 4, "about 1 USD of token0". The module 2 handoff had suggested `1e3`, which scales the tests' `1e15` but is 0.001 USD; SPEC wins.
 - **Parameters are SPEC section 4's starting values.** The module 5 simulation has not run yet. If it tunes them, the hook is redeployed: the parameters are immutable.
 - **The router allowlist holds the three Sepolia Universal Routers** in docs/FACTS.md. Each answers `msgSender()` on chain. Fleet agents swap through PoolSwapTest, which is not on the list, so their submitter is `tx.origin` (SPEC section 4).
-- **Source is verified on both Etherscan and Sourcify** (`forge script … --verify`), the three contracts as exact matches.
+- **Source is verified on both Etherscan and Sourcify** (`forge script … --verify`). Sourcify reports `match` for all three contracts, not `exact_match`, because the build sets `bytecode_hash = "none"`, so there is no metadata hash to compare.
 
 ## Why
 - Writing addresses back from the script keeps invariant 2: nothing hardcodes an address.
