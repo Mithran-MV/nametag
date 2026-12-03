@@ -24,3 +24,4 @@ broadcast/**/*.recovery.lock
 # Agent usage counters (daily caps)
 agents/.state/
 keeper/.state/
+.state/
