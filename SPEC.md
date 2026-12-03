@@ -65,6 +65,16 @@ Honest limit: a blocked agent can still trade from a fresh address with no ident
 
 ## 3. Components and interfaces
 
+### Languages (ADR-0001)
+
+| Component | Language and toolchain |
+|---|---|
+| `NametagHook`, `TestToken`, the simulation | Solidity, Foundry (versions pinned in docs/FACTS.md) |
+| `ens/`, `keeper/`, `agents/` (agent runner) | TypeScript on Node, viem, `@ensdomains/ensjs` |
+| `web/` page, its server (demo swaps, subname claims) and the MCP endpoint | TypeScript: Vite and React in the browser, Node on the server |
+
+No Rust or Go: no component has a measurable budget that TypeScript misses (ADR-0001).
+
 ### Contracts (Foundry, solc and EVM version as pinned by the Uniswap v4 template; see docs/FACTS.md)
 
 **`NametagHook`** (extends the v4 `BaseHook`)
