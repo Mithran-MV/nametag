@@ -104,7 +104,7 @@ What the Solidity tests cover, by file: `PoolBinding` (one pool, `WrongPool`), `
 - The hook, its pool, ntUSD and ntETH: addresses and verification links in [docs/PROOF.md](docs/PROOF.md#deployed).
 - `nametag.eth`: the parent name, registered through the ENSv2 ETHRegistrar.
 - The page: [nametag.hacklabs.in](https://nametag.hacklabs.in). Its MCP endpoint is `https://nametag.hacklabs.in/mcp`, a stateless Streamable HTTP server with two tools: `get_agent` and `quote_fee`.
-- `steady.nametag.eth` (ERC-8004 agent 11532), `sniper.nametag.eth` (agent 11550) and `steady-2.nametag.eth` (agent 11557): the fleet agents with identities. Their records carry the account, the ENSIP-25 link, `agent-context` with the pool and hook, `agent-endpoint[mcp]`, `payment-preference` (ntUSD) and `nametag.score`. `sniper` is blocked, and its name has been pruned.
+- `steady.nametag.eth` (ERC-8004 agent 11532), `sniper.nametag.eth` (agent 11550) and `steady-2.nametag.eth` (agent 11557): the fleet agents with identities. Their records carry the account, the ENSIP-25 link, `agent-context` with the pool and hook, `agent-endpoint[mcp]`, `payment-preference` (ntUSD) and `nametag.score`. `sniper` is blocked, and its name has been pruned: its ENSIP-25 link, `agent-context` and `agent-endpoint[mcp]` are cleared, and it is no longer enrolled. Its `addr` and last score stay.
 - Everything is in [deployments/sepolia.json](deployments/sepolia.json). The demo run is in [deployments/sepolia-demo.json](deployments/sepolia-demo.json).
 
 ## Limits
