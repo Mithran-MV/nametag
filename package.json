@@ -11,7 +11,8 @@
     "ens:setup": "node --import tsx ens/src/setup.ts",
     "fleet:fund": "node --import tsx agents/src/fund.ts",
     "agents:demo": "node --import tsx agents/src/demo.ts",
-    "keeper": "node --import tsx keeper/src/keeper.ts"
+    "keeper": "node --import tsx keeper/src/keeper.ts",
+    "check:deployments": "node --import tsx ens/src/check-deployments.ts"
   },
   "dependencies": {
     "@ensdomains/ensjs": "5.4.0",

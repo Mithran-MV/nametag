@@ -2,6 +2,7 @@
 pragma solidity 0.8.30;
 
 import {Script, console2} from "forge-std/Script.sol";
+import {VmSafe} from "forge-std/Vm.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {IERC721} from "@openzeppelin/contracts/token/ERC721/IERC721.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
@@ -29,9 +30,13 @@ import {IERC8004Identity} from "../src/interfaces/IERC8004Identity.sol";
 /// @notice Deploys Nametag on Sepolia (SPEC section 3): the two test tokens, the hook at a mined CREATE2
 ///         address, the dynamic-fee pool it is bound to, and the project's seeded full-range LP position.
 ///         Every external address comes from deployments/sepolia.json; the results are written back to it
-///         under `.nametag.pool` (or to `DEPLOY_OUT`, for a dry run on a local fork).
+///         under `.nametag.pool`, only by a run that broadcasts (or to `DEPLOY_OUT`, for a rehearsal).
 /// @dev    Run: `forge script script/Deploy.s.sol --rpc-url sepolia --broadcast --verify` (README). The
 ///         deployer key is read from `DEPLOYER_PRIVATE_KEY` and must be the owner of the parent name.
+///         Forge runs the script, and so writes the file, before it sends the transactions: after the
+///         broadcast, `npm run check:deployments` confirms every address has code. Rehearse on an anvil
+///         fork started with `--chain-id 31337`, so its receipts land in broadcast/…/31337/ (gitignored),
+///         never beside the real Sepolia run.
 contract Deploy is Script {
     using StateLibrary for IPoolManager;
     using PoolIdLibrary for PoolKey;
@@ -210,7 +215,15 @@ contract Deploy is Script {
     }
 
     function _write(Out memory o, uint128 minAmount0) internal {
-        string memory out = vm.envOr("DEPLOY_OUT", string("deployments/sepolia.json"));
+        string memory out = vm.envOr("DEPLOY_OUT", string(""));
+        if (bytes(out).length == 0) {
+            // A simulation (no --broadcast) never writes the real file: its addresses have no code.
+            if (!vm.isContext(VmSafe.ForgeContext.ScriptBroadcast)) {
+                console2.log("simulation only: deployments/sepolia.json is not written");
+                return;
+            }
+            out = "deployments/sepolia.json";
+        }
         string memory j = "pool";
         vm.serializeAddress(j, "hook", address(o.hook));
         vm.serializeAddress(j, "ntUSD", address(o.ntUSD));
