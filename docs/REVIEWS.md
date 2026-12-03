@@ -212,3 +212,46 @@ Every finished module gets an independent, fresh-context review of its diff agai
   | R6 scope | the live page serves the demo beats (no-wallet swap, refusal, visitor names, MCP); nothing outside SPEC |
 
   Tests at `08a004b`: 116 local Solidity, 23 fork, 77 TypeScript, typecheck clean, 2 Playwright against the live page. The other sites on the founder's server answer with the same HTTP status as before module 4.
+
+### module-5: simulation and proof (2026-12-04)
+- Commits reviewed: `537410a`..`4717428`: the LP simulation (ADR-0007), the report, `scripts/check-proof.mjs`, the full prune and the README permalinks. There were three fresh-context reviews. A money-path review of the prune and the keeper grant ran before that code landed, and it was re-checked on `9de49e6` and `529e6f1`. The hostile review covered the whole module against SPEC.md and the project rules.
+- **Money review, full prune (before it landed).** All findings were fixed before `9de49e6`:
+  - `prune` now reads `agentOf` and acts only on a name the hook reports blocked.
+  - `ens:setup -- --keeper` checks the derived keeper address against the deployments file before granting anything, and sends no gas top-up.
+  - `npm run ens:setup --keeper`, without the `--`, is refused, since npm would swallow the flag.
+  - The full setup no longer writes a blocked agent's records again.
+- **Money re-check** (1 blocking, 4 should-fix), fixed in `80f5d2e`:
+  - [BLOCKING] `npm run ens:setup keeper` would have run the full setup with the keeper as a fleet agent. That would sign from the Mac with a key the server uses, a second writer on one nonce sequence, and would give the keeper a seventh setter key. The same held for `faucet`, `mover` and `anon`. Fixed: those labels, and any label not shaped like an ENS label, are refused before any key signs.
+  - `-- --keeper sniper` silently ignored `sniper`; extra arguments are now refused.
+  - The documented `npm run ens:setup steady sniper` threw on the blocked `sniper` before the keeper step. Now it skips a blocked agent with a log line and leaves its entry as it is (SPEC section 3).
+  - PROOF's leaked-key limit now also says the key could write a false `nametag.score` on a fleet name, or put the link back on the pruned `sniper` (`enroll` still refuses it). It holds root `setText` on each visitor resolver too.
+  - The re-check confirmed that the `revokeRoles` sentence is stated honestly ("read from the ENS docs, not tried here").
+- **Hostile review of `9e19923`..`4717428`** (3 major, 5 minor):
+  - [MAJOR] A generated sentence said "the informed agent's trades still happen". With ±1% news, the blocked agent skipped 278 trades in `nametag`. Fixed in `3eb5417`: the sentence now depends on that count; otherwise it gives the informed and arbitrageur markout losses in both pools.
+  - [MAJOR] The text credited the hook with what a flat 1.00% fee on unnamed flow does, and did not say that rotation cancels the informed-agent effect. Fixed in `3eb5417`, with no setting or run changed. The generated text, PROOF's limits and the README's limits now say:
+    - the gain comes from charging unnamed flow 1.00%;
+    - with flow fixed, a flat 1.00% pool would likely earn the LP at least as much (reasoning, not simulated);
+    - Nametag's case against that pool needs flow to respond to price, which is not simulated;
+    - an informed agent that comes back under a new identity each time it is blocked costs the LP what it costs in the static pool (−478 against −479 ntUSD a run with ±2% news).
+  - [MAJOR] check-proof checked only receipt status, so PROOF's prune claims could be false while it passed. Fixed in `9edd56e`. It now also checks:
+    - each tier swap's `SwapPriced` tier and fee;
+    - that the refused swap, replayed now from its own sender, still reverts `AgentBlocked` for a blocked node;
+    - that each prune transaction is the keeper's `setText` of the named key on `sniper` (or its `refresh`);
+    - that sniper's three keys read back empty through the Universal Resolver, with a control read on `steady`.
+
+    Verified: with a wrong fee and a wrong transaction swapped into PROOF, it fails on both (39 passed, 2 failed). Restored, it reports 41 passed, 0 failed.
+  - [MINOR] git cannot show that the settings were fixed before the first run. Fixed in `3eb5417`: the generated settings line says this is our own account.
+  - [MINOR] PROOF said the arbitrageur trades to the fair price; it trades to the edge of its fee band. Fixed in `3eb5417`.
+  - [MINOR] `--rerun` left the committed results rewritten. Fixed in `9edd56e`: the file is restored after the comparison. A permalink range must also end on a closing brace, and a missing commit suggests `git fetch`.
+  - [MINOR] SPEC section 4 changed from "parameters to be tuned by the simulation before the Sepolia deploy" to "measures, does not retune". This is a change of plan, not a fix:
+    - the hook was deployed in module 3, before the simulation existed;
+    - a new parameter set means a new hook and pool (ADR-0004);
+    - ADR-0007 records it, and PROOF reports the false-toxic rate at the deployed parameters.
+  - Not fixed:
+    - The books test checks token conservation, not which flow each swap is booked to. PROOF now says so.
+    - The permalink check cannot check that a README sentence describes its code; the check-proof header says so.
+- **Verified on Sepolia:**
+  - the keeper's `agent-endpoint[mcp]` grant ([0x61b85e44…](https://sepolia.etherscan.io/tx/0x61b85e449f5241d3229167fc067a0a6177ab80b02707a55342c56f671571a927)) and the keeper's start-up prune clearing it on `sniper` ([0x9c8b92d1…](https://sepolia.etherscan.io/tx/0x9c8b92d12c6146543019d0954bec15662ef66fd05602edd939cb145755077440));
+  - sniper's three keys read back empty; steady's records are untouched;
+  - the other sites on the founder's server answer with the same HTTP status before and after the redeploy (11 hosts).
+- **The simulation re-run** (`node scripts/check-proof.mjs --rerun`, at `4717428`) reproduced `sim/results.jsonl` byte for byte.

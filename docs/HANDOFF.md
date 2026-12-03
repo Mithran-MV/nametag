@@ -80,3 +80,25 @@ Append at most 10 lines per module: what exists, key paths, public interfaces, m
   - whether the fork-rehearsal broadcast file is removed (the founder's yes was asked; still pending)
   - the showcase scan (Sat Dec 5, founder)
   - whether to let visitors add liquidity, so the LPs are a third party too (scope, founder)
+
+## module-5 (2026-12-04)
+- Exists:
+  - The LP simulation (ADR-0007, settings fixed before its first run). `test/sim/SimEngine.sol` runs one seeded flow through three pools on one local PoolManager: a static 0.30% pool, `nametag` and `nametag-rotate`, with the live hook's code and parameters. `script/Simulate.s.sol` runs 20 seeds × 2 settings into `sim/results.jsonl`. `scripts/sim-report.mjs` writes `sim/lp-net.svg` and the blocks between the markers in PROOF and the README. `npm run sim` does both. Never edit those blocks by hand.
+  - `scripts/check-proof.mjs` (no keys). It checks every PROOF transaction's receipt status, the contracts' code, the live hook's parameters and liquidity against the simulation's, the generated blocks, the README permalinks and that `sniper` is still blocked. `--rerun` re-runs the simulation and compares byte for byte.
+  - Full prune: the keeper also clears `agent-endpoint[mcp]` (`PRUNED_KEYS` in `ens/src/keeper-keys.ts`). `npm run ens:setup -- --keeper` grants a new setter key on its own. The full setup refuses a blocked name, so it never rewrites a pruned one. `sniper` is fully pruned on Sepolia (PROOF).
+  - README permalinks, all at 9de49e6.
+- Result (script output, PROOF "The LP simulation"), with ±2% news:
+  - LP net a run: static −3,203 ntUSD, Nametag −1,084.
+  - The gain is fee income: the arbitrageur and the anonymous trader pay 1.00%, and markout loss is about the same in both pools.
+  - On the named flow alone the LP earns less in the Nametag pool.
+  - With ±1% news: static 292, Nametag 803.
+  - False-toxic rate: 1.6% with ±2% news, 0.9% with ±1%. No honest agent was blocked.
+  - State it this way, not as "the hook cuts LP losses".
+- Tests: 121 local Solidity (5 in `test/sim`), 23 fork, 77 TypeScript, typecheck clean. `node scripts/check-proof.mjs`: all pass.
+- **Module 6:**
+  - README Quickstart from a clean clone.
+  - The demo script and video (docs/DEMO.md); the measured number is the simulation's headline.
+  - The submission, after the submit gate.
+- Open:
+  - the rehearsal-file delete and the visitor "add liquidity" step (founder questions, still unanswered)
+  - the showcase scan (Sat Dec 5, founder)
