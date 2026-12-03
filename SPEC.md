@@ -1,6 +1,6 @@
 # Nametag: specification
 
-Version 0.2 (draft for review), 2026-12-04. The source of truth for the protocol, data layouts and interfaces. Change it in the same commit as the code it changes.
+Version 0.2 (draft for review), 2026-12-03. The source of truth for the protocol, data layouts and interfaces. Change it in the same commit as the code it changes.
 
 Nametag is a Uniswap v4 hook that prices every swap by who is swapping. The swapper's identity is an ENSv2 agent name linked both ways to an ERC-8004 registry entry. Its record is graded by the pool itself: did the agent's past trades profit at the LPs' expense? Unknown flow pays the most. Agents with a clean record pay the least. Agents whose record falls below a floor are refused.
 
@@ -8,7 +8,7 @@ This is not a pass/fail gate. The identity and its graded record set a price, an
 
 Addresses, chain ids and versions referenced here live in `docs/FACTS.md`; this file never hardcodes them.
 
-**Changes from v0.1** (after a hostile review, 2026-12-04):
+**Changes from v0.1** (after a hostile review, 2026-12-03):
 - Identity binds to the account that actually submits the swap, instead of a signed intent.
 - The hook is bound to one pool.
 - Grading uses block-open prices over a window, never the live price, and compares against the execution price.
@@ -288,6 +288,7 @@ The values deployed are recorded in docs/FACTS.md and the README.
   - The grade sees this pool only, over a `W`-block horizon. Information that pays off later than `W` blocks, or is realised in another venue, is not graded.
   - Someone could hold the pool price away from fair value across a block boundary to make an honest agent look toxic. That costs real money (arbitrageurs trade against them) and is not free to repeat.
   - Random price noise can mark an honest trade toxic. θ and W are chosen so that this stays rare, and the simulation reports the false-toxic rate it measured.
+- **The simulation assumes flow stays.** In it, anonymous flow keeps trading at 1.00%. Real flow could move to a cheaper pool, so the LP gain it reports is an upper bound, and PROOF.md says so.
 - **`tx.origin` for direct calls.** Used only for routers not on the allowlist. An EOA agent that calls a malicious contract could have its identity used in a swap it did not intend; that swap is still graded fairly.
 - **Gas at 100x.** Each swap pays:
   - one block-open snapshot per block

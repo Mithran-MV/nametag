@@ -2,17 +2,25 @@
 
 One module at a time. A module is done when its checks pass, it is committed and pushed, it has had an independent review against SPEC.md (logged in docs/REVIEWS.md), and docs/HANDOFF.md is updated.
 
+Times are IST. Submission target: Sun Dec 6, 18:00.
+
 | # | Module | SPEC sections | Done when (checks that run) | Can run in parallel with |
 |---|---|---|---|---|
-| 0 | Repo, toolchain, CI | — | `node scripts/check-secrets.mjs` and CI green | — |
-| 1 | Contracts: core loop + refusal path | §1 §2 §3 §4 | `forge test` incl. must-revert tests; deployed and verified on testnet | — |
-| 2 | Partner integration (the primitive at the centre) | §1 §3 | one real testnet tx where the partner's output decides or moves value | — |
-| 3 | Off-chain service / agent | §3 §4 | integration test against the deployed contract | 4 |
-| 4 | UI / device | §3 §7 | demo path runs end to end; browser test of the demo path | 3 |
-| 5 | Proof + demo | §5 §7 | docs/PROOF.md complete; `node scripts/check-proof.mjs` passes | — |
+| 0 | Repo, planning docs, guards | all (drafted) | `node scripts/check-secrets.mjs` passes; the public-repo check passes on push; SPEC v0.2 reviewed | — |
+| 1 | `NametagHook` core and `TestToken`, test first: block-open snapshots, submitter binding, tiers, markout grading, allowance and clawback, permanent blocks, single-pool binding, transient lock | §1 §2 §3 §4 | `forge test` green, including must-revert tests for `AgentBlocked`, `PreviouslyBlocked`, `WrongPool` and `Locked`, and the swap-that-blocks-itself case priced `ANON` | — |
+| 2 | Identity: `enroll` and `refresh` against ENSv2 and ERC-8004 on a Sepolia fork; parent `.eth` name chosen and registered; one agent subname with its records and a two-way ERC-8004 link | §3 §4 | fork test enrolls a real Sepolia name; each enroll error reverts with its named error; the subname resolves on Sepolia | — |
+| 3 | Sepolia deploy: mined hook address, pool, seeded LP position, fleet agents, keeper | §3 §6 | hook source verified; on Sepolia, one swap at each fee tier and one `AgentBlocked` revert, with tx links in docs/PROOF.md; keeper writes `nametag.score` to the agent's ENS record | — |
+| 4 | Live page and MCP endpoint: name lookup, swap feed, visitor faucet, anon swap, subname claim, `get_agent` and `quote_fee` | §3 §7 | browser test runs the visitor path end to end on Sepolia; MCP tools answer with on-chain values | 5 |
+| 5 | Simulation and proof: the same flow through a static 0.30% pool and the Nametag pool | §4 §5 §7 | numbers reproduce from one script; docs/PROOF.md complete; `node scripts/check-proof.mjs` passes | 4 |
+| 6 | README, partner feedback, demo script and video, submission | all | README Quickstart runs from a clean clone; demo is 2–4 minutes; the public-repo check passes | — |
 
-Midpoint check after module 2: the core loop runs end to end with a real transaction. No polish before it does.
+**Midpoint check (Sat Dec 5):** module 3 done. The core loop runs end to end on Sepolia with real transactions: a fee charged by tier and a refusal. No polish before it does. If module 3 is not done by then, cut in the order in SPEC section 3, "Cut".
 
 ## Fallbacks
 
-Only other *real* implementations (another RPC, another facilitator, another chain the partner supports). Never a mock.
+Only other *real* implementations. Never a mock.
+
+- **RPC:** another free public Sepolia endpoint.
+- **Parent name:** if the first choice is taken, another available `.eth` label on Sepolia ENSv2.
+- **Router:** if the allowlisted router path fails, agents swap through a router that is not on the allowlist, and the submitter is then `tx.origin` (SPEC section 4).
+- **Funds:** testnet faucets that need no mainnet balance. If a step would cost money, or needs a card even for a free trial, stop and ask. Do not work around it.
