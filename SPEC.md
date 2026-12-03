@@ -1,0 +1,343 @@
+# Nametag: specification
+
+Version 0.2 (draft for review), 2026-12-04. The source of truth for the protocol, data layouts and interfaces. Change it in the same commit as the code it changes.
+
+Nametag is a Uniswap v4 hook that prices every swap by who is swapping. The swapper's identity is an ENSv2 agent name linked both ways to an ERC-8004 registry entry. Its record is graded by the pool itself: did the agent's past trades profit at the LPs' expense? Unknown flow pays the most. Agents with a clean record pay the least. Agents whose record falls below a floor are refused.
+
+This is not a pass/fail gate. The identity and its graded record set a price, and the price is what LPs earn.
+
+Addresses, chain ids and versions referenced here live in `docs/FACTS.md`; this file never hardcodes them.
+
+**Changes from v0.1** (after a hostile review, 2026-12-04):
+- Identity binds to the account that actually submits the swap, instead of a signed intent.
+- The hook is bound to one pool.
+- Grading uses block-open prices over a window, never the live price, and compares against the execution price.
+- Blocks are permanent and survive the swap that causes them.
+- The TRUSTED allowance counts pending trades and is clawed back on toxic grades.
+- The fleet regrows from its best agent.
+- Visitors can claim a subname.
+- Scope is cut (section 3, "Cut").
+
+## 1. The core loop
+
+Every swap through the Nametag pool runs the same steps:
+
+1. **Snapshot.** In `beforeSwap`, if this is the first touch of the pool in this block, the hook records the pool price as this block's open price.
+2. **Identify.** The swap's `hookData` names an ENS node, or nothing. The identity applies only if the node is enrolled and the account submitting the swap is the account the node is enrolled to (section 4, "Who is swapping").
+3. **Refuse.** If the identity applies and the agent is blocked, `beforeSwap` reverts `AgentBlocked(node)`.
+4. **Grade.** The hook grades up to `K` queued agent trades whose grading window has closed, using recorded block-open prices only (section 4, markout rule).
+5. **Price.** The hook returns the swapper's tier fee with `OVERRIDE_FEE_FLAG`. If this swap's own grading has just blocked the swapper, the swap is priced `ANON` rather than reverted, so the block is not undone.
+6. **Queue.** In `afterSwap`, if the identity applied, the hook queues the trade with its actual token0 and token1 amounts and block number.
+7. **Pay LPs.** The LP fee accrues to the pool's liquidity providers through the PoolManager's fee growth.
+
+> The Uniswap v4 hook's fee, set from the swapper's ENS agent identity and its pool-graded record, moves money from unverified or toxic flow to the pool's LPs, and reverts swaps from blocked agents.
+
+The third party is **the LPs**: they earn the fee difference and are protected from flow that has hurt them before. A second group relies on the output: **agents and routers choosing where to trade**. They read an agent's grade from its ENS name.
+
+Loop (each arrow carries a value, not just a call):
+
+```
+agent --(ENS name + ERC-8004 entry, two-way linked)--> enroll(): one-time on-chain check --(cached identity)--> NametagHook
+agent --(swap, hookData = node; submitted by the agent's own account)--> PoolManager --beforeSwap--> NametagHook
+NametagHook --(fee tier | revert AgentBlocked)--> swap --(LP fee)--> pool LPs
+later block-open prices --(markout vs execution price, after a W-block window)--> agent score + allowance in hook storage
+hook events --(Graded / AgentBlocked)--> keeper --(EAC-delegated setText "nametag.score")--> agent's ENS record (mirror)
+keeper --(AgentBlocked, fleet agent)--> prune that subname; spawn a new agent cloned from the best-graded fleet agent; enroll it
+```
+
+## 2. The refusal path
+
+| Case | What the system does | How the demo shows it |
+|---|---|---|
+| A blocked agent swaps with its identity | `beforeSwap` reverts `AgentBlocked(bytes32 node)`. No swap, no fee | The reverted transaction on the Sepolia explorer, decoded |
+| Grading pushes an agent's score to `FLOOR` or below | The node, account and agentId are marked blocked **permanently** (never cleared); `AgentBlocked(node)` is emitted | The `AgentBlocked` event; the agent's `nametag.score` in the ENS app |
+| That grading happens inside the blocked agent's own swap | That one swap is priced `ANON` (1.00%), not reverted, so the block persists | The feed shows the swap at 1.00% and the block event in the same transaction |
+| `enroll()` for a blocked node, account or agentId | Reverts `PreviouslyBlocked()`. A blocked agent cannot re-enroll the same name, address or ERC-8004 entry | A visitor trying to re-enroll the pruned name |
+| `enroll()` where the name does not resolve to the caller-supplied account, the ENSIP-25 record is empty, the ERC-8004 entry is not owned by that account, or its `ens` metadata does not name the ENS name back | Reverts `NameNotResolved()`, `RegistryLinkMissing()`, `AgentNotOwned()` or `BackLinkMissing()` | A visitor enrolling an unlinked name |
+| `hookData` names a node but the submitting account is not that node's account | **Not a revert.** Priced `ANON`; nothing about that node changes | A copied identity buys nothing |
+| `initialize` on any pool other than the one the hook was deployed for | Reverts `WrongPool()` | Unit test |
+
+Honest limit: a blocked agent can still trade from a fresh address with no identity, paying the `ANON` fee. The block refuses the identity (name, address and ERC-8004 entry), not every possible address. LPs still earn the highest fee from it.
+
+## 3. Components and interfaces
+
+### Contracts (Foundry, solc and EVM version as pinned by the Uniswap v4 template; see docs/FACTS.md)
+
+**`NametagHook`** (extends the v4 `BaseHook`)
+- **Permissions:** `beforeInitialize`, `beforeSwap`, `afterSwap`. The address is mined with `HookMiner` and deployed through the CREATE2 deployer proxy.
+- **Bound to one pool.** The constructor fixes `currency0`, `currency1` and `tickSpacing`. `beforeInitialize` reverts `WrongPool()` unless:
+  - the key matches those three
+  - `fee == DYNAMIC_FEE_FLAG`
+  - no pool has been initialised with this hook yet
+
+  All agent state therefore belongs to that one pool, so a record cannot be farmed in a junk pool.
+- **Constructor:** `(IPoolManager manager, Currency currency0, Currency currency1, int24 tickSpacing, IUniversalResolver ensResolver, IERC8004Identity identityRegistry, bytes registryInterop, address[] routers, Params p)`.
+  - `routers` is an immutable allowlist of routers that implement `msgSender()` (the Sepolia Universal Router deployments in docs/FACTS.md).
+  - `Params` holds `feeAnon`, `feeBase`, `feeTrusted`, `W`, `thetaBps`, `K`, `M`, `GOOD`, `FLOOR`, `REWARD`, `PENALTY`, `scoreMax`, `C` and `R`.
+  - Everything is **immutable**: no owner, no setters.
+- **`enroll(bytes dnsName, address account, uint256 agentId) returns (bytes32 node)`** is permissionless and idempotent. It is the **only** function that makes ENS or ERC-8004 external calls, and it is never reachable from a swap callback: a transient `inSwap` flag makes it revert `Locked()`. Checks, in order:
+  1. node, account and agentId are not blocked
+  2. the name resolves on chain to `account` (Universal Resolver `addr`)
+  3. the text record `agent-registration[<registryInterop>][<agentId>]` is non-empty (ENSIP-25)
+  4. `identityRegistry.ownerOf(agentId) == account`
+  5. the ERC-8004 metadata key `ens` for `agentId` equals the name, which makes the link two-way
+
+  One node per account (`nodeOf[account]`). Re-enrolling the same node with the same account keeps its record.
+  - **Measured 2026-12-03 (docs/FACTS.md):** `UniversalResolverV2.resolve` answers `addr` for an ENSv2 name with an on-chain resolver by plain `eth_call`, with no CCIP-Read, for about 90k gas including the 21k base. Names whose resolver needs CCIP-Read cannot enroll.
+- **`refresh(bytes32 node)`** is permissionless (and `Locked()` inside a swap). It re-runs checks 2–5 with the stored name. On failure it unenrolls the node (`Unenrolled`). Blocked state is untouched.
+- **`checkpoint()`** is permissionless. It records the current block's open price if no swap has yet. The keeper calls it each block during the demo, so windows close even when nobody trades.
+- **`grade(uint256 max)`** is permissionless (and `Locked()` inside a swap). It grades up to `max` entries whose window has closed. It uses only recorded block-open prices, so calling it at a chosen moment changes nothing.
+- **Views:**
+  - `agentOf(bytes32 node)`
+  - `quote(bytes32 node, uint256 amount0) returns (Tier, uint24 fee)`
+  - `allowanceOf(bytes32 node)`
+  - `pendingCount()`
+  - `snapshotAt(uint256 i)`
+- **Events:**
+  - `Enrolled(bytes32 indexed node, address indexed account, uint256 agentId)`
+  - `Unenrolled(bytes32 indexed node)`
+  - `SwapPriced(bytes32 indexed node, uint8 tier, uint24 fee, uint128 amount0)`, where `node == 0` means anon
+  - `Graded(bytes32 indexed node, bool toxic, int32 score, uint32 graded, uint128 allowance)`
+  - `GradeExpired(bytes32 indexed node)`
+  - `AgentBlocked(bytes32 indexed node)`
+- **Errors:** `AgentBlocked(bytes32 node)`, `WrongPool()`, `Locked()`, `PreviouslyBlocked()`, `NameNotResolved()`, `RegistryLinkMissing()`, `AgentNotOwned()`, `BackLinkMissing()`.
+
+**`TestToken`** (two instances, both labelled stand-ins)
+- ntUSD (6 decimals) and ntETH (18 decimals). OpenZeppelin ERC-20 with a public `mint(address to)` that sends a fixed faucet amount. Each address can claim at most once per 24 hours.
+
+### Off-chain (TypeScript, Node, viem; `@ensdomains/ensjs` 5.4.0 for ENSv2 writes, per docs/notes/ens-agents.md)
+
+- **`ens/`** sets up identities:
+  - Registers the parent `.eth` name on Sepolia ENSv2: commit-reveal through the ETHRegistrar, fee paid in the registrar's MockUSDC (free to mint).
+  - Deploys **one** PermissionedResolver instance for all names under the parent. We own every name on it, so a resolver-wide setter grant is safe.
+  - Creates fleet and visitor subnames and sets their records (section 4).
+  - Registers each fleet agent in the ERC-8004 Identity Registry (`register(agentURI)`, metadata `ens` = the name).
+  - Grants the keeper the setter role for the text key `nametag.score` only (`grantSetterRoles`, Enhanced Access Control).
+  - ERC-7930 interoperable addresses (for ENSIP-25 and ENSIP-31) are encoded by our own small function, tested against the ENSIP-25 mainnet example.
+- **`keeper/`** (one process, one key):
+  - calls `checkpoint()` each block during demo runs, and `grade` when the queue is due
+  - on `Graded`, writes `nametag.score = "<score>/<graded>"` to the agent's record
+  - on `AgentBlocked` for a fleet agent:
+    - clears that subname's records and calls `refresh`
+    - spawns a new fleet agent **cloned from the best-graded fleet agent's strategy** (for example `steady-2`), with a fresh account, ERC-8004 entry and records, and enrolls it
+
+    The fleet prunes the weak and regrows from the strong. It never re-spawns the blocked strategy under a new name.
+- **`agents/`** are scripted actors. Each has its own key and nonce sequence, plus a per-day swap count and notional cap in code. All swap from their own EOA (the identity binds the submitting account).
+  - `steady`: enrolled; small two-sided rebalancing trades (benign flow)
+  - `sniper`: enrolled; trades in the direction of `mover`'s next trade, one block before it (informed flow)
+  - `mover`: a labelled stand-in for an informed price move; swaps without identity, in large size, on a schedule
+  - `anon`: no identity; random small trades
+- **`web/`** is the live page (Vite, React, viem). It reads Sepolia live and has no hardcoded agent values:
+  - **Name lookup:** any ENS name, showing its records, enrollment, tier, score, allowance and a fee quote for a given size.
+  - **Feed:** recent `SwapPriced`, `Graded` and `AgentBlocked` events, plus LP fees earned from pool fee growth.
+  - **Visitor actions** from their own wallet:
+    - claim test tokens
+    - swap anonymously
+    - **claim a subname:**
+      1. the server creates `<label>.<parent>.eth` with `addr` = the visitor's address
+      2. the visitor registers in ERC-8004 and sets `ens` metadata, from their own wallet
+      3. the server writes the ENSIP-25 record
+      4. the visitor calls `enroll` and swaps with their identity
+
+    The server rate-limits subname claims per address and per day.
+  - **MCP endpoint** `/mcp` (Streamable HTTP) with `get_agent(name)` and `quote_fee(name, amount0)`. Each agent's `agent-endpoint[mcp]` points here.
+  - **Hosting:** the founder's existing server or a free static tier, with no new cost.
+
+### Partner features used (exact, versions in docs/FACTS.md)
+
+- **Uniswap v4:**
+  - v4-core `IHooks` `beforeSwap` dynamic LP fee override: pool initialised with `LPFeeLibrary.DYNAMIC_FEE_FLAG`, fee returned with `OVERRIDE_FEE_FLAG`
+  - `afterSwap` `BalanceDelta` for execution amounts; `beforeInitialize`; `StateLibrary.getSlot0` for the block-open price
+  - v4-periphery `BaseHook`, `HookMiner`, `IMsgSender.msgSender()` on allowlisted routers
+  - PositionManager for liquidity
+  - **Routers:** our agents swap through PoolSwapTest (identity by `tx.origin`, since PoolSwapTest has no `msgSender()`, verified on chain) or a Universal Router deployment. docs/FACTS.md lists three Sepolia deployments and none is marked current; module 3 picks one and records it.
+- **ENSv2 on Sepolia:**
+  - ETHRegistrar (commit-reveal); a PermissionedResolver; Enhanced Access Control (`grantSetterRoles` for one text key)
+  - the Universal Resolver for on-chain `addr` and `text` reads in `enroll`
+  - ENSIP-25, ENSIP-26 and ENSIP-31 records; subnames under one parent
+- **ERC-8004:** Identity Registry on Sepolia (`register`, `setMetadata`, `getMetadata`, `ownerOf`).
+
+### Partner deliverables
+
+- `FEEDBACK.md`: Uniswap developer feedback, built from docs/notes/friction.md. Its link goes into Uniswap's developer feedback form at submission.
+- README section "Where the integrations live": permalinks to the exact hook lines (fee override, msgSender binding, grading, enroll's ENS and ERC-8004 calls) and to the ENS setup scripts.
+- `docs/UNISWAP.md` and `docs/ENS.md`: per-partner evidence pages with transactions and permalinks, written at proof time.
+
+### Cut (in this order if time runs short; the first four are already out of v0.2)
+
+1. MCP `build_swap_intent` (out)
+2. ERC-8004 Reputation Registry feedback (out)
+3. Attested enrollment fallback (out: on-chain resolution measured as working)
+4. "Demo agent swap now" button (out)
+5. Visitor subname claim (fall back to visitor anon swaps only)
+6. Simulation shrinks from ~1,000 to ~200 swaps
+
+## 4. Data layouts
+
+### Who is swapping
+
+```
+hookData = abi.encode(bytes32 node)          // empty hookData = anon
+submitter = isRouter[sender] ? IMsgSender(sender).msgSender() : tx.origin
+identity applies  <=>  agents[node].enrolled && agents[node].account == submitter
+```
+
+- `sender` is the `beforeSwap` argument (the contract that called `PoolManager.swap`). `isRouter` is the constructor allowlist. `msgSender()` is a view call to a contract on that immutable allowlist, which follows Uniswap's documented pattern with the access control its sample omits.
+- **Why bind the submitter rather than sign an intent:** a signed intent can be copied from the mempool and submitted at a bad moment, so the toxic grade lands on the agent. Binding the submitter means only the agent's own transactions carry its identity. A copied `hookData` prices as `ANON` and changes nothing about the node.
+- `tx.origin` is used only when the router is not on the allowlist, which covers our EOA agents through PoolSwapTest. A smart-account agent must use an allowlisted router.
+
+### Storage
+
+```
+struct Agent {                 // index i in agents[]; nodeToIdx[node] = i + 1
+    bytes32 node;
+    address account;           // what the ENS name resolved to at enroll time
+    uint256 agentId;           // ERC-8004 identity
+    bool    enrolled;
+    int32   score;             // clamped to [FLOOR, scoreMax]
+    uint32  graded;            // trades graded so far
+    uint128 allowance0;        // TRUSTED allowance, token0 base units (earned benign volume / C, less clawbacks)
+    uint128 pending0;          // token0 amount of this agent's trades still queued
+    bytes   dnsName;           // for refresh()
+}
+mapping(bytes32 => bool) blockedNode;  mapping(address => bool) blockedAccount;  mapping(uint256 => bool) blockedAgentId;   // never cleared
+mapping(address => bytes32) nodeOf;
+
+struct Pending { uint32 agentIdx; bool zeroForOne; uint64 blockNumber; uint128 amount0; }  // slot 1 (29 bytes)
+mapping(uint256 => Pending) queue; mapping(uint256 => uint128) queueAmount1;                  // slot 2
+uint256 head; uint256 tail;                                                                   // FIFO
+
+struct Snap { uint64 blockNumber; uint160 sqrtPriceX96; }   // one slot
+Snap[R] snaps; uint256 snapCount;                           // ring buffer of block-open prices
+```
+
+`amount0` and `amount1` are the absolute values of `delta.amount0()` and `delta.amount1()` in `afterSwap`. They are the token0 and token1 base units actually traded, fees included. This holds for both directions and for exact-in and exact-out swaps.
+
+### Markout rule (grading)
+
+A queued trade from block `b` has these **window prices**:
+- every block-open price recorded in blocks `b+1 … b+W`
+- the first block-open price recorded after block `b+W`, which is the window's closing price, since only swaps move the price and every swap records its block's open first
+
+The trade can be graded once that closing price exists.
+
+- **Execution price:** `X = amount1 / amount0` (token1 per token0, fees included). The pool price is `P = sqrtPriceX96² / 2¹⁹²`. Compare with `FullMath.mulDiv` to avoid overflow and rounding loss.
+- **`zeroForOne`** (sold token0): **toxic** if any window price `P < X × (10000 − thetaBps) / 10000`. The price fell well below what the agent sold at, after fees.
+- **`oneForZero`** (bought token0): **toxic** if any window price `P > X × (10000 + thetaBps) / 10000`.
+- **Toxic:** `score -= PENALTY`, `allowance0 -= min(allowance0, C × amount0)`.
+- **Benign:** `score += REWARD`, `allowance0 += amount0 / C`.
+- **Both:** `graded += 1`, `pending0 -= amount0`, the score is clamped to `[FLOOR, scoreMax]`, and `Graded` is emitted.
+- If `score <= FLOOR`: mark the node, account and agentId blocked, and emit `AgentBlocked`.
+- If the window's snapshots have been overwritten in the ring buffer (grading lagged by more than `R` touched blocks), the entry is dropped ungraded: `GradeExpired`, `pending0 -= amount0`. With `K` per swap, the public `grade`, and the keeper's `checkpoint`, this should not happen in practice, and the tests cover it.
+
+Why this resists manipulation:
+- Prices come only from block openings. Moving the price, grading and moving it back inside one transaction changes nothing.
+- The window means an agent cannot pick the grading moment to dodge a move it knows is coming within `W` blocks.
+- Comparing against the execution price catches arbitrage that moves the pool to the fair price: that trade's execution price is worse than where the pool ends up.
+
+### Tiers (LP fee in hundredths of a bip: 1,000,000 = 100%)
+
+| Tier | Condition | Starting fee |
+|---|---|---|
+| `ANON` | no identity applies (no or unenrolled node, wrong submitter), or the swapper was blocked by this swap's own grading | 10,000 (1.00%) |
+| `PROBATION` | identity applies, `graded < M` | 3,000 (0.30%) |
+| `VERIFIED` | identity applies, `graded >= M`, not `TRUSTED` | 3,000 (0.30%) |
+| `TRUSTED` | identity applies, `graded >= M`, `score >= GOOD`, and `pending0 + this swap's amount0 <= allowance0` | 500 (0.05%) |
+| `BLOCKED` | identity applies and the node is blocked | revert `AgentBlocked` |
+
+For `TRUSTED`, the swap's `amount0` is estimated in `beforeSwap` from `amountSpecified`: exact. For exact-input `oneForZero` and exact-output `zeroForOne`, it is converted at the block-open price. `afterSwap` queues the actual amount.
+
+**Starting parameters, to be tuned by the simulation (module 5) before the Sepolia deploy:**
+
+| Parameter | Value | Reasoning |
+|---|---|---|
+| `W` | 5 blocks | About one minute on Sepolia |
+| `thetaBps` | 30 | Above the 0.30% base fee |
+| `K` | 3 | |
+| `M` | 5 | |
+| `GOOD` | 5 | |
+| `scoreMax` | 7 | `GOOD + PENALTY − 1`: one toxic grade drops an agent out of `TRUSTED` |
+| `FLOOR` | −6 | |
+| `REWARD` | 1 | |
+| `PENALTY` | 3 | An honest agent drifts upward only if its false-toxic rate stays under 25%; the simulation tunes θ and W so random price noise stays well under that |
+| `C` | 10 | Building `TRUSTED` allowance by wash trading at the trusted fee costs `C × 0.05% = 0.5%` of the allowance, more than the `0.25%` saved on the trade it unlocks |
+| `R` | 64 | Snapshots |
+
+The values deployed are recorded in docs/FACTS.md and the README.
+
+### ENS records (fleet and visitor subnames; keys from docs/notes/ens-agents.md)
+
+| Key | Value |
+|---|---|
+| `addr` (ETH) | agent account |
+| `agent-registration[<ERC-7930 address of the Sepolia ERC-8004 Identity Registry>][<agentId>]` | `"1"` |
+| `agent-context` | one-line JSON: `{"role":"steady","pool":"<poolId>","hook":"<address>"}`; visitors get `"role":"visitor"` |
+| `agent-endpoint[mcp]` | the live page's `/mcp` URL |
+| `payment-preference` | ERC-7930 address of ntUSD on Sepolia |
+| `nametag.score` | `"<score>/<graded>"`, written by the keeper only (EAC setter role) |
+
+## 5. Trust assumptions and limits
+
+- **No admin over fees or scores.** Hook parameters and the router allowlist are immutable; nobody can change a fee, unblock an agent or edit a score after deploy. A new parameter set means a new hook and a new pool.
+- **The keeper is a convenience, not an authority.** It can write only `nametag.score` (EAC grant), create and remove our own subnames, and call the public `checkpoint` and `grade`. It cannot change any hook state that a stranger couldn't. If it stops, grading still happens on every swap. The ENS score is a mirror; the hook's storage is the truth.
+- **Our subnames are ours.** Visitor subnames live under our parent and resolver, so we could change their records. The hook caches the account at enroll time and only `refresh` can unenroll. A visitor who wants independence uses their own ENSv2 name.
+- **Identity is checked at enrollment, not on every swap.** A transferred name keeps its cached account until someone calls `refresh`, and anyone can.
+- **Only names that resolve on chain can enroll.** Names served by an off-chain (CCIP-Read) resolver cannot be checked by a contract. They still trade, at the `ANON` fee.
+- **Sybil identities.** A fresh identity costs a Sepolia ENS name and an ERC-8004 entry and starts at `PROBATION` (0.30%). The 0.05% tier must be earned with graded benign volume, capped by an allowance that toxic grades claw back. So an informed trader that rotates identities pays 0.30% rather than 1.00%, never 0.05%. That is the remaining gap, and PROOF.md states it.
+- **Markout limits:**
+  - The grade sees this pool only, over a `W`-block horizon. Information that pays off later than `W` blocks, or is realised in another venue, is not graded.
+  - Someone could hold the pool price away from fair value across a block boundary to make an honest agent look toxic. That costs real money (arbitrageurs trade against them) and is not free to repeat.
+  - Random price noise can mark an honest trade toxic. θ and W are chosen so that this stays rare, and the simulation reports the false-toxic rate it measured.
+- **`tx.origin` for direct calls.** Used only for routers not on the allowlist. An EOA agent that calls a malicious contract could have its identity used in a swap it did not intend; that swap is still graded fairly.
+- **Gas at 100x.** Each swap pays:
+  - one block-open snapshot per block
+  - up to `K` grades, each scanning at most `W + 1` snapshots
+  - one two-slot queue write for identity swaps
+
+  The queue never blocks a swap. The measured gas per tier goes in PROOF.md.
+- **Testnet only.** Sepolia, test tokens, names paid for with the registrar's free test token. No mainnet deployment.
+- **Zero spend.** The project spends no money at all.
+  - Sepolia ETH comes only from no-cost faucets that need no mainnet balance.
+  - RPC access uses free public endpoints or free API tiers.
+  - The live page runs on the founder's existing server or a free static tier, with no new domain, paid API or card-gated trial.
+  - Consequences for the design:
+    - there is no mainnet ENS name (the ENS mainnet bonus is out of reach)
+    - the fleet stays small, to save faucet ETH
+    - visitor subname claims are rate-limited
+    - the simulation runs locally in Foundry
+
+  Any step that would cost money stops and goes back to the founder.
+
+## 6. Stand-ins
+
+Each stand-in is labelled in the README and in the UI.
+
+| Stand-in | Why | Label |
+|---|---|---|
+| ntUSD / ntETH test tokens | We control supply and liquidity on Sepolia at no cost | "test tokens" on every amount |
+| Our own seeded LP position | Someone has to provide the first liquidity; its fee income is what the demo measures | "seeded by the project" on the LP panel |
+| `mover`, the scripted informed price move | Real informed flow is not available on demand on a testnet | "scripted informed flow" in the feed |
+| Fleet agents `steady`, `sniper`, `anon` and their clones | Show each tier on demand | Fleet names under our parent; `agent-context` says "demo agent" |
+
+Real, not stand-ins:
+- the hook, the pool, the fees, the grades and the reverts on Sepolia
+- the ENSv2 names, records and EAC grant
+- the ERC-8004 entries
+- the keeper's writes
+- every visitor action from a visitor's own wallet
+
+## 7. Demo
+
+The 4-minute script lives in docs/DEMO.md (written after module 3). The consequence appears in the first 60 seconds.
+
+| Time | Beat | On screen |
+|---|---|---|
+| 0:00–0:20 | LPs lose money to traders who know more than they do. Agents now have names. What if a name carried a price, earned in this pool? | Title, one sentence |
+| 0:20–1:00 | `steady.<parent>.eth` swaps at 0.05%; an anonymous bot swaps the same size at 1.00%. Same pool, two fees; the LP fee counter rises by each fee | Live page feed + explorer |
+| 1:00–2:00 | `sniper` trades one block before `mover`, several times. Once each window closes, its trades grade toxic; its `nametag.score` falls in the ENS app; its allowance is clawed back; then its next identity swap reverts `AgentBlocked` | ENS app record, explorer revert |
+| 2:00–2:40 | The keeper prunes `sniper` and regrows the fleet from its best agent: `steady-2` appears under the same parent and enrolls at `PROBATION` | ENS app subtree, `Enrolled` event |
+| 2:40–3:20 | Measured, on the same simulated flow: LP net result in a static 0.30% pool vs the Nametag pool, the fees the honest agent saved, and the false-toxic rate (method in docs/PROOF.md) | One chart |
+| 3:20–3:50 | Anyone can join: a visitor claims a subname, enrolls and swaps from their own wallet; another agent asks the MCP endpoint for a fee quote | Live page, MCP call |
+| 3:50–4:00 | What is real, what is a stand-in, where to verify | PROOF.md link |
+
+The parent `.eth` name is chosen in module 2, after an availability check on Sepolia ENSv2.

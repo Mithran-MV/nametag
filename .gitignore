@@ -1,0 +1,17 @@
+# Secrets and local-only notes
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+keystore/
+*.local.md
+prompts/
+
+# Build output
+node_modules/
+dist/
+out/
+cache/
+broadcast/*/31337/
+.DS_Store
