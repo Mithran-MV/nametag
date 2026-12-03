@@ -174,3 +174,29 @@ Every finished module gets an independent, fresh-context review of its diff agai
   | R6 scope | deploy, fleet, runner and keeper only; the fleet regrowth moved to module 4, not built early |
 
   Tests at `34b8453`: 116 local Solidity, 29 TypeScript, typecheck clean. The fork-rehearsal broadcast file stays, marked in PROOF, until the founder answers.
+
+### module-4: live page, MCP endpoint and server (2026-12-04)
+- Commits reviewed: `2221a6d`..`2afeae7` (ADR-0005 and ADR-0006, the server's reads and `/mcp`, the job queue and spend limits, demo swaps, the faucet, the regrowth, the page, the browser test, visitor names, docs). Four fresh-context reviews: two money-path rounds before the spending code landed, one money-path round plus a re-check on the visitor-name claim before it landed, and a hostile review of the whole module against SPEC.md and the project rules.
+- Money review, runner and faucet (2 blocking, 5 should-fix), all fixed before the code landed in `79075fd` and `a2f2e22`:
+  - [BLOCKING] A gas drip to a contract whose `receive()` burns gas would be estimated near the block limit and paid by the faucet. Fixed: drips go only to plain accounts, with a gas estimate capped at 250,000 (a 21,000-gas drip to a fresh account reverted out of gas, so a fixed 21,000 was not enough; FACTS).
+  - [BLOCKING] The queue remembered only the first unknown hash, often a mined approve, so the next job could send while a swap was still pending. Fixed: every unknown hash is kept and looked up, and the key's pending nonce is checked too (`server/src/jobs.ts`, tested).
+  - Network errors read as "dropped" (only a definite not-found frees the key now); job errors redacted; limits checked before chain reads; `Object.hasOwn` for the demo label; one writer per key across machines (stated in HANDOFF).
+- Money review, visitor-name claim (1 blocking, 5 should-fix), fixed before it landed:
+  - [BLOCKING] A visitor holding every role, ROLE_SET_RESOLVER on its name and `ROLE_UPGRADE` on its resolver could make the keeper pay a near-block-limit transaction on every grade. Fixed in `b4cfa6f` and `d80f5f8`: the visitor gets every role but upgrade; the keeper writes only to the resolver the page made for the name's owner, still on the ENS implementation, refuses an estimate above 300k, sends with at most 400k, and caps visitor writes at 12 per name and 200 a day. `test_aVisitorCannotUpgradeItsResolverOrGrantItselfTheRole` shows the role errors on a Sepolia fork, with a control upgrade.
+  - Limits kept 7 days, so the 30-day address cap reset after a week; fixed in `13d0ae9` (31 days, tested across a save and a restart).
+  - Nothing proved the caller controlled the address; fixed in `b4cfa6f`: the visitor's key signs the claim (EOA only, since the hook names the swapper by `tx.origin`).
+  - A failed claim stranded the visitor; fixed in `13d0ae9`, `b4cfa6f` and `c5adedd`: limits come back when nothing was sent, a successful receipt is the result, the page adopts a name the account already owns, and polling stops on "unknown".
+  - No lock per label; fixed in `b4cfa6f`. A visitor's ENS score is self-attested; stated in SPEC sections 4 and 5, ADR-0006 and PROOF.
+  - Re-check: no blocking issue, all six closed; its four small items (retry check refuses an upgradeable resolver, the implementation-slot check, EOA-only signatures, SPEC section 5 wording) are in `b4cfa6f` and `d80f5f8`.
+- Hostile review of `338188a`..`c5adedd` (1 critical, 4 major, 7 minor):
+  - [CRITICAL] viem's CCIP-Read was on for the server's reads, so a looked-up name whose resolver reverts `OffchainLookup` could make the server fetch any URL from inside the founder's shared server. Fixed in `f899627`: `ccipRead: false` on every client; on-chain names still resolve (FACTS).
+  - [MAJOR] Anyone could press "Swap as steady" and push the price to make its trades grade toxic until it was blocked for good. Fixed in `8f1a8c3`: the server stops trading `steady` and `steady-2` while this trade and every one waiting to be graded, all toxic, would reach the floor (`couldReachFloor`, tested with the live params). The TRUSTED tier can still be griefed on Sepolia; stated in SPEC section 5 and PROOF.
+  - [MAJOR] Regrowth would re-spawn `steady` as `steady-2` if `steady` itself were blocked. Fixed in `8f1a8c3`: the clone is enrolled only while its source is live and another fleet agent is blocked.
+  - [MAJOR] `/mcp` errors could carry a keyed RPC URL. Fixed in `f899627`: every tool error is redacted to one line, tested.
+  - [MAJOR] PROOF had no visitor-name transactions. Fixed in `2afeae7`, from two live runs of the browser test (one after the fixes).
+  - [MINOR] The page said every number came from chain; it shows a hardcoded "of 6", a TRUSTED fallback and server limit counters. Fixed in `b375763` (the claims now say which numbers come from chain).
+  - [MINOR] "ENS records pruned" for any blocked agent (only fleet names are pruned), and a missing name cached forever in the feed. Fixed in `b375763`.
+  - [MINOR] The clone traded at once after every restart, and the faucet's money test checked only constants. Fixed in `8f1a8c3` (the last trade time is kept; the drip rule is a tested pure function).
+  - [MINOR] HANDOFF named the server's env file path. Fixed in `b375763`; the path stays in earlier history, which is not rewritten.
+  - Not fixed: commits within a task were pushed seconds apart (R2 bursts). Each is one small change with its own message; history is not rewritten.
+- Also found while verifying: the resolver deploy for a claim used 2,502,019 gas on live Sepolia, 7.6x the fork, near the 3M cap; the cap is 4M in `8f1a8c3`. A prize audit for the midpoint rerun asked for `payment-preference` and the ENSIP-25 link in `get_agent`: added in `f8d7d2c`.

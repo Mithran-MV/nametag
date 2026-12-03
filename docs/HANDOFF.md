@@ -61,3 +61,22 @@ Append at most 10 lines per module: what exists, key paths, public interfaces, m
   - Build the fleet regrowth (SPEC section 3, DEMO 1:50–2:25): provision `steady-2` ahead with `npm run ens:setup steady-2` from the Mac; on `AgentBlocked`, the runner enrolls it from its own account. The keeper's ENSIP-25 setter grant must cover the clone's key; `ens:setup` grants it.
   - A blocked agent can still swap anonymously at 1.00%. Show it as a limit, not a bug.
 - Open: whether the fork-rehearsal broadcast file `run-1796327959904.json` is removed (founder's yes asked); `scripts/check-proof.mjs` (module 5); whether the ENS app lists the subnames.
+
+## module-4 (2026-12-04)
+- Live: https://nametag.hacklabs.in. The page, its JSON API and `/mcp` run as one Node process, with the keeper as a second, both from `origin/main`. Redeploy after pushing with the deploy script on the server (local notes only, not in this repo). Hosting details stay out of tracked files.
+- **One writer per key.** The server holds the `steady`, `anon`, `steady-2`, faucet and keeper keys. While it runs, never start the keeper, `agents:demo` or a local server with keys (`NAMETAG_LOCAL=1`) on the Mac: two writers with one key break the nonce sequence. A keyless local run (`npm run web:build`, `npm run server`) is safe.
+- Exists:
+  - `server/`: reads and the indexer (`reads.ts`, `feed.ts`), `/mcp` (`get_agent`, `quote_fee`), one queue per key (`jobs.ts`), persisted limits (`limits.ts`, 31 days), demo swaps, the faucet, visitor names (`claim.ts`, ADR-0006) and the regrowth (`regrow.ts`).
+  - `web/`: the page (Vite, React). `e2e/`: the Playwright visitor path (`NAMETAG_URL=https://nametag.hacklabs.in npm run test:e2e`; it spends a little faucet ETH and one name claim per run).
+  - `ens/src/visitor.ts`: the roles, salt and claim message the page, server and keeper share.
+- Live state: `steady` TRUSTED; `sniper` blocked and pruned; `steady-2` (agent 11557) enrolled by the server and trading 50 ntUSD every 30 minutes; visitor names `e2e-aeb15b35` (agent 11559) and `e2e-d2605597` from the browser test.
+- Tests: 116 local Solidity, 23 fork (`VisitorClaimFork` adds 6), 77 TypeScript, typecheck clean, 2 Playwright (live).
+- Gas: live Sepolia costs run 2–8x the Foundry fork numbers (FACTS). Always estimate, and cap.
+- **Module 5:**
+  - `scripts/check-proof.mjs` (named in PROOF) and line-anchored README permalinks.
+  - The LP simulation and its one measured number (the midpoint rerun's top action for the Uniswap depth).
+  - If cheap: prune fully, by also clearing `agent-endpoint[mcp]` on a blocked fleet name. That needs a deployer setter grant for that key, from the Mac via `ens:setup`, plus the keeper's prune list.
+- Open:
+  - whether the fork-rehearsal broadcast file is removed (the founder's yes was asked; still pending)
+  - the showcase scan (Sat Dec 5, founder)
+  - whether to let visitors add liquidity, so the LPs are a third party too (scope, founder)
