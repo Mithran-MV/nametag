@@ -114,7 +114,7 @@ No Rust or Go: no component has a measurable budget that TypeScript misses (ADR-
   - `Graded(bytes32 indexed node, bool toxic, int32 score, uint32 graded, uint128 allowance)`
   - `GradeExpired(bytes32 indexed node)`
   - `AgentBlocked(bytes32 indexed node)`
-- **Errors:** `AgentBlocked(bytes32 node)`, `WrongPool()`, `Locked()`, `PreviouslyBlocked()`, `NameNotResolved()`, `RegistryLinkMissing()`, `AgentNotOwned()`, `BackLinkMissing()`.
+- **Errors:** `AgentBlocked(bytes32 node)`, `WrongPool()`, `Locked()`, `PreviouslyBlocked()`, `NameNotResolved()`, `RegistryLinkMissing()`, `AgentNotOwned()`, `BackLinkMissing()`. `AgentBlocked` is declared in a `NametagErrors` library, because Solidity forbids an error and an event with the same name in one contract; its selector and ABI entry are unchanged. `InvalidParams()` rejects constructor parameters that would break grading (for example `R < W + 2` or `C == 0`).
 
 **`TestToken`** (two instances, both labelled stand-ins)
 - ntUSD (6 decimals) and ntETH (18 decimals). OpenZeppelin ERC-20 with a public `mint(address to)` that sends a fixed faucet amount. Each address can claim at most once per 24 hours.
@@ -251,6 +251,7 @@ The trade can be graded once that closing price exists.
 - **Benign:** `score += REWARD`, `allowance0 += amount0 / C`.
 - **Both:** `graded += 1`, `pending0 -= amount0`, the score is clamped to `[FLOOR, scoreMax]`, and `Graded` is emitted.
 - If `score <= FLOOR`: mark the node, account and agentId blocked, and emit `AgentBlocked`.
+- Queued trades of an agent that is already blocked are dropped without grading: `pending0 -= amount0`, and the record stays as it was when the block happened.
 - If the window's snapshots have been overwritten in the ring buffer (grading lagged by more than `R` touched blocks), the entry is dropped ungraded: `GradeExpired`, `pending0 -= amount0`. With `K` per swap, the public `grade`, and the keeper's `checkpoint`, this should not happen in practice, and the tests cover it.
 
 Why this resists manipulation:

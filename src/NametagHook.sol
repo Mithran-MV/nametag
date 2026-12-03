@@ -16,6 +16,12 @@ import {SwapParams} from "v4-core/src/types/PoolOperation.sol";
 import {StateLibrary} from "v4-core/src/libraries/StateLibrary.sol";
 import {FullMath} from "v4-core/src/libraries/FullMath.sol";
 
+/// @notice The refusal error. It lives here because Solidity forbids an error and an event with the same
+///         name in one contract, and SPEC.md names both `AgentBlocked`. Selector: `AgentBlocked(bytes32)`.
+library NametagErrors {
+    error AgentBlocked(bytes32 node);
+}
+
 /// @title NametagHook
 /// @notice A Uniswap v4 hook that prices every swap by who is swapping (SPEC.md sections 1 to 4).
 ///         The swapper's enrolled agent identity and its record, graded by this pool from markouts,
@@ -94,7 +100,6 @@ contract NametagHook is BaseHook {
 
     // ------------------------------------------------------------------ errors and events
 
-    error AgentBlocked(bytes32 node);
     error WrongPool();
     error Locked();
     error PreviouslyBlocked();
@@ -107,6 +112,7 @@ contract NametagHook is BaseHook {
     event SwapPriced(bytes32 indexed node, uint8 tier, uint24 fee, uint128 amount0);
     event Graded(bytes32 indexed node, bool toxic, int32 score, uint32 graded, uint128 allowance);
     event GradeExpired(bytes32 indexed node);
+    event AgentBlocked(bytes32 indexed node);
 
     // ------------------------------------------------------------------ immutables
 
@@ -261,7 +267,14 @@ contract NametagHook is BaseHook {
         uint160 openSqrtPriceX96 = _snapshot();
 
         uint256 idx = _identify(hookData, sender);
+        // Refuse before grading: a blocked identity never trades as itself.
+        if (idx != 0 && _isBlocked(_agents[idx - 1])) revert NametagErrors.AgentBlocked(_agents[idx - 1].node);
+
         _grade(K);
+
+        // If this swap's own grading just blocked the swapper, price it ANON instead of reverting,
+        // so the block is not undone by the revert. It is not queued either.
+        if (idx != 0 && _isBlocked(_agents[idx - 1])) idx = 0;
         Tier tier = Tier.ANON;
         if (idx != 0) tier = _tierFor(_agents[idx - 1], _estimateAmount0(params, openSqrtPriceX96));
         uint24 fee = _feeOf(tier);
@@ -366,6 +379,9 @@ contract NametagHook is BaseHook {
                 // The trade's snapshot has been overwritten: its window can no longer be read.
                 a.pending0 = _subFloor(a.pending0, e.amount0);
                 emit GradeExpired(a.node);
+            } else if (_isBlocked(a)) {
+                // Already blocked: its record is final. Release the pending volume only.
+                a.pending0 = _subFloor(a.pending0, e.amount0);
             } else {
                 (bool closed, bool toxic) = _markout(e, _queueAmount1[h], n);
                 if (!closed) break;
@@ -420,6 +436,15 @@ contract NametagHook is BaseHook {
         a.allowance0 = allowance;
         a.pending0 = _subFloor(a.pending0, amount0);
         emit Graded(a.node, toxic, int32(score), graded, allowance);
+        if (score <= FLOOR) _block(a);
+    }
+
+    /// @dev Permanent: the node, the account and the ERC-8004 agentId are never cleared.
+    function _block(Agent storage a) internal {
+        blockedNode[a.node] = true;
+        blockedAccount[a.account] = true;
+        blockedAgentId[a.agentId] = true;
+        emit AgentBlocked(a.node);
     }
 
     // ------------------------------------------------------------------ snapshots
@@ -542,6 +567,7 @@ contract NametagHook is BaseHook {
     function quote(bytes32 node, uint256 amount0) external view returns (Tier tier, uint24 fee) {
         uint256 idx = nodeToIdx[node];
         if (idx == 0 || !_agents[idx - 1].enrolled) return (Tier.ANON, feeAnon);
+        if (_isBlocked(_agents[idx - 1])) return (Tier.BLOCKED, 0);
         tier = _tierFor(_agents[idx - 1], amount0);
         fee = _feeOf(tier);
     }
