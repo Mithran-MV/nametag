@@ -200,3 +200,15 @@ Every finished module gets an independent, fresh-context review of its diff agai
   - [MINOR] HANDOFF named the server's env file path. Fixed in `b375763`; the path stays in earlier history, which is not rewritten.
   - Not fixed: commits within a task were pushed seconds apart (R2 bursts). Each is one small change with its own message; history is not rewritten.
 - Also found while verifying: the resolver deploy for a claim used 2,502,019 gas on live Sepolia, 7.6x the fork, near the 3M cap; the cap is 4M in `8f1a8c3`. A prize audit for the midpoint rerun asked for `payment-preference` and the ENSIP-25 link in `get_agent`: added in `f8d7d2c`.
+- Rule check (rule-checker, fresh context, at `08a004b`): ALL PASS.
+
+  | Rule | Status at module 4 |
+  |---|---|
+  | R1 public repo | secret and public-repo checks pass on 134 tracked files; `.env.example` present; README Quickstart, a keyless local run and the browser test |
+  | R2 commits | every commit `module-4:`, no trailers, working tree clean, HEAD equals origin/main |
+  | R3 review | this entry; all 13 cited hashes resolve |
+  | R4 core loop | PROOF: a swap at each tier with its LP fee, `AgentBlocked` and the refused swap; live, visitors pay the anonymous and the PROBATION fee from their own wallets |
+  | R5 real web3 | `npm run check:deployments`: 26 contract addresses with code on chain 11155111; no mocks outside tests (`MockUSDC` is the ENS registrar's own Sepolia payment token) |
+  | R6 scope | the live page serves the demo beats (no-wallet swap, refusal, visitor names, MCP); nothing outside SPEC |
+
+  Tests at `08a004b`: 116 local Solidity, 23 fork, 77 TypeScript, typecheck clean, 2 Playwright against the live page. The other sites on the founder's server answer with the same HTTP status as before module 4.
