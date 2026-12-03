@@ -99,7 +99,7 @@ No Rust or Go: no component has a measurable budget that TypeScript misses (ADR-
   One node per account (`nodeOf[account]`). Re-enrolling the same node with the same account keeps its record.
   - **Measured 2026-12-03 (docs/FACTS.md):** `UniversalResolverV2.resolve` answers `addr` for an ENSv2 name with an on-chain resolver by plain `eth_call`, with no CCIP-Read, for about 90k gas including the 21k base. Names whose resolver needs CCIP-Read cannot enroll.
 - **`refresh(bytes32 node)`** is permissionless (and `Locked()` inside a swap). It re-runs checks 2–5 with the stored name. On failure it unenrolls the node (`Unenrolled`). Blocked state is untouched.
-- **`checkpoint()`** is permissionless. It records the current block's open price if no swap has yet. The keeper calls it each block during the demo, so windows close even when nobody trades.
+- **`checkpoint()`** is permissionless (and `Locked()` inside a swap). It records the current block's open price if no swap has yet, then grades up to `K` entries, like a swap. The keeper calls it each block during the demo, so windows close and get graded even when nobody trades.
 - **`grade(uint256 max)`** is permissionless (and `Locked()` inside a swap). It grades up to `max` entries whose window has closed. It uses only recorded block-open prices, so calling it at a chosen moment changes nothing.
 - **Views:**
   - `agentOf(bytes32 node)`
@@ -252,7 +252,7 @@ The trade can be graded once that closing price exists.
 - **Both:** `graded += 1`, `pending0 -= amount0`, the score is clamped to `[FLOOR, scoreMax]`, and `Graded` is emitted.
 - If `score <= FLOOR`: mark the node, account and agentId blocked, and emit `AgentBlocked`.
 - Queued trades of an agent that is already blocked are dropped without grading: `pending0 -= amount0`, and the record stays as it was when the block happened.
-- If the window's snapshots have been overwritten in the ring buffer (grading lagged by more than `R` touched blocks), the entry is dropped ungraded: `GradeExpired`, `pending0 -= amount0`. With `K` per swap, the public `grade`, and the keeper's `checkpoint`, this should not happen in practice, and the tests cover it.
+- If the window's snapshots have been overwritten in the ring buffer (grading lagged by more than `R` touched blocks), the entry is dropped ungraded: `GradeExpired`, `pending0 -= amount0`, and `allowance0 -= min(allowance0, C × amount0)`, the same clawback as a toxic grade, with no score change. So flooding the queue to let a toxic trade expire still costs the agent its TRUSTED allowance. With `K` per swap and per `checkpoint`, and the public `grade`, this should not happen in practice, and the tests cover it.
 
 Why this resists manipulation:
 - Prices come only from block openings. Moving the price, grading and moving it back inside one transaction changes nothing.

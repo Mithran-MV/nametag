@@ -388,8 +388,11 @@ contract NametagHook is BaseHook {
             Pending memory e = _queue[h];
             Agent storage a = _agents[e.agentIdx];
             if (n - e.snapIdx > R) {
-                // The trade's snapshot has been overwritten: its window can no longer be read.
+                // The trade's snapshot has been overwritten: its window can no longer be read. No score
+                // change either way, but its volume is clawed back as if toxic, so letting trades expire
+                // (for example by flooding the queue) never keeps a TRUSTED allowance.
                 a.pending0 = _subFloor(a.pending0, e.amount0);
+                a.allowance0 = _subFloor(a.allowance0, uint256(e.amount0) * C);
                 emit GradeExpired(a.node);
             } else if (_isBlocked(a)) {
                 // Already blocked: its record is final. Release the pending volume only.
@@ -473,11 +476,13 @@ contract NametagHook is BaseHook {
 
     // ------------------------------------------------------------------ snapshots
 
-    /// @notice Records the current block's open price if nothing has touched the pool in this block yet.
-    ///         Permissionless; the keeper calls it each block so grading windows close without trades.
+    /// @notice Records the current block's open price if nothing has touched the pool in this block yet,
+    ///         then grades up to K queued trades, like a swap does. Permissionless; the keeper calls it each
+    ///         block, so windows close and trades are graded even when nobody trades.
     function checkpoint() external {
         _lock();
         _snapshot();
+        _grade(K);
         _unlock();
     }
 

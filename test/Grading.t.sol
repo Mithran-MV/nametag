@@ -32,18 +32,18 @@ contract GradingTest is NametagFixture {
         assertEq(hook.pendingCount(), 1);
 
         _nextBlock();
-        hook.checkpoint(); // first price after b+W: the closing price
-        assertEq(hook.grade(10), 1);
+        hook.checkpoint(); // first price after b+W: the closing price; checkpoint grades too
         assertEq(hook.pendingCount(), 0);
+        assertEq(hook.agentOf(STEADY).graded, 1);
     }
 
     function test_benignTradeRaisesScoreAndEarnsAllowance() public {
         _swap(steady, true, -int256(ONE), _id(STEADY));
-        _closeWindow();
+        _openWindow();
         // Allowance earned: amount0 / C = 1e18 / 10 = 1e17 token0 base units.
         vm.expectEmit(address(hook));
         emit Graded(STEADY, false, 1, 1, uint128(ONE / 10));
-        hook.grade(1);
+        _close();
 
         NametagHook.AgentInfo memory a = hook.agentOf(STEADY);
         assertEq(a.score, 1);
@@ -55,11 +55,14 @@ contract GradingTest is NametagFixture {
     function test_sellBeforeAPriceDropIsToxic() public {
         _swap(steady, true, -int256(ONE), _id(STEADY));
         _nextBlock();
-        _swap(mover, true, -int256(200 * ONE), ""); // price falls about 4%
-        _closeWindow();
+        _swap(mover, true, -int256(200 * ONE), ""); // block b+1: price falls about 4%
+        for (uint256 i; i < W - 1; ++i) {
+            _nextBlock(); // blocks b+2 .. b+W
+            hook.checkpoint();
+        }
         vm.expectEmit(address(hook));
         emit Graded(STEADY, true, -3, 1, 0);
-        hook.grade(1);
+        _close(); // block b+W+1: the closing price
         assertEq(hook.agentOf(STEADY).score, -3);
     }
 
@@ -97,9 +100,9 @@ contract GradingTest is NametagFixture {
     function test_aMoveAfterTheWindowIsNotCounted() public {
         _swap(steady, true, -int256(ONE), _id(STEADY));
         _rollBlocks(W + 1);
-        hook.checkpoint(); // closing price recorded at block b+W+1, before the dump
+        hook.checkpoint(); // closing price recorded at block b+W+1, before the dump; graded benign here
         _swap(mover, true, -int256(200 * ONE), "");
-        assertEq(hook.agentOf(STEADY).score, 1); // the mover's swap graded it, benign
+        assertEq(hook.agentOf(STEADY).score, 1);
     }
 
     /// The pool ends at the price a large buy pushed it to: its execution price was worse than where
@@ -127,14 +130,31 @@ contract GradingTest is NametagFixture {
     }
 
     function test_gradeIsPermissionlessAndStopsAtMax() public {
-        _swap(steady, true, -int256(ONE), _id(STEADY));
-        _swap(steady, true, -int256(ONE), _id(STEADY));
-        _closeWindow();
+        for (uint256 i; i < 5; ++i) {
+            _swap(steady, true, -int256(ONE), _id(STEADY));
+        }
+        _closeWindow(); // the closing checkpoint grades K = 3
+        assertEq(hook.pendingCount(), 2);
         vm.prank(stranger);
         assertEq(hook.grade(1), 1);
         assertEq(hook.pendingCount(), 1);
         assertEq(hook.grade(5), 1);
         assertEq(hook.grade(5), 0);
+    }
+
+    /// Review finding: with only checkpoints and no swaps, trades used to expire ungraded after R blocks.
+    function test_aQuietPoolStillGradesThroughCheckpoints() public {
+        _swap(steady, true, -int256(ONE), _id(STEADY));
+        _nextBlock();
+        _swap(mover, true, -int256(200 * ONE), "");
+        uint256 r = hook.params().R;
+        for (uint256 i; i < r + 10; ++i) {
+            _nextBlock();
+            hook.checkpoint();
+        }
+        NametagHook.AgentInfo memory a = hook.agentOf(STEADY);
+        assertEq(a.graded, 1);
+        assertEq(a.score, -3);
     }
 
     function test_gradingLaterChangesNothing() public {
@@ -146,22 +166,6 @@ contract GradingTest is NametagFixture {
         _nextBlock();
         _swap(mover, false, -int256(204 * ONE), "");
         assertEq(hook.agentOf(STEADY).score, -3);
-    }
-
-    function test_expiredWindowIsDroppedUngraded() public {
-        _swap(steady, true, -int256(ONE), _id(STEADY));
-        uint256 r = hook.params().R;
-        for (uint256 i; i < r; ++i) {
-            _nextBlock();
-            hook.checkpoint(); // checkpoints record prices but never grade
-        }
-        vm.expectEmit(address(hook));
-        emit GradeExpired(STEADY);
-        assertEq(hook.grade(1), 1);
-        NametagHook.AgentInfo memory a = hook.agentOf(STEADY);
-        assertEq(a.graded, 0);
-        assertEq(a.score, 0);
-        assertEq(a.pending0, 0);
     }
 
     // ---------------------------------------------------------------- score and allowance
@@ -226,10 +230,22 @@ contract GradingTest is NametagFixture {
     // ---------------------------------------------------------------- helpers
 
     /// Records W + 1 more block-open prices, so every trade queued so far has its closing price.
+    /// The last checkpoint grades up to K trades.
     function _closeWindow() internal {
-        for (uint256 i; i <= W; ++i) {
+        _openWindow();
+        _close();
+    }
+
+    /// Records W more block-open prices: the window of a trade from the starting block is still open.
+    function _openWindow() internal {
+        for (uint256 i; i < W; ++i) {
             _nextBlock();
             hook.checkpoint();
         }
+    }
+
+    function _close() internal {
+        _nextBlock();
+        hook.checkpoint();
     }
 }

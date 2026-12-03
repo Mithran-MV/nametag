@@ -29,9 +29,10 @@ contract BlockingTest is NametagFixture {
 
     function test_scoreAtFloorBlocksNodeAccountAndAgentIdForever() public {
         _queueToxicSells(2);
+        _nextBlock();
         vm.expectEmit(address(hook));
         emit AgentBlocked(STEADY);
-        hook.grade(10);
+        hook.checkpoint(); // the closing price: grades both
 
         NametagHook.AgentInfo memory a = hook.agentOf(STEADY);
         assertEq(a.score, -6);
@@ -73,8 +74,10 @@ contract BlockingTest is NametagFixture {
         _queueToxicSells(2); // graded by nobody yet
         assertEq(hook.pendingCount(), 2);
 
-        // The agent's own next swap grades both trades (K = 3), which blocks it. That swap is priced
-        // ANON instead of reverting, so the block is not undone, and it is not queued.
+        // The agent's own next swap, in the next block, records the closing price and grades both
+        // trades (K = 3), which blocks it. That swap is priced ANON instead of reverting, so the block
+        // is not undone, and it is not queued.
+        _nextBlock();
         vm.recordLogs();
         _swap(steady, true, -int256(ONE), _id(STEADY));
         Vm.Log[] memory logs = vm.getRecordedLogs();
@@ -99,14 +102,14 @@ contract BlockingTest is NametagFixture {
     /// never blocked. Trades below the minimum are not graded, so two toxic grades still block it.
     function test_dustCannotOffsetToxicGrades() public {
         _queueToxicSells(1);
-        hook.grade(10);
+        _closeAndGrade();
         assertEq(hook.agentOf(STEADY).score, -3);
         for (uint256 i; i < 3; ++i) {
             _swap(steady, false, -10, _id(STEADY));
             _swap(steady, false, -1e14, _id(STEADY));
         }
         _queueToxicSells(1);
-        hook.grade(10);
+        _closeAndGrade();
         assertTrue(hook.blockedNode(STEADY));
     }
 
@@ -154,7 +157,7 @@ contract BlockingTest is NametagFixture {
 
     function test_leftoverTradesOfABlockedAgentDoNotMoveItsRecord() public {
         _queueToxicSells(3);
-        hook.grade(10); // two toxic grades block it; the third entry is dropped
+        _closeAndGrade(); // two toxic grades block it; the third entry is dropped
         NametagHook.AgentInfo memory a = hook.agentOf(STEADY);
         assertEq(a.score, -6);
         assertEq(a.graded, 2);
@@ -165,7 +168,7 @@ contract BlockingTest is NametagFixture {
     function test_accountBlockedThroughAnOldNodeIsRefusedUnderItsNewNode() public {
         _queueToxicSells(2); // queued as STEADY
         hook.enrollForTest(SNIPER, steady, SNIPER_ID); // steady moves to a new node before grading
-        hook.grade(10); // STEADY's record is blocked, and with it the account
+        _closeAndGrade(); // STEADY's record is blocked, and with it the account
         assertTrue(hook.blockedAccount(steady));
         vm.expectRevert(
             _hookRevert(IHooks.beforeSwap.selector, abi.encodeWithSelector(NametagErrors.AgentBlocked.selector, SNIPER))
@@ -175,8 +178,8 @@ contract BlockingTest is NametagFixture {
 
     // ---------------------------------------------------------------- helpers
 
-    /// `n` small toxic sells by steady in this block, then a 4% drop and enough block-open prices to
-    /// close their window. Nothing is graded yet.
+    /// `n` small toxic sells by steady in block b, a 4% drop in block b+1, and block-open prices up to
+    /// block b+W. Their windows close at the next block's first price. Nothing is graded yet.
     function _queueToxicSells(uint256 n) internal {
         for (uint256 i; i < n; ++i) {
             _swap(steady, true, -int256(ONE / 100), _id(STEADY));
@@ -184,16 +187,22 @@ contract BlockingTest is NametagFixture {
         _nextBlock();
         hook.checkpoint();
         _swap(mover, true, -int256(200 * ONE), ""); // grades nothing: the windows are still open
-        for (uint256 i; i < W; ++i) {
+        for (uint256 i; i < W - 1; ++i) {
             _nextBlock();
             hook.checkpoint();
         }
         assertEq(hook.pendingCount(), n);
     }
 
+    function _closeAndGrade() internal {
+        _nextBlock();
+        hook.checkpoint();
+        hook.grade(100);
+    }
+
     function _block() internal {
         _queueToxicSells(2);
-        hook.grade(10);
+        _closeAndGrade();
         assertTrue(hook.blockedNode(STEADY));
     }
 
