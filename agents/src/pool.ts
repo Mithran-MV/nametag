@@ -16,7 +16,7 @@ import {
 } from "viem";
 
 import { readDeployments, type Pool } from "../../ens/src/deployments.ts";
-import { publicClient, walletFor } from "../../ens/src/env.ts";
+import { MAX_GAS_PRICE, publicClient, walletFor } from "../../ens/src/env.ts";
 import { checkCaps, recordUse, type Label } from "./caps.ts";
 
 export const d = readDeployments();
@@ -143,8 +143,8 @@ export function withMargin(estimate: bigint): bigint {
   return estimate + estimate / 5n + 600_000n;
 }
 
-/** No transaction pays more than this per gas: it is checked before sending and set as `maxFeePerGas`. */
-export const MAX_GAS_PRICE = 2_000_000_000n; // 2 gwei
+/** No transaction pays more than this per gas (env.ts): checked before sending, set as `maxFeePerGas`. */
+export { MAX_GAS_PRICE };
 /** The largest price move a swap may accept, in basis points. */
 export const MAX_LIMIT_BPS = 500;
 

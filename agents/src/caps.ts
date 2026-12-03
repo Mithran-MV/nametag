@@ -17,8 +17,10 @@ export const CAPS: Record<Label, Cap> = {
   anon: { perSwap: 500_000_000n, swapsPerDay: 300, perDay: 50_000_000_000n }, // 500 / 50,000 ntUSD
 };
 
-// Only the test runner (which sets NODE_TEST_CONTEXT) may count in a scratch directory: anywhere else the
-// real counters apply, so no environment variable can start an agent's day at zero.
+// Only the test runner (which sets NODE_TEST_CONTEXT) is meant to count in a scratch directory. Both are
+// ordinary environment variables, and the counters are a local file, so whoever runs the agents can
+// reset them either way. The caps stop a bug or a runaway loop, not the operator; the hard bound on what
+// an agent can lose is what fund.ts sends it.
 const dir = process.env.NODE_TEST_CONTEXT && process.env.NAMETAG_STATE_DIR ? `${process.env.NAMETAG_STATE_DIR.replace(/\/$/, "")}/` : fileURLToPath(new URL("../.state/", import.meta.url));
 const file = `${dir}usage.json`;
 
