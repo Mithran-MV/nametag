@@ -3,7 +3,10 @@
  *  - Each new block, while trades are queued, it calls `checkpoint()`, which records the block-open price
  *    and grades the trades whose window has closed.
  *  - On `Graded`, it writes `nametag.score = "<score>/<graded>"` to the agent's ENS record, for names
- *    under our parent name (the only resolver it can write to).
+ *    under our parent name: on our resolver for the fleet, on a visitor's own resolver for a visitor name
+ *    (ADR-0006), which grants it setText when the page creates it. A visitor name is written only while its
+ *    resolver is the one the page created (no one can upgrade that one), at most VISITOR_WRITES_PER_NAME a
+ *    day per name and VISITOR_WRITES_PER_DAY in all, and every score write has a gas ceiling.
  *  - On `AgentBlocked` for a fleet agent, it prunes the agent's name: it clears the ENSIP-25 link and
  *    `agent-context`, then calls `refresh`, which unenrolls it. The block itself is permanent in the hook.
  *
@@ -19,17 +22,23 @@
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { hexToString, namehash, parseAbi, parseEventLogs, type Hash, type Hex } from "viem";
+import { hexToString, labelhash, namehash, parseAbi, parseEventLogs, type Hash, type Hex } from "viem";
 
 import { dnsEncode } from "../../ens/src/dns.ts";
 import { fleetKey, publicClient, redact, walletFor } from "../../ens/src/env.ts";
 import { registrationKey } from "../../ens/src/interop.ts";
 import { holdKey } from "../../ens/src/lock.ts";
 import { readsBack, resolveText } from "../../ens/src/records.ts";
+import { visitorSalt } from "../../ens/src/visitor.ts";
 import { d, hookAbi, MAX_GAS_PRICE, pool, withMargin } from "../../agents/src/pool.ts";
 
 const MAX_TX_PER_DAY = 3_000;
 const MAX_TRIES = 5; // per score write or prune, then it is dropped with a log line
+/** A score write measured 54,037 gas; a first write of a key about 153k (docs/notes/ensv2-writes.md). */
+const SCORE_GAS_REFUSE = 300_000n; // an estimate above this is refused
+const SCORE_GAS_MAX = 400_000n; // the most a score write is sent with
+const VISITOR_WRITES_PER_NAME = 12; // a day, per visitor name
+const VISITOR_WRITES_PER_DAY = 200; // a day, all visitor names together
 const REFRESH_GAS = 2_100_000n; // the hook needs REFRESH_MIN_GAS = 2,000,000 left (SPEC section 3)
 const RECEIPT_TIMEOUT_MS = 120_000;
 const POLL_MS = 3_000;
@@ -38,6 +47,11 @@ const OVERLAP = 12n; // blocks read again each pass, in case a lagging node answ
 
 const resolverAbi = parseAbi(["function setText(bytes name, string key, string value)"]);
 const identityAbi = parseAbi(["function getMetadata(uint256 agentId, string metadataKey) view returns (bytes)"]);
+const subregistryAbi = parseAbi(["function getResolver(string label) view returns (address)", "function getOwner(uint256 anyId) view returns (address)"]);
+const factoryAbi = parseAbi(["function predictProxyAddress(address deployer, uint256 salt) view returns (address)"]);
+const pageWallet = d.nametag?.accounts?.faucet; // creates visitors' resolvers (ADR-0006)
+/** EIP-1967 implementation slot: a visitor resolver must still run the ENS PermissionedResolver it was made with. */
+const IMPL_SLOT = "0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc";
 
 const keeper = walletFor(fleetKey("keeper"));
 const me = keeper.account.address;
@@ -51,16 +65,26 @@ const cursorFile = `${stateDir}cursor.json`;
 const logFile = `${stateDir}writes.jsonl`;
 const droppedFile = `${stateDir}dropped.json`; // items that failed MAX_TRIES times, retried on the next start
 
-function useTx(what: string) {
+/** Counts one transaction against the daily cap, and for a visitor's name against its own caps too. */
+function useTx(what: string, visitorNode?: Hex) {
   const day = new Date().toISOString().slice(0, 10);
   const u: Record<string, number> = existsSync(usageFile) ? JSON.parse(readFileSync(usageFile, "utf8")) : {};
   if ((u[day] ?? 0) + 1 > MAX_TX_PER_DAY) throw new Error(`keeper daily transaction cap ${MAX_TX_PER_DAY} reached (${what})`);
+  const all = `${day}|visitors`;
+  const one = `${day}|${visitorNode}`;
+  if (visitorNode) {
+    if ((u[all] ?? 0) + 1 > VISITOR_WRITES_PER_DAY) throw new Error(`daily cap of ${VISITOR_WRITES_PER_DAY} visitor writes reached (${what})`);
+    if ((u[one] ?? 0) + 1 > VISITOR_WRITES_PER_NAME) throw new Error(`daily cap of ${VISITOR_WRITES_PER_NAME} writes for this name reached (${what})`);
+    u[all] = (u[all] ?? 0) + 1;
+    u[one] = (u[one] ?? 0) + 1;
+  }
   u[day] = (u[day] ?? 0) + 1;
+  for (const k of Object.keys(u)) if (k.slice(0, 10) < day) delete u[k]; // only today's counts matter
   mkdirSync(stateDir, { recursive: true });
   writeFileSync(usageFile, `${JSON.stringify(u)}\n`);
 }
 
-type Call = { address: Hex; abi: readonly unknown[]; functionName: string; args?: readonly unknown[]; gas?: bigint };
+type Call = { address: Hex; abi: readonly unknown[]; functionName: string; args?: readonly unknown[]; gas?: bigint; gasMax?: bigint; visitorNode?: Hex };
 
 /** A keeper transaction is still unconfirmed. Waiting for it is not a failed try. */
 class InFlight extends Error {}
@@ -78,9 +102,19 @@ async function send(what: string, call: Call) {
   await nothingInFlight();
   const gasPrice = await publicClient.getGasPrice();
   if (gasPrice > MAX_GAS_PRICE) throw new Error(`gas price ${gasPrice} wei is above the keeper's ceiling ${MAX_GAS_PRICE}`);
-  const gas = call.gas ?? withMargin(await publicClient.estimateContractGas({ ...call, account: keeper.account } as never));
-  useTx(what);
-  const hash: Hash = await keeper.writeContract({ ...(call as object), gas, maxFeePerGas: MAX_GAS_PRICE } as never);
+  const { gasMax, visitorNode, ...tx } = call;
+  let gas = tx.gas;
+  if (gas === undefined) {
+    const estimate = await publicClient.estimateContractGas({ ...tx, account: keeper.account } as never);
+    if (gasMax !== undefined) {
+      if (estimate > SCORE_GAS_REFUSE) throw new Error(`${what} would use ${estimate} gas, above the ${SCORE_GAS_REFUSE} a score write may`);
+      gas = estimate + estimate / 2n < gasMax ? estimate + estimate / 2n : gasMax;
+    } else {
+      gas = withMargin(estimate);
+    }
+  }
+  useTx(what, visitorNode);
+  const hash: Hash = await keeper.writeContract({ ...(tx as object), gas, maxFeePerGas: MAX_GAS_PRICE } as never);
   mkdirSync(stateDir, { recursive: true });
   writeFileSync(logFile, `${JSON.stringify({ what, hash, sent: new Date().toISOString() })}\n`, { flag: "a" });
   const r = await publicClient.waitForTransactionReceipt({ hash, timeout: RECEIPT_TIMEOUT_MS });
@@ -102,14 +136,43 @@ async function nameOf(node: Hex): Promise<string | undefined> {
   return name;
 }
 
+/**
+ * The resolver to write `name`'s score to: ours for a fleet name. For a visitor name (ADR-0006), only the resolver
+ * the page created for its owner, still running the ENS PermissionedResolver implementation, so a write costs what
+ * a PermissionedResolver `setText` costs. A name pointed at any other resolver, passed to a new owner, or whose
+ * resolver was upgraded, is not written: undefined.
+ */
+async function resolverOf(node: Hex, name: string): Promise<Hex | undefined> {
+  if (fleet.has(node)) return resolver;
+  const label = name.slice(0, -(parent.name.length + 1));
+  if (!label || label.includes(".") || !pageWallet) return undefined;
+  const [current, owner] = await Promise.all([
+    publicClient.readContract({ address: parent.subregistry!, abi: subregistryAbi, functionName: "getResolver", args: [label] }),
+    publicClient.readContract({ address: parent.subregistry!, abi: subregistryAbi, functionName: "getOwner", args: [BigInt(labelhash(label))] }),
+  ]);
+  const made = await publicClient.readContract({ address: d.ens.verifiableFactory, abi: factoryAbi, functionName: "predictProxyAddress", args: [pageWallet, visitorSalt(label, owner)] });
+  if (current.toLowerCase() !== made.toLowerCase()) return undefined;
+  const impl = (await publicClient.getStorageAt({ address: current, slot: IMPL_SLOT })) ?? "0x";
+  return `0x${impl.slice(-40)}`.toLowerCase() === d.ens.permissionedResolverImpl.toLowerCase() ? current : undefined;
+}
+
 /** Mirrors the hook's current score (not the event's, which may be stale by now). */
 async function writeScore(node: Hex) {
   const name = await nameOf(node);
   if (!name) return console.log(`  ${node} is not a name under ${parent.name}; its score is not mirrored`);
+  const target = await resolverOf(node, name);
+  if (!target) return console.log(`  ${name} is not on the resolver the page created for it; its score is not mirrored`);
   const a = await publicClient.readContract({ address: pool.hook, abi: hookAbi, functionName: "agentOf", args: [node] });
   const value = `${a.score}/${a.graded}`;
   if ((await resolveText(name, "nametag.score")) === value) return;
-  await send(`${name} nametag.score = ${value}`, { address: resolver, abi: resolverAbi, functionName: "setText", args: [dnsEncode(name), "nametag.score", value] });
+  await send(`${name} nametag.score = ${value}`, {
+    address: target,
+    abi: resolverAbi,
+    functionName: "setText",
+    args: [dnsEncode(name), "nametag.score", value],
+    gasMax: SCORE_GAS_MAX,
+    visitorNode: fleet.has(node) ? undefined : node,
+  });
   if (!(await readsBack(() => resolveText(name, "nametag.score"), value))) throw new Error(`${name} nametag.score does not read ${value} after the write`);
 }
 
