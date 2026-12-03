@@ -209,14 +209,20 @@ async function setUpParent(d: Deployments, label: string) {
 
 // ---------------------------------------------------------------- 4. agents
 
+/** Labels of keys that are not fleet agents (the keeper, the page's faucet, the demo's price mover and anonymous trader). */
+const NOT_AGENTS = ["deployer", "keeper", "faucet", "mover", "anon"];
+
 const agentOfAbi = parseAbi(["function agentOf(bytes32 node) view returns ((address account, uint256 agentId, bool enrolled, bool blocked, int32 score, uint32 graded, uint128 allowance0, uint128 pending0))"]);
 
 async function setUpAgent(d: Deployments, parent: { name: string; resolver: Address; subregistry: Address }, label: string) {
   const name = `${label}.${parent.name}`;
-  // A blocked agent's name was pruned by the keeper. Writing its records again would undo that.
+  // A blocked agent's name was pruned by the keeper. Writing its records again would undo that, so it is
+  // skipped before any key signs anything; its entry in the deployments file stays as it is.
   const hook = d.nametag?.pool?.hook as Address | undefined;
   if (hook && (await publicClient.readContract({ address: hook, abi: agentOfAbi, functionName: "agentOf", args: [namehash(name)] })).blocked) {
-    throw new Error(`${name} is blocked in the hook; its name stays pruned, so it is not set up again`);
+    if (!d.nametag?.agents?.[label]) throw new Error(`${name} is blocked in the hook but not in deployments/sepolia.json`);
+    console.log(`agent ${name}: blocked in the hook, so its pruned name is left as it is`);
+    return null;
   }
   const wallet = walletFor(fleetKey(label));
   const account = wallet.account.address;
@@ -390,10 +396,19 @@ async function keeperOnly() {
 async function main() {
   // `npm run ens:setup --keeper` (no `--`) would hand npm the flag and run the full setup: refuse it.
   if (process.env.npm_config_keeper !== undefined) throw new Error("use `npm run ens:setup -- --keeper` (with the --)");
-  const flags = process.argv.slice(2).filter((a) => a.startsWith("-"));
+  const args = process.argv.slice(2);
+  const flags = args.filter((a) => a.startsWith("-"));
   if (flags.some((f) => f !== "--keeper")) throw new Error(`unknown option ${flags.find((f) => f !== "--keeper")}`);
-  if (flags.length) return keeperOnly();
-  const labels = process.argv.slice(2).length ? process.argv.slice(2) : ["steady"];
+  if (flags.length) {
+    if (args.length !== 1) throw new Error("--keeper takes no other arguments");
+    return keeperOnly();
+  }
+  const labels = args.length ? args : ["steady"];
+  // These keys are not fleet agents. Setting one up as an agent would sign with it from this machine while the
+  // server uses it (two writers on one nonce sequence) and give the keeper a setter role for its ENSIP-25 key.
+  for (const l of labels) {
+    if (NOT_AGENTS.includes(l) || !/^[a-z0-9][a-z0-9-]*$/.test(l)) throw new Error(`${l} is not a fleet agent label`);
+  }
   // It signs with the deployer key and, once each, with each agent's key (its ERC-8004 entry).
   for (const l of ["deployer", ...labels]) holdKey(l);
   const d = readDeployments();
@@ -411,6 +426,7 @@ async function main() {
 
   for (const agentLabel of labels) {
     const agent = await setUpAgent(d, parent, agentLabel);
+    if (!agent) continue;
     d.nametag.agents = { ...(d.nametag.agents ?? {}), [agentLabel]: agent };
     writeDeployments(d);
   }
