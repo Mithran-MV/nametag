@@ -224,13 +224,15 @@ struct Agent {                 // index i in agents[]; nodeToIdx[node] = i + 1
 mapping(bytes32 => bool) blockedNode;  mapping(address => bool) blockedAccount;  mapping(uint256 => bool) blockedAgentId;   // never cleared
 mapping(address => bytes32) nodeOf;
 
-struct Pending { uint32 agentIdx; bool zeroForOne; uint64 blockNumber; uint128 amount0; }  // slot 1 (29 bytes)
+struct Pending { uint32 agentIdx; bool zeroForOne; uint64 snapIdx; uint128 amount0; }      // slot 1 (29 bytes)
 mapping(uint256 => Pending) queue; mapping(uint256 => uint128) queueAmount1;                  // slot 2
 uint256 head; uint256 tail;                                                                   // FIFO
 
 struct Snap { uint64 blockNumber; uint160 sqrtPriceX96; }   // one slot
 Snap[R] snaps; uint256 snapCount;                           // ring buffer of block-open prices
 ```
+
+`snapIdx` is the index of the snapshot of the trade's own block (`snapCount - 1` in `afterSwap`, since `beforeSwap` has just recorded it). The trade's block number is read from that snapshot, the window starts at the next one, and the entry has expired exactly when `snapCount - snapIdx > R`.
 
 `amount0` and `amount1` are the absolute values of `delta.amount0()` and `delta.amount1()` in `afterSwap`. They are the token0 and token1 base units actually traded, fees included. This holds for both directions and for exact-in and exact-out swaps.
 

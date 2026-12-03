@@ -4,6 +4,7 @@ pragma solidity 0.8.30;
 import {BaseHook} from "@openzeppelin/uniswap-hooks/src/base/BaseHook.sol";
 import {IHooks} from "v4-core/src/interfaces/IHooks.sol";
 import {IPoolManager} from "v4-core/src/interfaces/IPoolManager.sol";
+import {IMsgSender} from "v4-periphery/src/interfaces/IMsgSender.sol";
 import {Hooks} from "v4-core/src/libraries/Hooks.sol";
 import {LPFeeLibrary} from "v4-core/src/libraries/LPFeeLibrary.sol";
 import {PoolKey} from "v4-core/src/types/PoolKey.sol";
@@ -63,6 +64,15 @@ contract NametagHook is BaseHook {
         bytes dnsName; // for refresh() (module 2)
     }
 
+    /// @dev A queued agent trade. One slot (29 bytes). Its token1 amount lives in `_queueAmount1`.
+    ///      `snapIdx` is the index of the snapshot of the trade's own block; the grading window starts after it.
+    struct Pending {
+        uint32 agentIdx;
+        bool zeroForOne;
+        uint64 snapIdx;
+        uint128 amount0;
+    }
+
     /// @notice A block-open price. One slot.
     struct Snap {
         uint64 blockNumber;
@@ -92,6 +102,8 @@ contract NametagHook is BaseHook {
 
     event Enrolled(bytes32 indexed node, address indexed account, uint256 agentId);
     event Unenrolled(bytes32 indexed node);
+    /// @notice `node == 0` means the swap was priced anonymously.
+    event SwapPriced(bytes32 indexed node, uint8 tier, uint24 fee, uint128 amount0);
 
     // ------------------------------------------------------------------ immutables
 
@@ -135,6 +147,17 @@ contract NametagHook is BaseHook {
     mapping(uint256 slot => Snap) internal _snaps;
     /// @notice Number of snapshots ever recorded.
     uint256 public snapCount;
+
+    /// @dev FIFO of agent trades waiting for their window to close: entries [head, tail).
+    mapping(uint256 i => Pending) internal _queue;
+    mapping(uint256 i => uint128) internal _queueAmount1;
+    uint256 public head;
+    uint256 public tail;
+
+    // Swap context, passed from beforeSwap to afterSwap of the same swap.
+    uint256 private transient _ctxAgent; // agent index + 1, or 0 when the swap is priced ANON
+    uint8 private transient _ctxTier;
+    uint24 private transient _ctxFee;
 
     // ------------------------------------------------------------------ constructor
 
@@ -227,21 +250,74 @@ contract NametagHook is BaseHook {
 
     // ------------------------------------------------------------------ swap callbacks
 
-    function _beforeSwap(address, PoolKey calldata, SwapParams calldata, bytes calldata)
+    function _beforeSwap(address sender, PoolKey calldata, SwapParams calldata, bytes calldata hookData)
         internal
         override
         returns (bytes4, BeforeSwapDelta, uint24)
     {
         _snapshot();
-        return (IHooks.beforeSwap.selector, BeforeSwapDeltaLibrary.ZERO_DELTA, feeAnon | LPFeeLibrary.OVERRIDE_FEE_FLAG);
+
+        uint256 idx = _identify(hookData, sender);
+        Tier tier = Tier.ANON;
+        if (idx != 0) tier = _tierFor(_agents[idx - 1]);
+        uint24 fee = _feeOf(tier);
+
+        _ctxAgent = idx;
+        _ctxTier = uint8(tier);
+        _ctxFee = fee;
+        return (IHooks.beforeSwap.selector, BeforeSwapDeltaLibrary.ZERO_DELTA, fee | LPFeeLibrary.OVERRIDE_FEE_FLAG);
     }
 
-    function _afterSwap(address, PoolKey calldata, SwapParams calldata, BalanceDelta, bytes calldata)
+    function _afterSwap(address, PoolKey calldata, SwapParams calldata params, BalanceDelta delta, bytes calldata)
         internal
         override
         returns (bytes4, int128)
     {
+        uint256 idx = _ctxAgent;
+        uint128 amount0 = _abs(delta.amount0());
+        uint128 amount1 = _abs(delta.amount1());
+        emit SwapPriced(idx == 0 ? bytes32(0) : _agents[idx - 1].node, _ctxTier, _ctxFee, amount0);
+
+        // A trade with no amount on either side carries no price: nothing to grade.
+        if (idx != 0 && amount0 != 0 && amount1 != 0) {
+            uint256 t = tail;
+            _queue[t] = Pending({
+                agentIdx: uint32(idx - 1),
+                zeroForOne: params.zeroForOne,
+                snapIdx: uint64(snapCount - 1),
+                amount0: amount0
+            });
+            _queueAmount1[t] = amount1;
+            tail = t + 1;
+            Agent storage a = _agents[idx - 1];
+            a.pending0 = _addCapped(a.pending0, amount0);
+        }
         return (IHooks.afterSwap.selector, 0);
+    }
+
+    /// @dev Returns the agent index + 1 when the identity applies (SPEC section 4, "Who is swapping"),
+    ///      else 0. The only external call is `msgSender()` on an immutable allowlisted router, made
+    ///      only for an enrolled node.
+    function _identify(bytes calldata hookData, address sender) internal view returns (uint256) {
+        if (hookData.length < 32) return 0;
+        bytes32 node = bytes32(hookData[:32]);
+        uint256 idx = nodeToIdx[node];
+        if (idx == 0) return 0;
+        Agent storage a = _agents[idx - 1];
+        if (!a.enrolled) return 0;
+        address submitter = isRouter[sender] ? IMsgSender(sender).msgSender() : tx.origin;
+        return a.account == submitter ? idx : 0;
+    }
+
+    function _tierFor(Agent storage a) internal view returns (Tier) {
+        if (a.graded < M) return Tier.PROBATION;
+        return Tier.VERIFIED;
+    }
+
+    function _feeOf(Tier tier) internal view returns (uint24) {
+        if (tier == Tier.TRUSTED) return feeTrusted;
+        if (tier == Tier.PROBATION || tier == Tier.VERIFIED) return feeBase;
+        return feeAnon;
     }
 
     // ------------------------------------------------------------------ snapshots
@@ -359,7 +435,36 @@ contract NametagHook is BaseHook {
         return _snaps[i % R];
     }
 
+    /// @notice The tier and fee an enrolled node's own account would pay now for a swap of `amount0`
+    ///         token0 base units. A node that is not enrolled quotes ANON.
+    function quote(bytes32 node, uint256 amount0) external view returns (Tier tier, uint24 fee) {
+        amount0;
+        uint256 idx = nodeToIdx[node];
+        if (idx == 0 || !_agents[idx - 1].enrolled) return (Tier.ANON, feeAnon);
+        tier = _tierFor(_agents[idx - 1]);
+        fee = _feeOf(tier);
+    }
+
+    function pendingCount() external view returns (uint256) {
+        return tail - head;
+    }
+
     function _isBlocked(Agent storage a) internal view returns (bool) {
         return blockedNode[a.node] || blockedAccount[a.account] || blockedAgentId[a.agentId];
+    }
+
+    // ------------------------------------------------------------------ math helpers
+
+    function _abs(int128 x) internal pure returns (uint128) {
+        return x < 0 ? uint128(uint256(-int256(x))) : uint128(x);
+    }
+
+    function _addCapped(uint128 a, uint256 b) internal pure returns (uint128) {
+        uint256 sum = uint256(a) + b;
+        return sum > type(uint128).max ? type(uint128).max : uint128(sum);
+    }
+
+    function _subFloor(uint128 a, uint256 b) internal pure returns (uint128) {
+        return b >= a ? 0 : uint128(a - b);
     }
 }
