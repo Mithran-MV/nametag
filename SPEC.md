@@ -118,6 +118,7 @@ No Rust or Go: no component has a measurable budget that TypeScript misses (ADR-
 
 **`TestToken`** (two instances, both labelled stand-ins)
 - ntUSD (6 decimals) and ntETH (18 decimals). OpenZeppelin ERC-20 with a public `mint(address to)` that sends a fixed faucet amount. Each address can claim at most once per 24 hours.
+- The constructor mints a fixed initial supply to the deployer, for the project's seeded LP position (a labelled stand-in, section 6). Reverts `TooSoon(uint256 nextAt)` on a second claim within 24 hours.
 
 ### Off-chain (TypeScript, Node, viem; `@ensdomains/ensjs` 5.4.0 for ENSv2 writes, per docs/notes/ens-agents.md)
 
