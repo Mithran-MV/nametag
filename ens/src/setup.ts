@@ -1,6 +1,10 @@
 /**
  * Sets up Nametag's ENS identities on Sepolia ENSv2 (SPEC section 3, "ens/"). Idempotent: every step
- * reads chain state first and only writes what is missing, so a rerun never repeats a payment.
+ * reads chain state first and only writes what is missing. So that a rerun after a crash or a receipt
+ * timeout never repeats a payment, a top-up or a registration, it also:
+ *  - stops if the deployer or the agent has a transaction still pending; rerun once it has landed
+ *  - saves each agent's ERC-8004 id to the deployments file as soon as it exists
+ *  - refuses to register an agent whose account already holds an ERC-8004 entry that was never saved
  *
  *  1. Register the parent `.eth` name to the deployer: commit-reveal through the ETHRegistrar, fee paid
  *     in the registrar's MockUSDC (free to mint).
@@ -64,6 +68,16 @@ async function mined(what: string, hash: Hash) {
   if (r.blockNumber > lastBlock) lastBlock = r.blockNumber;
   console.log(`  ${what}: ${hash} (block ${r.blockNumber})`);
   return r;
+}
+
+/** Stops if `who` has sent a transaction that is not yet mined: its outcome is unknown, so nothing may
+ *  be sent again until it lands (AGENTS.md, money safety). */
+async function nothingPending(who: string, address: Address) {
+  const [latest, pending] = await Promise.all([
+    publicClient.getTransactionCount({ address, blockTag: "latest" }),
+    publicClient.getTransactionCount({ address, blockTag: "pending" }),
+  ]);
+  if (pending !== latest) throw new Error(`${who} ${address} has ${pending - latest} transaction(s) pending; rerun once they are mined`);
 }
 
 async function hasCode(a: Address) {
@@ -213,6 +227,8 @@ async function setUpAgent(d: Deployments, parent: { name: string; resolver: Addr
   const wallet = walletFor(agentKey(deployerKey(), label));
   const account = wallet.account.address;
   console.log(`agent ${name} -> account ${account}`);
+  await nothingPending("deployer", me);
+  await nothingPending(`agent ${label}`, account);
 
   if ((await publicClient.getBalance({ address: account })) < AGENT_GAS_FLOOR) {
     await mined(`send ${AGENT_GAS_TOP_UP} wei of Sepolia ETH for gas`, await deployer.sendTransaction({ to: account, value: AGENT_GAS_TOP_UP }));
@@ -225,6 +241,10 @@ async function setUpAgent(d: Deployments, parent: { name: string; resolver: Addr
     if (owner !== account) agentId = undefined;
   }
   if (agentId === undefined) {
+    const held = await publicClient.readContract({ address: d.erc8004.identityRegistry, abi: identityRegistryAbi, functionName: "balanceOf", args: [account] });
+    if (held !== 0n) {
+      throw new Error(`${account} already holds ${held} ERC-8004 entr${held === 1n ? "y" : "ies"} not saved for ${label}; put its agentId in deployments/sepolia.json (nametag.agents.${label}.agentId) and rerun`);
+    }
     const card = { type: "https://eips.ethereum.org/EIPS/eip-8004#registration-v1", name, description: `Nametag demo agent: ${ROLES[label] ?? "fleet agent"}`, endpoints: [{ name: "ENS", endpoint: name }, { name: "MCP", endpoint: `${LIVE_URL}/mcp` }] };
     const agentURI = `data:application/json;base64,${Buffer.from(JSON.stringify(card)).toString("base64")}`;
     const r = await mined(
@@ -234,6 +254,9 @@ async function setUpAgent(d: Deployments, parent: { name: string; resolver: Addr
     const [ev] = parseEventLogs({ abi: identityRegistryAbi, eventName: "Registered", logs: r.logs });
     if (!ev || ev.args.owner !== account) throw new Error("no Registered event for the agent");
     agentId = ev.args.agentId;
+    // Save it now: if a later step fails, the rerun must find this entry, not register a second one.
+    d.nametag!.agents = { ...(d.nametag!.agents ?? {}), [label]: { name, account, agentId: agentId.toString(), setupBlock: r.blockNumber.toString() } };
+    writeDeployments(d);
   }
   console.log(`  ERC-8004 agentId ${agentId}`);
 
@@ -267,7 +290,10 @@ async function setUpAgent(d: Deployments, parent: { name: string; resolver: Addr
   if (back !== stringToHex(name)) throw new Error(`agentId ${agentId} metadata ens is ${back}`);
   console.log(`  ${name} resolves to ${account}; ENSIP-25 and ERC-8004 links both ways: ok`);
 
-  return { name, account, agentId: agentId.toString(), setupBlock: (lastBlock || (await publicClient.getBlockNumber())).toString() };
+  // The block of the last write to this agent; a rerun that wrote nothing keeps the saved one.
+  const saved = d.nametag?.agents?.[label]?.setupBlock;
+  const setupBlock = lastBlock ? lastBlock.toString() : (saved ?? (await publicClient.getBlockNumber()).toString());
+  return { name, account, agentId: agentId.toString(), setupBlock };
 }
 
 // ---------------------------------------------------------------- main
@@ -277,6 +303,7 @@ async function main() {
   const d = readDeployments();
   if ((await publicClient.getChainId()) !== d.chainId) throw new Error("RPC is not Sepolia");
   console.log(`deployer ${me}`);
+  await nothingPending("deployer", me);
 
   const label = d.nametag?.parent?.label ?? (await chooseParent(d));
   if (label !== PARENT_LABELS[0]) console.log(`NOTE: parent is ${label}.eth, a fallback; record it in an ADR`);

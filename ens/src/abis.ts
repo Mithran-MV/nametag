@@ -39,6 +39,7 @@ export const permissionedResolverAbi = parseAbi([
 export const identityRegistryAbi = parseAbi([
   "function register(string agentURI, (string metadataKey, bytes metadataValue)[] metadata) returns (uint256 agentId)",
   "function ownerOf(uint256 agentId) view returns (address)",
+  "function balanceOf(address owner) view returns (uint256)",
   "function getMetadata(uint256 agentId, string metadataKey) view returns (bytes)",
   "event Registered(uint256 indexed agentId, string agentURI, address indexed owner)",
 ]);
