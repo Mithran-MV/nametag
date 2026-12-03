@@ -124,3 +124,31 @@ Every finished module gets an independent, fresh-context review of its diff agai
   | R4 core loop | identity half done: `enroll` and `refresh` tested against the real Sepolia name, Universal Resolver and ERC-8004 registry; fee tiers, the `AgentBlocked` revert and the ENS score mirror on Sepolia are module 3 |
   | R5 real web3 | no mocks in `src/` or `ens/src/`; no hardcoded addresses; test doubles in `test/utils/` labelled in the README; deployment addresses have code on Sepolia |
   | R6 scope | Uniswap v4, ENS and ERC-8004 only; nothing outside BUILD_PLAN module 2 |
+
+### module-3: Sepolia deploy (2026-12-04)
+- Commits reviewed: `321a30f`..`d95d03b` (deploy script, fleet setup, agent runner, keeper, PROOF links), by two fresh-context reviews: a hostile review against SPEC.md and the project rules, and a money-path review. The hostile reviewer also checked on chain, read-only: all 18 PROOF transactions have the status PROOF gives (the refused swap is status 0, the rest 1); `Swap.fee` matches `SwapPriced` for the ANON, VERIFIED and TRUSTED swaps; the refresh emits `Unenrolled(sniper)`; the deployed parameters match SPEC section 4.
+- Money review (1 blocking, 11 should-fix):
+  - [BLOCKING] One failing score write stopped every later keeper pass, checkpoints included, while the process looked healthy. Fixed in `d353673`: each score and prune is retried on its own (5 tries), the checkpoint runs in its own step, and only names under the parent are mirrored.
+  - The keeper re-sent after a receipt timeout without looking the first transaction up. Fixed in `d353673`: nothing is sent while a keeper transaction is pending.
+  - A reverted write counted as done, so a failed prune was dropped. Fixed in `d353673`: a reverted receipt throws, and the prune re-reads the records and `agentOf` after `refresh`.
+  - Events already read were lost on restart. Fixed in `d353673` (a saved cursor and a fleet reconcile on start) and `c59a39a` (with no cursor, it starts at the pool's deploy block).
+  - The fee ceiling was checked, not enforced. Fixed in `af390d7` and `d353673`: `maxFeePerGas` on every write.
+  - The caps could be reset by `NAMETAG_STATE_DIR` and missed a send that errored after broadcast. Fixed in `af390d7`: the override works only under the test runner, and each swap is counted before it is sent.
+  - An exact-output swap's input was bounded only by an optional price limit. Fixed in `af390d7`: `limitBps` is required, at most 500.
+  - Two processes could sign with one key. Fixed in `e371ad9`: a pid lock file per key, shared by the runner, keeper, funding and setup.
+  - `fund.ts` did not check the mover and anon accounts, and setup granted roles to the derived keeper key rather than the one the keeper uses. Fixed in `af390d7` and `d353673`.
+  - The keeper's record roles cover every name on the resolver, and the deploy's approvals are unlimited. Stated in SPEC section 5 and PROOF in `207a47d` (see below).
+- Hostile review (0 critical, 7 major, 7 minor):
+  - [MAJOR] `broadcast/Deploy.s.sol/11155111/run-1796327959904.json` is the local-fork rehearsal filed under Sepolia's chain id. Its 8 receipts do not exist on Sepolia (checked: `eth_getTransactionByHash` returns null), so it reads as a second, conflicting deploy. Removing it is a deletion, so it waits for the founder's yes. Future rehearsals run on an anvil fork with `--chain-id 31337`, which is gitignored (`48eba01`).
+  - [MAJOR] The deploy script wrote `deployments/sepolia.json` from its simulation, even without `--broadcast`. Fixed in `48eba01`: it writes only when broadcasting, and `npm run check:deployments` confirms every contract address has code and the pool is initialized. Verified: a simulation printed "not written" and left the file unchanged; the check passes on 26 addresses.
+  - [MAJOR] PROOF implied a blocked agent cannot trade at all. It can still swap without its name, at the anonymous 1.00% fee (SPEC section 4). Stated in PROOF and the README in `1d2d6ae`.
+  - [MAJOR] The README said the keeper replaces blocked agents with a clone, which is not built. Reworded in `1d2d6ae`; the clone (`steady-2`) is now in BUILD_PLAN module 4's row and done-when, with the keeper on the server.
+  - [MAJOR] ×3: the keeper treated a reverted write as success, stalled on one failing item, and lost events on restart. Fixed in `d353673` and `c59a39a`, as in the money review.
+  - [MINOR] A lagging node can return an empty log list. Fixed in `c59a39a`: each pass reads the last 12 blocks again, deduplicated. Verified: a replay from the deploy block found all 10 events and sent nothing, because every score and prune was already done.
+  - [MINOR] "Exact match" on Sourcify (it reports `match`, since the build leaves out the metadata hash), and "TRUSTED with seven grades" (it was five). Fixed in `1d2d6ae`.
+  - [MINOR] SPEC section 5 said the keeper writes only `nametag.score`. Fixed in `207a47d`.
+  - [MINOR] A receipt timeout led to a re-send, and `recordUse` ran after the send. Fixed in `d353673` and `af390d7`.
+- Not fixed, and why:
+  - The deploy's unlimited approvals to Permit2 and the PositionManager stay. The script ran once and refuses to run again; changing it would make it differ from the recorded run. They cover only the deployer's own test tokens, and PositionManager settles only for the caller. Stated in PROOF.
+  - The keeper's roles are resolver-wide, because ENSv2 grants a record setter per key across every name on a resolver. Stated in SPEC section 5 and PROOF.
+  - Swap approvals to PoolSwapTest stay at ten times the need; PoolSwapTest settles only for `msg.sender`.
