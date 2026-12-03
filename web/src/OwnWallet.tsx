@@ -1,11 +1,13 @@
 import { useState } from "react";
-import { createPublicClient, createWalletClient, custom, parseEventLogs, type Address, type EIP1193Provider, type Hash } from "viem";
+import { encodeAbiParameters, parseEventLogs, type Address, type EIP1193Provider, type Hex } from "viem";
 import { sepolia } from "viem/chains";
 
 import { hookAbi, managerAbi, swapTestAbi, tokenAbi } from "../../agents/src/abi.ts";
 import { api, ApiError, follow, type Actions, type Job, type Status } from "./api.ts";
 import { Badge } from "./Badge.tsx";
 import { pct, short, tierName, units } from "./format.ts";
+import { OwnName, type SwapResult } from "./OwnName.tsx";
+import { makeClients, withMargin } from "./wallet.ts";
 
 declare global {
   interface Window {
@@ -16,17 +18,16 @@ declare global {
 const SIZE = 100_000_000n; // 100 ntUSD, 6 decimals
 const LIMIT_BPS = 200; // accept at most a 2% price move
 
-type Result = { hash: Hash; tier: keyof typeof tierName; fee: number; amountOut: bigint; lpFee: bigint };
-
 /**
- * A visitor's own swap, from their own wallet. They have no name tag here, so the hook prices them as
- * anonymous and the fee goes to the pool's LPs: a third party paying into the pool.
+ * A visitor's own swap, from their own wallet: anonymous at first, so the hook charges the anonymous fee and
+ * it goes to the pool's LPs, a third party paying into the pool. Then, with a name of their own (OwnName),
+ * the hook prices them by their own record.
  */
 export function OwnWallet({ status, actions }: { status?: Status; actions?: Actions }) {
   const [account, setAccount] = useState<Address>();
   const [faucetJob, setFaucetJob] = useState<Job>();
   const [phase, setPhase] = useState<string>();
-  const [result, setResult] = useState<Result>();
+  const [result, setResult] = useState<SwapResult>();
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
   const provider = typeof window === "undefined" ? undefined : window.ethereum;
@@ -34,8 +35,7 @@ export function OwnWallet({ status, actions }: { status?: Status; actions?: Acti
 
   function clients() {
     if (!provider) throw new Error("No browser wallet found.");
-    const transport = custom(provider);
-    return { wallet: createWalletClient({ chain: sepolia, transport }), pub: createPublicClient({ chain: sepolia, transport }) };
+    return makeClients(provider);
   }
 
   async function guard(what: () => Promise<void>) {
@@ -69,44 +69,50 @@ export function OwnWallet({ status, actions }: { status?: Status; actions?: Acti
       if (done.status === "failed") throw new Error(done.error ?? "The faucet could not send.");
     });
 
+  /** One 100 ntUSD swap from the visitor's wallet; `identity` is the node of an enrolled name, or none. */
+  async function swapAs(identity: Hex | undefined, say: (p?: string) => void): Promise<SwapResult> {
+    if (!account || !status) throw new Error("Connect a wallet first.");
+    const { wallet, pub } = clients();
+    if ((await wallet.getChainId()) !== sepolia.id) await wallet.switchChain({ id: sepolia.id });
+    const { poolKey, contracts } = status;
+    const have = await pub.readContract({ address: contracts.ntUSD, abi: tokenAbi, functionName: "balanceOf", args: [account] });
+    if (have < SIZE) throw new Error("This wallet holds less than 100 ntUSD. Get test tokens first.");
+    const allowance = await pub.readContract({ address: contracts.ntUSD, abi: tokenAbi, functionName: "allowance", args: [account, contracts.poolSwapTest] });
+    if (allowance < SIZE) {
+      say("Approve exactly 100 ntUSD for the swap router in your wallet.");
+      const hash = await wallet.writeContract({ account, address: contracts.ntUSD, abi: tokenAbi, functionName: "approve", args: [contracts.poolSwapTest, SIZE] });
+      say("Waiting for the approval to land.");
+      const r = await pub.waitForTransactionReceipt({ hash });
+      if (r.status !== "success") throw new Error(`The approval reverted: ${hash}`);
+    }
+    const sqrtPriceX96 = BigInt((await api.status()).pool.sqrtPriceX96);
+    const hookData = identity ? encodeAbiParameters([{ type: "bytes32" }], [identity]) : "0x";
+    const args = [
+      poolKey,
+      { zeroForOne: true, amountSpecified: -SIZE, sqrtPriceLimitX96: limitFor(sqrtPriceX96) },
+      { takeClaims: false, settleUsingBurn: false },
+      hookData,
+    ] as const;
+    // The hook may write the block's price snapshot and grade queued trades on this swap, which a bare
+    // estimate on the latest block does not see: the same margin the fleet uses (agents/src/pool.ts).
+    const estimate = await pub.estimateContractGas({ account, address: contracts.poolSwapTest, abi: swapTestAbi, functionName: "swap", args });
+    say("Confirm the swap in your wallet.");
+    const hash = await wallet.writeContract({ account, address: contracts.poolSwapTest, abi: swapTestAbi, functionName: "swap", args, gas: withMargin(estimate) });
+    say("Sent. Waiting for Sepolia to include it.");
+    const r = await pub.waitForTransactionReceipt({ hash });
+    if (r.status !== "success") throw new Error(`The swap reverted: ${hash}`);
+    const [priced] = parseEventLogs({ abi: hookAbi, eventName: "SwapPriced", logs: r.logs });
+    const [sw] = parseEventLogs({ abi: managerAbi, eventName: "Swap", logs: r.logs });
+    if (!priced || !sw) throw new Error(`No priced swap in ${hash}`);
+    const tier = (["ANON", "PROBATION", "VERIFIED", "TRUSTED", "BLOCKED"] as const)[priced.args.tier];
+    const amountIn = -sw.args.amount0;
+    say(undefined);
+    return { hash, tier, fee: priced.args.fee, amountOut: sw.args.amount1, lpFee: (amountIn * BigInt(priced.args.fee) + 999_999n) / 1_000_000n };
+  }
+
   const swap = () =>
     guard(async () => {
-      if (!account || !status) return;
-      const { wallet, pub } = clients();
-      if ((await wallet.getChainId()) !== sepolia.id) await wallet.switchChain({ id: sepolia.id });
-      const { poolKey, contracts } = status;
-      const have = await pub.readContract({ address: contracts.ntUSD, abi: tokenAbi, functionName: "balanceOf", args: [account] });
-      if (have < SIZE) throw new Error("This wallet holds less than 100 ntUSD. Get test tokens first.");
-      const allowance = await pub.readContract({ address: contracts.ntUSD, abi: tokenAbi, functionName: "allowance", args: [account, contracts.poolSwapTest] });
-      if (allowance < SIZE) {
-        setPhase("Approve exactly 100 ntUSD for the swap router in your wallet.");
-        const hash = await wallet.writeContract({ account, address: contracts.ntUSD, abi: tokenAbi, functionName: "approve", args: [contracts.poolSwapTest, SIZE] });
-        setPhase("Waiting for the approval to land.");
-        const r = await pub.waitForTransactionReceipt({ hash });
-        if (r.status !== "success") throw new Error(`The approval reverted: ${hash}`);
-      }
-      const sqrtPriceX96 = BigInt((await api.status()).pool.sqrtPriceX96);
-      const args = [
-        poolKey,
-        { zeroForOne: true, amountSpecified: -SIZE, sqrtPriceLimitX96: limitFor(sqrtPriceX96) },
-        { takeClaims: false, settleUsingBurn: false },
-        "0x",
-      ] as const;
-      // The hook may write the block's price snapshot and grade queued trades on this swap, which a bare
-      // estimate on the latest block does not see: the same margin the fleet uses (agents/src/pool.ts).
-      const estimate = await pub.estimateContractGas({ account, address: contracts.poolSwapTest, abi: swapTestAbi, functionName: "swap", args });
-      setPhase("Confirm the swap in your wallet.");
-      const hash = await wallet.writeContract({ account, address: contracts.poolSwapTest, abi: swapTestAbi, functionName: "swap", args, gas: estimate + estimate / 5n + 600_000n });
-      setPhase("Sent. Waiting for Sepolia to include it.");
-      const r = await pub.waitForTransactionReceipt({ hash });
-      if (r.status !== "success") throw new Error(`The swap reverted: ${hash}`);
-      const [priced] = parseEventLogs({ abi: hookAbi, eventName: "SwapPriced", logs: r.logs });
-      const [sw] = parseEventLogs({ abi: managerAbi, eventName: "Swap", logs: r.logs });
-      if (!priced || !sw) throw new Error(`No priced swap in ${hash}`);
-      const tier = (["ANON", "PROBATION", "VERIFIED", "TRUSTED", "BLOCKED"] as const)[priced.args.tier];
-      const amountIn = -sw.args.amount0;
-      setResult({ hash, tier, fee: priced.args.fee, amountOut: sw.args.amount1, lpFee: (amountIn * BigInt(priced.args.fee) + 999_999n) / 1_000_000n });
-      setPhase(undefined);
+      setResult(await swapAs(undefined, setPhase));
     });
 
   const faucet = actions?.faucet;
@@ -115,8 +121,8 @@ export function OwnWallet({ status, actions }: { status?: Status; actions?: Acti
       <div className="section-head">
         <h2 id="wallet-title">Swap from your own wallet</h2>
         <p>
-          You have no name tag on this pool, so the hook prices you as anonymous, and your fee goes to the pool's LPs. You need a browser wallet on Sepolia. The
-          test tokens are free.
+          With no name tag, the hook prices you as anonymous, and your fee goes to the pool's LPs. Claim a name of your own below and it prices you by your own
+          record instead. You need a browser wallet on Sepolia. The test tokens are free.
         </p>
       </div>
       <ol className="steps">
@@ -184,6 +190,7 @@ export function OwnWallet({ status, actions }: { status?: Status; actions?: Acti
           )}
         </li>
       </ol>
+      <OwnName account={account} status={status} actions={actions} busy={busy} guard={guard} clients={clients} swapAs={swapAs} />
       {error && (
         <p className="notice notice-error" role="alert">
           {error}

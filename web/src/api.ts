@@ -52,17 +52,20 @@ export type Actions = {
   demo: { size: { amount: string; decimals: number; token: string }; steady: DemoState; anon: DemoState; leftToday: number; yourLeftThisHour: number; yourLeftToday: number };
   regrowth: { name: string | null; state: string; enrolledTx?: Hex; lastTx?: Hex; lastTier?: string; updated: number };
   faucet: { enabled: boolean; reason?: string; account?: Address; eth?: string; leftToday: number; yourLeftToday: number; dripsLeftToday: number; drip: string; dripBelow: string };
+  claim?: { enabled: boolean; reason?: string; parent?: string; leftToday: number; yourLeftToday: number };
 };
+
+export type NameCheck = { label: string; name: string; available: boolean; owner: Address | null; resolver: Address | null };
 
 export type Step = { what: string; status: "sent" | "ok" | "reverted" | "unknown" | "skipped"; hash?: Hex; note?: string };
 export type Job = {
   id: string;
-  kind: "demo-swap" | "faucet";
+  kind: "demo-swap" | "faucet" | "claim";
   label: string;
   status: "queued" | "running" | "done" | "failed" | "unknown";
   steps: Step[];
   error?: string;
-  result?: { hash?: Hex; block?: string; ok?: boolean; tier?: Tier; fee?: number; amount0?: string; amount1?: string; tokenIn?: "ntUSD" | "ntETH"; amountIn?: string; lpFee?: string; name?: string | null; as?: string; to?: Address };
+  result?: { hash?: Hex; block?: string; ok?: boolean; tier?: Tier; fee?: number; amount0?: string; amount1?: string; tokenIn?: "ntUSD" | "ntETH"; amountIn?: string; lpFee?: string; name?: string | null; as?: string; to?: Address; label?: string; node?: Hex; resolver?: Address; account?: Address };
 };
 
 export type Agent = {
@@ -101,14 +104,16 @@ export const api = {
   job: (id: string) => call<Job>(`/api/jobs/${encodeURIComponent(id)}`),
   demoSwap: (as: "steady" | "anon") => call<Job>("/api/demo-swap", { method: "POST", body: JSON.stringify({ as }) }),
   faucet: (address: Address) => call<Job>("/api/faucet", { method: "POST", body: JSON.stringify({ address }) }),
+  name: (label: string) => call<NameCheck>(`/api/name?label=${encodeURIComponent(label)}`),
+  claim: (label: string, address: Address, expires: string, signature: Hex) => call<Job>("/api/claim", { method: "POST", body: JSON.stringify({ label, address, expires, signature }) }),
 };
 
-/** Polls a job until it is done or failed. */
+/** Polls a job until it ends: done, failed, or unknown (a transaction with no receipt yet, which the server keeps watching). */
 export async function follow(id: string, onUpdate: (job: Job) => void): Promise<Job> {
   for (;;) {
     const job = await api.job(id);
     onUpdate(job);
-    if (job.status === "done" || job.status === "failed") return job;
+    if (job.status === "done" || job.status === "failed" || job.status === "unknown") return job;
     await new Promise((r) => setTimeout(r, 2500));
   }
 }

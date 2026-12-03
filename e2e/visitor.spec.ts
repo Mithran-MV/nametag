@@ -1,9 +1,11 @@
 import { readFileSync } from "node:fs";
 
 import { expect, test, type Page } from "@playwright/test";
-import { createPublicClient, createWalletClient, http, type Hash, type Hex } from "viem";
+import { createPublicClient, createWalletClient, http, namehash, parseEventLogs, type Hash, type Hex } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { sepolia } from "viem/chains";
+
+import { hookAbi } from "../agents/src/abi.ts";
 
 const deployments = JSON.parse(readFileSync(new URL("../deployments/sepolia.json", import.meta.url), "utf8")) as { publicRpc: string };
 const chain = createPublicClient({ chain: sepolia, transport: http(deployments.publicRpc) });
@@ -33,7 +35,8 @@ test("a visitor with no wallet sees the feed and the refusal, and a demo swap la
   console.log(`demo swap ${hash}`);
 });
 
-test("a visitor with their own wallet gets test tokens and swaps anonymously, paying the anonymous fee to LPs", async ({ page }) => {
+test("a visitor with their own wallet gets test tokens, swaps anonymously, then claims a name, enrolls it and swaps under it", async ({ page }) => {
+  test.setTimeout(900_000);
   // A throwaway key, made for this run and never stored: the page sees it as an injected EIP-1193 wallet.
   const account = privateKeyToAccount(generatePrivateKey());
   const wallet = createWalletClient({ account, chain: sepolia, transport: http(deployments.publicRpc) });
@@ -46,6 +49,8 @@ test("a visitor with their own wallet gets test tokens and swaps anonymously, pa
         return `0x${sepolia.id.toString(16)}`;
       case "wallet_switchEthereumChain":
         return null;
+      case "personal_sign": // the name claim's signature: [message as hex, address]
+        return account.signMessage({ message: { raw: params[0] as Hex } });
       case "eth_sendTransaction": {
         const tx = params[0] as { to: Hex; data?: Hex; value?: Hex; gas?: Hex };
         return wallet.sendTransaction({ to: tx.to, data: tx.data, value: tx.value ? BigInt(tx.value) : undefined, gas: tx.gas ? BigInt(tx.gas) : undefined });
@@ -78,4 +83,29 @@ test("a visitor with their own wallet gets test tokens and swaps anonymously, pa
   const tx = await chain.getTransaction({ hash });
   expect(tx.from.toLowerCase()).toBe(account.address.toLowerCase());
   console.log(`visitor ${account.address} swap ${hash}`);
+
+  // A name of its own: the page creates it on the visitor's own resolver; the wallet registers it with
+  // ERC-8004, links the two, enrolls and swaps under it. The hook then prices the visitor by its own record.
+  const label = `e2e-${account.address.slice(2, 10).toLowerCase()}`;
+  const name = `${label}.nametag.eth`;
+  await page.getByPlaceholder("your-agent").fill(label);
+  await expect(page.getByText(`${name} is free.`)).toBeVisible();
+  await page.getByRole("button", { name: `Claim ${name}` }).click();
+  await expect(page.getByText(/^Yours:/)).toBeVisible({ timeout: 240_000 });
+  await page.getByRole("button", { name: "Register in ERC-8004" }).click();
+  await expect(page.getByText(/^Registered as agent \d+\.$/)).toBeVisible({ timeout: 180_000 });
+  await page.getByRole("button", { name: "Link the name" }).click();
+  await expect(page.getByText("Linked.", { exact: true })).toBeVisible({ timeout: 180_000 });
+  await page.getByRole("button", { name: `Enroll ${name}` }).click();
+  await expect(page.getByText("Enrolled.", { exact: true })).toBeVisible({ timeout: 180_000 });
+  await page.getByRole("button", { name: `Swap 100 ntUSD as ${name}` }).click();
+  const named = page.locator(".own-name .own-result");
+  await expect(named.getByText(`The hook priced ${name} at the probation tier and charged 0.30%`, { exact: false })).toBeVisible({ timeout: 180_000 });
+  const namedHash = await landed(page, ".own-name .own-result");
+  const receipt = await chain.getTransactionReceipt({ hash: namedHash });
+  const [priced] = parseEventLogs({ abi: hookAbi, eventName: "SwapPriced", logs: receipt.logs });
+  expect(priced.args.node).toBe(namehash(name));
+  expect(priced.args.fee).toBe(3000);
+  expect((await chain.getTransaction({ hash: namedHash })).from.toLowerCase()).toBe(account.address.toLowerCase());
+  console.log(`visitor ${name} swap ${namedHash}`);
 });

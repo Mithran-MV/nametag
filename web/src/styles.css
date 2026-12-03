@@ -699,6 +699,63 @@ h1 {
   margin: 0;
 }
 
+.own-name {
+  margin-top: 40px;
+  padding-top: 28px;
+  border-top: 2px solid var(--rule);
+  max-width: 760px;
+}
+.own-name > p {
+  margin: 0 0 20px;
+  max-width: 68ch;
+}
+.own-name-title {
+  font-size: 1.25rem;
+  margin-bottom: 8px;
+}
+.steps h4 {
+  font-size: 1.02rem;
+  margin: 0 0 6px;
+}
+.claim-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: flex-end;
+}
+.claim-form .field {
+  flex: 1 1 300px;
+}
+.name-input {
+  display: flex;
+  align-items: center;
+  background: var(--sheet);
+  border: 2px solid var(--rule);
+  border-radius: var(--radius-control);
+}
+.name-input:focus-within {
+  border-color: var(--ink);
+}
+.field .name-input input {
+  border: 0;
+  flex: 1 1 auto;
+  padding-right: 2px;
+  background: transparent;
+}
+.field .name-input input:focus-visible {
+  outline: none;
+}
+.name-suffix {
+  padding: 0 12px 0 0;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+.name-check {
+  font-size: 0.92rem;
+  color: var(--ink-2);
+  margin: 8px 0 0;
+}
+
 /* ---------------------------------------------------------------- for agents, footer */
 
 .tools {
@@ -785,4 +842,20 @@ h1 {
   .feed td:nth-child(5) {
     display: none;
   }
+}
+
+/* An inline action inside a sentence, set like the page's links. */
+.link-button {
+  font: inherit;
+  color: var(--ink);
+  background: none;
+  border: 0;
+  padding: 0;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.link-button:hover {
+  text-decoration-thickness: 2px;
 }

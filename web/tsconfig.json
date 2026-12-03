@@ -11,5 +11,5 @@
     "skipLibCheck": true,
     "types": []
   },
-  "include": ["src/**/*.ts", "src/**/*.tsx", "../agents/src/abi.ts"]
+  "include": ["src/**/*.ts", "src/**/*.tsx", "../agents/src/abi.ts", "../ens/src/dns.ts", "../ens/src/interop.ts", "../ens/src/visitor.ts"]
 }
