@@ -24,3 +24,9 @@ test("builds the ENSIP-25 record key", () => {
     "agent-registration[0x0001000003aa36a7148004a818bfb912233c491871b3d84c89a494bd9e][42]",
   );
 });
+
+test("the deployments file carries the same encoding the hook is built with", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const d = JSON.parse(await readFile(new URL("../../deployments/sepolia.json", import.meta.url), "utf8"));
+  assert.equal(d.erc8004.identityRegistryErc7930, erc7930(d.chainId, d.erc8004.identityRegistry));
+});
