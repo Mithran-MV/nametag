@@ -1,0 +1,20 @@
+# Settings follow uniswapfoundation/v4-template (pins in docs/FACTS.md).
+[profile.default]
+src = "src"
+test = "test"
+out = "out"
+libs = ["lib"]
+solc_version = "0.8.30"
+evm_version = "cancun"
+via_ir = false
+optimizer = true
+optimizer_runs = 800
+bytecode_hash = "none"
+ffi = false
+
+[fuzz]
+runs = 512
+
+[lint]
+exclude_lints = ["screaming-snake-case-immutable", "screaming-snake-case-const"]
+lint_on_build = false
