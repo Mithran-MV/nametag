@@ -20,6 +20,9 @@ interface IPermissionedResolver {
     function initialize(Grant[] calldata grants, bytes[] calldata calls) external;
     function setText(bytes calldata name, string calldata key, string calldata value) external;
     function setAddress(bytes calldata name, uint256 coinType, bytes calldata addressBytes) external;
+    function upgradeToAndCall(address newImplementation, bytes calldata data) external payable;
+    function grantRootRoles(uint256 roleBitmap, address account) external returns (bool);
+    function hasRootRoles(uint256 roleBitmap, address account) external view returns (bool);
 }
 
 interface IUserRegistry {
@@ -50,6 +53,9 @@ contract VisitorClaimForkTest is ForkBase {
     uint256 constant ROLE_REGISTRAR = 1 << 0;
     uint256 constant ROLE_SET_TEXT = 1 << 4;
     uint256 constant ALL_ROLES = 0x1111111111111111111111111111111111111111111111111111111111111111;
+    uint256 constant ROLE_UPGRADE = 1 << 124;
+    /// Every role but upgrade and its admin (ens/src/visitor.ts): nobody can change the resolver's code.
+    uint256 constant VISITOR_ROLES = ALL_ROLES & ~(ROLE_UPGRADE | (ROLE_UPGRADE << 128));
     /// What the visitor holds on its subname token: set its resolver and subregistry, plus their admin roles.
     uint256 constant SUBNAME_ROLES = ((1 << 24) | (1 << 20)) | (((1 << 24) | (1 << 20)) << 128);
 
@@ -124,10 +130,36 @@ contract VisitorClaimForkTest is ForkBase {
     function test_theKeeperCanMirrorTheScoreOnAVisitorsResolver() public {
         bytes memory name = _dns("visitor-fork.nametag.eth");
         address resolver = _claim("visitor-fork", name);
+        // The keeper writes only to the resolver the page made for the name's owner (keeper/src/keeper.ts).
+        assertEq(subregistry.getResolver("visitor-fork"), factory.predictProxyAddress(pageWallet, uint256(keccak256(abi.encodePacked("nametag/visitor/", "visitor-fork", subregistry.getOwner(uint256(keccak256("visitor-fork"))))))));
         vm.prank(keeper);
+        uint256 g = gasleft();
         IPermissionedResolver(resolver).setText(name, "nametag.score", "1/1");
+        console2.log("keeper's first score write on a visitor resolver, gas", g - gasleft());
         (bytes memory r,) = ensResolver.resolve(name, abi.encodeWithSignature("text(bytes32,string)", vm.ensNamehash("visitor-fork.nametag.eth"), "nametag.score"));
         assertEq(abi.decode(r, (string)), "1/1");
+    }
+
+    function test_aVisitorCannotUpgradeItsResolverOrGrantItselfTheRole() public {
+        bytes memory name = _dns("visitor-fork.nametag.eth");
+        IPermissionedResolver resolver = IPermissionedResolver(_claim("visitor-fork", name));
+        assertTrue(resolver.hasRootRoles(VISITOR_ROLES, visitor), "the visitor holds every other role");
+        assertFalse(resolver.hasRootRoles(ROLE_UPGRADE, visitor));
+        vm.startPrank(visitor);
+        vm.expectRevert();
+        resolver.upgradeToAndCall(resolverImpl, "");
+        vm.expectRevert();
+        resolver.grantRootRoles(ROLE_UPGRADE, visitor);
+        vm.stopPrank();
+        assertFalse(resolver.hasRootRoles(ROLE_UPGRADE, visitor));
+
+        // Control: on a resolver made with every role, the same upgrade goes through, so the refusal above is the role.
+        address holder = makeAddr("holder");
+        IPermissionedResolver.Grant[] memory grants = new IPermissionedResolver.Grant[](1);
+        grants[0] = IPermissionedResolver.Grant(holder, ALL_ROLES);
+        IPermissionedResolver other = IPermissionedResolver(factory.deployProxy(resolverImpl, 7, abi.encodeCall(IPermissionedResolver.initialize, (grants, new bytes[](0)))));
+        vm.prank(holder);
+        other.upgradeToAndCall(resolverImpl, "");
     }
 
     function test_thePageWalletCannotTakeAnExistingName() public {
@@ -155,7 +187,7 @@ contract VisitorClaimForkTest is ForkBase {
     /// What the page's server does for a claim (server/src/claim.ts): two transactions from the page's wallet.
     function _claim(string memory label, bytes memory name) internal returns (address resolver) {
         IPermissionedResolver.Grant[] memory grants = new IPermissionedResolver.Grant[](2);
-        grants[0] = IPermissionedResolver.Grant(visitor, ALL_ROLES);
+        grants[0] = IPermissionedResolver.Grant(visitor, VISITOR_ROLES);
         grants[1] = IPermissionedResolver.Grant(keeper, ROLE_SET_TEXT);
         bytes[] memory calls = new bytes[](2);
         calls[0] = abi.encodeCall(IPermissionedResolver.setAddress, (name, 60, abi.encodePacked(visitor)));

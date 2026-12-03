@@ -1,11 +1,16 @@
 import {
   BaseError,
   ContractFunctionRevertedError,
+  encodeFunctionData,
   getAddress,
   isAddress,
+  isHex,
+  labelhash,
+  namehash,
   parseAbi,
   TransactionNotFoundError,
   TransactionReceiptNotFoundError,
+  verifyMessage,
   zeroAddress,
   type Address,
   type Hash,
@@ -14,13 +19,16 @@ import {
 
 import { fleetKey, publicClient, redact, walletFor } from "../../ens/src/env.ts";
 import { holdKey } from "../../ens/src/lock.ts";
+import { readsBack } from "../../ens/src/records.ts";
+import { CLAIM_SIGNATURE_TTL_MS, claimMessage, ROLE_UPGRADE } from "../../ens/src/visitor.ts";
 import { checkCaps, type Label } from "../../agents/src/caps.ts";
-import { d, ethFor, hookAbi, nodeOf, pool, slot0, swap, Tier, tokenAbi } from "../../agents/src/pool.ts";
+import { d, ethFor, hookAbi, nodeOf, pool, slot0, swap, Tier, tokenAbi, withMargin } from "../../agents/src/pool.ts";
 import type { Route } from "./app.ts";
 import { clientIp, HttpError, ReadLimiter, readJson, requireJson, sendJson } from "./http.ts";
 import { BusyError, Jobs, KeyQueue, type Step, type TxState } from "./jobs.ts";
 import { LimitError, Limits, type Rule } from "./limits.ts";
 import { pickDirection, swapSteps } from "./swaps.ts";
+import { claimRules, parseLabel, SUBNAME_ROLES, VISITOR_ROLES, visitorResolverInit, visitorSalt } from "./claim.ts";
 import { CLONE, Regrowth } from "./regrow.ts";
 
 /**
@@ -61,6 +69,24 @@ type DemoLabel = keyof typeof DEMO;
 
 const mintAbi = parseAbi(["function mint(address to)", "error TooSoon(uint256 nextAt)"]);
 
+/** Our UserRegistry under the parent name, the ENSv2 VerifiableFactory, and the parent's own registry. */
+const registryAbi = parseAbi([
+  "function register(string label, address owner, address registry, address resolver, uint256 roleBitmap, uint64 expiry) returns (uint256)",
+  "function getOwner(uint256 anyId) view returns (address)",
+  "function getExpiry(uint256 anyId) view returns (uint64)",
+  "function getResolver(string label) view returns (address)",
+  "function hasRoles(uint256 resource, uint256 roleBitmap, address account) view returns (bool)",
+]);
+const factoryAbi = parseAbi([
+  "function deployProxy(address implementation, uint256 salt, bytes data) returns (address)",
+  "function predictProxyAddress(address deployer, uint256 salt) view returns (address)",
+]);
+const ROLE_REGISTRAR = 1n; // on the UserRegistry's root resource (0), granted by ens:setup (ADR-0006)
+/** A claim's two transactions measured 327k and 194k gas on a Sepolia fork; anything far above is refused. */
+export const CLAIM_GAS_MAX = 3_000_000n;
+/** Claims share the faucet wallet's queue (5 deep); they may hold at most this many places, so the faucet keeps room. */
+const CLAIM_QUEUE_MAX = 2;
+
 /**
  * A key the server may sign with: `NAMETAG_KEY_<LABEL>` from the server's env file. Only a local run
  * (`NAMETAG_LOCAL=1`) may derive one from the deployer key in .env instead.
@@ -99,6 +125,7 @@ async function txState(hash: Hash): Promise<TxState> {
 
 type DemoState = { enabled: boolean; reason?: string; account?: Address; eth?: string; tier?: string; feePips?: number; canSell?: boolean; canBuy?: boolean };
 type FaucetState = { enabled: boolean; reason?: string; account?: Address; eth?: string };
+type ClaimState = { enabled: boolean; reason?: string; parent?: string };
 
 export class Runner {
   readonly jobs = new Jobs();
@@ -110,6 +137,8 @@ export class Runner {
   private readLimit = new ReadLimiter(60, 60_000);
   private postLimit = new ReadLimiter(10, 60_000);
   private regrowth: Regrowth | undefined;
+  /** Labels with a claim queued or running: a second claim for one waits for the first to end. */
+  private claiming = new Set<string>();
 
   constructor(private readonly limits: Limits) {
     for (const label of [...Object.keys(DEMO), "faucet", CLONE]) {
@@ -189,11 +218,13 @@ export class Runner {
   }
 
   async actions(ip: string) {
-    const [steady, anon, faucet] = await Promise.all([
+    const [steady, anon, faucet, claim] = await Promise.all([
       this.cached("steady", () => this.demoState("steady")),
       this.cached("anon", () => this.demoState("anon")),
       this.cached("faucet", () => this.faucetState()),
+      this.cached("claim", () => this.claimState()),
     ]);
+    const [cAll, cIp] = claimRules(ip, zeroAddress);
     const [all, hour, day] = demoRules(ip);
     const [fAll, fIp] = faucetRules(ip, zeroAddress);
     return {
@@ -207,6 +238,7 @@ export class Runner {
       },
       regrowth: this.regrowth?.status ?? { name: null, state: "not run on this server", updated: Date.now() },
       faucet: { ...faucet, leftToday: this.limits.remaining(fAll), yourLeftToday: this.limits.remaining(fIp), dripsLeftToday: this.limits.remaining(dripRule), drip: DRIP.toString(), dripBelow: DRIP_BELOW.toString() },
+      claim: { ...claim, leftToday: this.limits.remaining(cAll), yourLeftToday: this.limits.remaining(cIp) },
     };
   }
 
@@ -245,12 +277,18 @@ export class Runner {
     return job;
   }
 
-  /** Test tokens (each token's own once-a-day mint) and, for an empty wallet, a little Sepolia ETH. */
-  async faucetClaim(input: unknown, ip: string) {
+  /** A visitor's own address: any account except the zero address and the demo's own. */
+  private visitor(input: unknown): Address {
     if (typeof input !== "string" || !isAddress(input, { strict: false })) throw new HttpError(400, "address must be an Ethereum address");
     const to = getAddress(input);
     if (to === zeroAddress) throw new HttpError(400, "not the zero address");
     if (this.own.has(to.toLowerCase())) throw new HttpError(400, "that is one of the demo's own accounts");
+    return to;
+  }
+
+  /** Test tokens (each token's own once-a-day mint) and, for an empty wallet, a little Sepolia ETH. */
+  async faucetClaim(input: unknown, ip: string) {
+    const to = this.visitor(input);
     for (const r of faucetRules(ip, to)) if (this.limits.remaining(r) === 0) throw new LimitError(`limit reached: ${r.max} per day (${r.bucket}); try again tomorrow`);
     const state = await this.faucetState();
     if (!state.enabled) throw new HttpError(503, state.reason ?? "unavailable");
@@ -313,6 +351,123 @@ export class Runner {
     return job;
   }
 
+  /** Visitor names come from the faucet wallet, which needs ROLE_REGISTRAR on our UserRegistry and its gas floor. */
+  async claimState(): Promise<ClaimState> {
+    const parent = d.nametag?.parent;
+    const account = this.account("faucet");
+    if (!account || !parent?.subregistry) return { enabled: false, reason: "names are not set up on this server" };
+    const [eth, registrar] = await Promise.all([
+      publicClient.getBalance({ address: account }),
+      publicClient.readContract({ address: parent.subregistry, abi: registryAbi, functionName: "hasRoles", args: [0n, ROLE_REGISTRAR, account] }),
+    ]);
+    if (!registrar) return { enabled: false, parent: parent.name, reason: "the page's wallet cannot register names yet (npm run ens:setup grants it)" };
+    if (eth < FAUCET_FLOOR) return { enabled: false, parent: parent.name, reason: "the page's wallet is below its floor (0.03 Sepolia ETH); names are paused" };
+    return { enabled: true, parent: parent.name };
+  }
+
+  /** Whether a label is free under our parent name; throws 400 for a label a visitor cannot have. */
+  async nameCheck(input: unknown) {
+    const parent = d.nametag?.parent;
+    if (!parent?.subregistry) throw new HttpError(503, "names are not set up on this server");
+    const label = parseLabel(input, Object.keys(d.nametag?.agents ?? {}));
+    const owner = await publicClient.readContract({ address: parent.subregistry, abi: registryAbi, functionName: "getOwner", args: [BigInt(labelhash(label))] });
+    if (owner === zeroAddress) return { label, name: `${label}.${parent.name}`, available: true, owner: null, resolver: null };
+    // A name already taken: its resolver lets its owner pick up a claim whose result the page missed.
+    const resolver = await publicClient.readContract({ address: parent.subregistry, abi: registryAbi, functionName: "getResolver", args: [label] });
+    return { label, name: `${label}.${parent.name}`, available: false, owner, resolver: resolver === zeroAddress ? null : resolver };
+  }
+
+  /**
+   * A visitor name (ADR-0006), from the faucet wallet: a resolver of the visitor's own, created with its first
+   * records, then the label registered to the visitor. The visitor links ERC-8004 and enrolls from its own wallet.
+   */
+  async claimName(body: { label?: unknown; address?: unknown; expires?: unknown; signature?: unknown } | undefined, ip: string) {
+    const to = this.visitor(body?.address);
+    const rules = claimRules(ip, to);
+    for (const r of rules) if (this.limits.remaining(r) === 0) throw new LimitError(`limit reached: ${r.max} (${r.bucket}); try again later`);
+    const expires = body?.expires;
+    const at = typeof expires === "string" ? Date.parse(expires) : NaN;
+    if (typeof expires !== "string" || Number.isNaN(at) || new Date(at).toISOString() !== expires) throw new HttpError(400, "expires must be an ISO 8601 time");
+    // Five minutes of slack for a visitor's clock running fast.
+    if (at <= Date.now() || at > Date.now() + CLAIM_SIGNATURE_TTL_MS + 5 * 60_000) throw new HttpError(400, "the signature has expired or expires too far ahead; check your clock and sign again");
+    const signature = body?.signature;
+    if (typeof signature !== "string" || !isHex(signature) || signature.length !== 132) throw new HttpError(400, "signature must be a 65-byte account signature");
+    const check = await this.nameCheck(body?.label);
+    if (this.claiming.has(check.label)) throw new HttpError(409, `a claim for ${check.name} is already running`);
+    if (!check.available) throw new HttpError(409, `${check.name} is taken`);
+    // The address must be the visitor's: its key signed this claim. Only a plain account (EOA): the hook names the
+    // swapper by tx.origin and `enroll` must come from the account itself, so a contract wallet could not use the name,
+    // and a factory of counterfactual wallets could not mint claimants.
+    let signed = false;
+    try {
+      signed = await verifyMessage({ address: to, message: claimMessage(check.name, to, d.chainId, expires), signature });
+    } catch {
+      signed = false;
+    }
+    if (!signed) throw new HttpError(401, `the signature is not from ${to}; names are for plain accounts (EOAs)`);
+    const state = await this.claimState();
+    if (!state.enabled) throw new HttpError(503, state.reason ?? "unavailable");
+    const queue = this.queues.get("faucet")!;
+    if (queue.depth >= CLAIM_QUEUE_MAX) throw new HttpError(429, "the page's wallet is busy; try again in a minute");
+    if (this.claiming.has(check.label)) throw new HttpError(409, `a claim for ${check.name} is already running`);
+    const taken = this.limits.take(rules);
+    this.claiming.add(check.label);
+    const job = this.jobs.create("claim", "faucet");
+    const wallet = walletFor(this.keys.get("faucet")!);
+    const parent = d.nametag!.parent!;
+    const { label, name } = check;
+    this.shown.delete("claim");
+    queue.run(job, async (job, sent) => {
+      const s = await this.claimState();
+      if (!s.enabled) throw new Error(s.reason ?? "unavailable");
+      const owner = () => publicClient.readContract({ address: parent.subregistry!, abi: registryAbi, functionName: "getOwner", args: [BigInt(labelhash(label))] });
+      if ((await owner()) !== zeroAddress) throw new Error(`${name} was taken in the meantime`);
+
+      const send = async (what: string, to_: Address, data: Hex): Promise<Step> => {
+        const est = await publicClient.estimateGas({ account: wallet.account, to: to_, data });
+        if (est > CLAIM_GAS_MAX) throw new Error(`${what} would use ${est} gas, above the ${CLAIM_GAS_MAX} cap`);
+        const gas = withMargin(est) < CLAIM_GAS_MAX ? withMargin(est) : CLAIM_GAS_MAX;
+        const hash = await wallet.sendTransaction({ to: to_, data, gas });
+        const step: Step = { what, status: "sent", hash };
+        sent(step);
+        const r = await publicClient.waitForTransactionReceipt({ hash });
+        step.status = r.status === "success" ? "ok" : "reverted";
+        if (r.status !== "success") throw new Error(`${what} reverted: ${hash}`);
+        return step;
+      };
+      // A successful receipt is the result. A read-back that lags (load-balanced RPC) only adds a note.
+      const lagging = "confirmed by its receipt; the node had not caught up when it was read back";
+
+      const salt = visitorSalt(label, to);
+      const resolver = await publicClient.readContract({ address: d.ens.verifiableFactory, abi: factoryAbi, functionName: "predictProxyAddress", args: [wallet.account.address, salt] });
+      const code = await publicClient.getCode({ address: resolver });
+      if (code && code !== "0x") {
+        // A retry after the register step failed: the resolver from the first try is this visitor's, or nobody's.
+        const [mine, upgrade] = await Promise.all([
+          publicClient.readContract({ address: resolver, abi: registryAbi, functionName: "hasRoles", args: [0n, VISITOR_ROLES, to] }),
+          publicClient.readContract({ address: resolver, abi: registryAbi, functionName: "hasRoles", args: [0n, ROLE_UPGRADE, to] }),
+        ]);
+        if (!mine || upgrade) throw new Error("a resolver for this name already exists and is not one this page made for this visitor");
+        job.steps.push({ what: "create the visitor's resolver", status: "skipped", note: "created on an earlier try" });
+      } else {
+        const init = visitorResolverInit(name, to, d.nametag!.keeper!.account, { poolId: pool.poolId, hook: pool.hook, ntUSD: pool.ntUSD, chainId: d.chainId });
+        const step = await send("create the visitor's resolver", d.ens.verifiableFactory, encodeFunctionData({ abi: factoryAbi, functionName: "deployProxy", args: [d.ens.permissionedResolverImpl, salt, init] }));
+        const deployed = await readsBack(async () => String(((await publicClient.getCode({ address: resolver })) ?? "0x") !== "0x"), "true");
+        if (!deployed) step.note = lagging;
+      }
+
+      const expiry = await publicClient.readContract({ address: d.ens.ethRegistry, abi: registryAbi, functionName: "getExpiry", args: [BigInt(labelhash(parent.label))] });
+      const step = await send(`register ${name}`, parent.subregistry!, encodeFunctionData({ abi: registryAbi, functionName: "register", args: [label, to, zeroAddress, resolver, SUBNAME_ROLES, expiry] }));
+      if (!(await readsBack(async () => (await owner()).toLowerCase(), to.toLowerCase()))) step.note = lagging;
+      job.result = { name, label, node: namehash(name), resolver, account: to };
+    }, (job) => {
+      this.claiming.delete(label);
+      // A claim that failed before sending anything gives its limits back, so the visitor can try again.
+      if (job.status === "failed" && !job.steps.some((s) => s.hash)) this.limits.giveBack(rules, taken);
+    });
+    return job;
+  }
+
   routes(): Route {
     return async (req, res, url) => {
       const ip = clientIp(req.socket.remoteAddress, req.headers["x-forwarded-for"]);
@@ -333,6 +488,17 @@ export class Runner {
           requireJson(req);
           const body = (await readJson(req, 1024)) as { as?: unknown } | undefined;
           return (sendJson(res, 202, await this.demoSwap(String(body?.as ?? ""), ip)), true);
+        }
+        if (url.pathname === "/api/name" && req.method === "GET") {
+          this.readLimit.check(ip);
+          return (sendJson(res, 200, await this.nameCheck(url.searchParams.get("label") ?? "")), true);
+        }
+        if (url.pathname === "/api/claim") {
+          if (req.method !== "POST") throw new HttpError(405, "POST only");
+          this.postLimit.check(ip);
+          requireJson(req);
+          const body = (await readJson(req, 1024)) as { label?: unknown; address?: unknown; expires?: unknown; signature?: unknown } | undefined;
+          return (sendJson(res, 202, await this.claimName(body, ip)), true);
         }
         if (url.pathname === "/api/faucet") {
           if (req.method !== "POST") throw new HttpError(405, "POST only");

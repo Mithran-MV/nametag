@@ -147,7 +147,7 @@ No Rust or Go: no component has a measurable budget that TypeScript misses (ADR-
   - on `AgentBlocked` for a fleet agent:
     - prunes the subname: clears its ENSIP-25 record and `agent-context`, then calls `refresh` (with at least `REFRESH_MIN_GAS`), which unenrolls it. The block stays: a blocked record still refuses its own account
     - spawns a new fleet agent **cloned from the best-graded fleet agent's strategy** (for example `steady-2`). It has a fresh account, ERC-8004 entry, subname and records, provisioned ahead by `ens:setup`, so the server never needs the deployer key. Only an account can enroll itself, so the agent runner, which holds the clone's key, calls `enroll` from the clone's own account and starts it trading
-    - the server holds only the keeper's key and the fleet keys, never the deployer key. Any role the keeper needs, such as the score setter or pruning a subname, is granted to the keeper's own key through Enhanced Access Control: `setText` for `nametag.score`, `agent-context` and each fleet agent's ENSIP-25 key, nothing else
+    - the server holds only the keeper's key and the fleet keys, never the deployer key. Any role the keeper needs, such as the score setter or pruning a subname, is granted to the keeper's own key through Enhanced Access Control: `setText` for `nametag.score`, `agent-context` and each fleet agent's ENSIP-25 key on our resolver, and `setText` at the root of each visitor's own resolver, which the page grants when it creates it (ADR-0006); nothing else
   - it reads records through the Universal Resolver (an ENSv2 PermissionedResolver answers only `resolve(name, data)`), and survives RPC errors: every write is idempotent and is retried
 
     The fleet prunes the weak and regrows from the strong. It never re-spawns the blocked strategy under a new name.
@@ -168,13 +168,13 @@ No Rust or Go: no component has a measurable budget that TypeScript misses (ADR-
     - claim test tokens
     - swap anonymously
     - **claim a subname** (ADR-0006):
-      1. the server, from the faucet wallet, deploys a PermissionedResolver for this visitor through the ENSv2 VerifiableFactory. Its `initialize` grants every role to the visitor and `setText` to the keeper, and seeds `addr` = the visitor, `agent-context`, `agent-endpoint[mcp]` and `payment-preference`
+      1. the server, from the faucet wallet, deploys a PermissionedResolver for this visitor through the ENSv2 VerifiableFactory. Its `initialize` grants the visitor every role except upgrade and the admin of upgrade (so nobody can change the resolver's code), grants `setText` to the keeper, and seeds `addr` = the visitor, `agent-context`, `agent-endpoint[mcp]` and `payment-preference`
       2. the server registers `<label>.<parent>.eth` in our UserRegistry, owned by the visitor, with that resolver
       3. the visitor registers in ERC-8004 with `ens` metadata, from their own wallet
       4. the visitor writes the ENSIP-25 record on their own resolver
       5. the visitor calls `enroll` and swaps with their identity
 
-    The server rate-limits subname claims per address, per IP and per day, reserves our own labels, and stops below the faucet's gas floor.
+    The visitor's wallet signs the claim first (`personal_sign` over the name, the address, the chain and an expiry ten minutes out), so nobody can claim for an address that is not theirs. The server rate-limits subname claims per address (one per 30 days), per IP and per day, runs one claim per label at a time, reserves our own labels, and stops below the faucet's gas floor. A claim that sent nothing gives its limits back.
   - **MCP endpoint** `/mcp` (Streamable HTTP) with `get_agent(name)` and `quote_fee(name, amount0)`. Each agent's `agent-endpoint[mcp]` points here.
   - **Hosting:** the founder's existing server, at no new cost. The demo swaps, subname claims and MCP endpoint need a server process. A free static tier can serve the read-only view as a fallback.
 
@@ -316,14 +316,14 @@ Fleet names live on our shared resolver. A visitor's name has its own resolver, 
 | `agent-context` | one-line JSON: `{"role":"steady","kind":"demo agent","pool":"<poolId>","hook":"<address>"}`; `pool` and `hook` are added once the hook is deployed (module 3); visitors get `"role":"visitor"` |
 | `agent-endpoint[mcp]` | the live page's `/mcp` URL |
 | `payment-preference` | ERC-7930 address of ntUSD on Sepolia, set once ntUSD is deployed (module 3) |
-| `nametag.score` | `"<score>/<graded>"`, written by the keeper only (EAC setter role) |
+| `nametag.score` | `"<score>/<graded>"`, written by the keeper (EAC setter role). On a visitor's own resolver the visitor can write it too, so there it is self-attested: read the hook's `agentOf` |
 
 ## 5. Trust assumptions and limits
 
 - **No admin over fees or scores.** Hook parameters and the router allowlist are immutable; nobody can change a fee, unblock an agent or edit a score after deploy. A new parameter set means a new hook and a new pool.
 - **The keeper is a convenience, not an authority.** On our resolver it can write only three kinds of text record (EAC setter grants): `nametag.score`, `agent-context`, and each fleet agent's ENSIP-25 key. It can also call the public `checkpoint`, `grade` and `refresh`. It cannot change any hook state that a stranger couldn't. If it stops, grading still happens on every swap. The ENS score is a mirror; the hook's storage is the truth.
   - ENSv2 setter grants are per key and cover every name on the resolver, not one name. A leaked keeper key could therefore rewrite those records on any name under our parent, including putting a pruned fleet agent's ENSIP-25 link back. It could not change a score, a block or an address in the hook: a blocked record stays blocked, and `enroll` refuses it (`PreviouslyBlocked`).
-- **Fleet names are ours; visitor names are the visitor's.** The fleet's names live on our resolver, so we could change their records. A visitor's name is a token they own, on a resolver where they hold every role, so neither the server nor the deployer can change its records. The server's faucet wallet can register labels that are not taken under our parent, and nothing else; a leaked key could squat unused labels. The keeper holds `setText` on each visitor resolver to mirror the score, which the visitor can revoke. The hook caches the account at enroll time and only `refresh` can unenroll.
+- **Fleet names are ours; visitor names are the visitor's.** The fleet's names live on our resolver, so we could change their records. A visitor's name is a token they own, on a resolver where they hold every role but upgrade, so neither the server nor the deployer can change its records. The server's faucet wallet can register labels that are not taken under our parent, and nothing else; a leaked key could squat unused labels. The keeper holds root `setText` on each visitor resolver, which covers every text key of that name, the ENSIP-25 link included; it uses it only to mirror the score, and the visitor can revoke it. The visitor can also write any `nametag.score` there, so a visitor's ENS score is self-attested; the hook's `agentOf` is the truth, and the page and `/mcp` read the hook. The keeper writes to a visitor's name only while it points at the resolver the page created for its owner and that resolver still runs the ENS implementation, with a gas ceiling and a daily cap per name. Claims are signed by a plain account (EOA): the hook names the swapper by `tx.origin`, and `enroll` comes from the account itself. The hook caches the account at enroll time and only `refresh` can unenroll.
 - **Identity is checked at enrollment, not on every swap.** A transferred name keeps its cached account until someone calls `refresh`, and anyone can.
 - **`enroll` trusts two upgradeable contracts it does not control.** The ENS Universal Resolver proxy and the ERC-8004 Identity Registry are both upgradeable by their operators (docs/FACTS.md). `enroll` and `refresh` trust what they return at that moment. If either one lied, a name could enroll to the wrong account or lose its enrolment; it could not change a score or unblock anyone.
 - **Only names that resolve on chain can enroll.** Names served by an off-chain (CCIP-Read) resolver cannot be checked by a contract. They still trade, at the `ANON` fee.
