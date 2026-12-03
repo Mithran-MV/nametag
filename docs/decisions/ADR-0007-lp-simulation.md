@@ -28,6 +28,15 @@ The hook is the deployed contract's code plus the test-only `enrollForTest`, whi
 
 **Added after the first full run** (2026-12-04, no setting changed): the report also computes two readings from the same output, because the first run showed the named flow earning the LP less in the Nametag pool. One is how much of the total difference comes from the arbitrageur's and the anonymous trader's rows, and how far apart the LP's markout losses are. The other is how much more honest volume the Nametag pool would need for its named flow to earn the LP what the static pool earns. Both only re-read the numbers above; neither changes a setting or a run.
 
+**Addendum: a flat 1.00% pool, added after the fixed-flow result** (2026-12-04, module 6, written and committed before this pool's first run). The first full run's text reasoned that a flat 1.00% pool would likely earn the LP at least as much as the Nametag pool, without measuring it. The review asked for a number. So a fourth pool runs on the same seeded runs:
+- **flat-1pct:** a plain v4 pool with a fixed 1.00% fee and no hook. It has the same tokens, start price and full-range liquidity as the others, and its index comes after them, so the three existing pools' numbers must not change (the re-run checks this).
+- **Flow:**
+  - The same intents as every pool. The arbitrageur trades to the edge of its band there, fair price ± 1.00%.
+  - The honest agents and the anonymous trader trade there unchanged, at 1.00%.
+  - The informed agent trades in a pool with no hook only while the news is larger than that pool's fee. This is the same rule `nametag` already applies to a blocked informed agent facing the 1.00% anonymous fee. In the static 0.30% pool the rule always lets it trade, so that pool is unchanged. With ±1% news it never trades in the flat pool.
+- **Nothing else changes:** no setting, no seed, no parameter. There is no routing or elasticity model: flow stays fixed. That favours the flat pool, where every named trade pays 1.00%, and PROOF says so beside the number.
+- **Reported, from the output only:** the flat pool's LP net, in total and by flow, beside the others; the fees the honest agents paid there; and how the Nametag pool's LP net compares with it.
+
 ## Why
 - **The same flow in each pool** is the comparison BUILD_PLAN asks for. Only the pool's pricing changes. The arbitrageur and the blocked agents react to the fee they face, as real ones would, and that difference is part of what is measured.
 - **A fair price outside the pool** is what an LP's loss is measured against. Grading reads only the pool's own prices (SPEC section 5), so the simulation can show trades that make the LP lose but are never graded toxic.
