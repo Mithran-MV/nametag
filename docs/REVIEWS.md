@@ -65,3 +65,13 @@ Every finished module gets an independent, fresh-context review of its diff agai
   - Score by count rather than volume. Grading by volume would change the score scale that the ENS mirror and the demo use. The TRUSTED allowance is already volume-weighted, which caps what farming buys. Written up in SPEC section 5, PROOF.md and ADR-0002.
   - Toxic if any window price is beyond the threshold, not only the closing price. This rule is stricter and catches moves that reverse inside the window; module 5's simulation measures the false-toxic rate before it is revisited.
   - Testnet manipulation cost, the amount0 estimate, and expiry under a sustained burst are stated limits.
+- Rule check (rule-checker, fresh context, at `bf7609c`): ALL PASS.
+
+  | Rule | Status at module 1 |
+  |---|---|
+  | R1 public repo | secret and public-repo checks pass on 42 tracked files; `.env.example` present; README Quickstart (`forge test`); submodules pinned |
+  | R2 commits | every commit `module-N:`, no trailers, working tree clean, pushed |
+  | R3 review | this entry; every cited hash resolves (`git cat-file -t`) |
+  | R4 core loop | fee tiers, `AgentBlocked` refusal and grading built and tested locally (96 tests); the Sepolia demo and ENS mirror are modules 2–4 |
+  | R5 real web3 | no mocks in `src/`; test scaffolding in `test/utils/` is labelled in the README; nothing deployed yet |
+  | R6 scope | only the hook, the test token, tests and docs |

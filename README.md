@@ -41,6 +41,7 @@ What the tests cover, by file: `PoolBinding` (one pool, `WrongPool`), `Snapshots
 - Labelled stand-ins are listed in SPEC.md section 6: the test tokens, the seeded LP position, the scripted informed-flow bot and the demo fleet.
 - Grading sees one pool only. Known gaps are written up in SPEC.md section 5.
 - Enrollment in module 1 is test-only: `test/utils/NametagHookHarness.sol` sets enrollment state directly. The public `enroll`, with its ENS and ERC-8004 checks, arrives in module 2.
+- `test/utils/Routers.sol` holds two test routers: one reports its caller through `msgSender()`, the other misbehaves to prove the re-entry lock. Neither is deployed.
 
 ## License
 
