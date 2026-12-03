@@ -23,7 +23,9 @@ contract PoolBindingTest is NametagFixture {
     function test_revertsWrongPool_secondInitialisation() public {
         // Same currencies, same hook, a different tick spacing: a second pool for this hook.
         PoolKey memory other = _key(currency0, currency1, LPFeeLibrary.DYNAMIC_FEE_FLAG, 10);
-        vm.expectRevert(_hookRevert(IHooks.beforeInitialize.selector, abi.encodeWithSelector(NametagHook.WrongPool.selector)));
+        vm.expectRevert(
+            _hookRevert(IHooks.beforeInitialize.selector, abi.encodeWithSelector(NametagHook.WrongPool.selector))
+        );
         manager.initialize(other, SQRT_PRICE_1_1);
     }
 
@@ -54,7 +56,8 @@ contract PoolBindingTest is NametagFixture {
 
     function test_freshHookInitialisesItsOwnPoolOnce() public {
         NametagHookHarness fresh = _freshHook(0x5558);
-        PoolKey memory k = PoolKey(currency0, currency1, LPFeeLibrary.DYNAMIC_FEE_FLAG, TICK_SPACING, IHooks(address(fresh)));
+        PoolKey memory k =
+            PoolKey(currency0, currency1, LPFeeLibrary.DYNAMIC_FEE_FLAG, TICK_SPACING, IHooks(address(fresh)));
         manager.initialize(k, SQRT_PRICE_1_1);
         assertTrue(fresh.poolInitialized());
     }
@@ -86,7 +89,8 @@ contract PoolBindingTest is NametagFixture {
     }
 
     function test_constructorRejectsUnsortedCurrencies() public {
-        (bool ok, bytes memory ret) = _tryDeploy(0x6000, currency1, currency0, TICK_SPACING, _routers(), defaultParams());
+        (bool ok, bytes memory ret) =
+            _tryDeploy(0x6000, currency1, currency0, TICK_SPACING, _routers(), defaultParams());
         assertFalse(ok);
         assertEq(ret, abi.encodeWithSelector(NametagHook.InvalidParams.selector));
     }

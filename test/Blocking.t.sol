@@ -45,14 +45,18 @@ contract BlockingTest is NametagFixture {
 
     function test_revertsAgentBlocked_blockedAgentSwapsWithItsIdentity() public {
         _block();
-        vm.expectRevert(_hookRevert(IHooks.beforeSwap.selector, abi.encodeWithSelector(NametagErrors.AgentBlocked.selector, STEADY)));
+        vm.expectRevert(
+            _hookRevert(IHooks.beforeSwap.selector, abi.encodeWithSelector(NametagErrors.AgentBlocked.selector, STEADY))
+        );
         _swap(steady, true, -int256(ONE), _id(STEADY));
     }
 
     function test_revertsAgentBlocked_throughTheAllowlistedRouterToo() public {
         _block();
         vm.prank(steady, steady);
-        vm.expectRevert(_hookRevert(IHooks.beforeSwap.selector, abi.encodeWithSelector(NametagErrors.AgentBlocked.selector, STEADY)));
+        vm.expectRevert(
+            _hookRevert(IHooks.beforeSwap.selector, abi.encodeWithSelector(NametagErrors.AgentBlocked.selector, STEADY))
+        );
         msRouter.swap(key, _params(true, -int256(ONE)), _id(STEADY));
     }
 
@@ -85,7 +89,9 @@ contract BlockingTest is NametagFixture {
         assertEq(hook.agentOf(STEADY).pending0, 0);
 
         // The next swap with the identity is refused.
-        vm.expectRevert(_hookRevert(IHooks.beforeSwap.selector, abi.encodeWithSelector(NametagErrors.AgentBlocked.selector, STEADY)));
+        vm.expectRevert(
+            _hookRevert(IHooks.beforeSwap.selector, abi.encodeWithSelector(NametagErrors.AgentBlocked.selector, STEADY))
+        );
         _swap(steady, true, -int256(ONE), _id(STEADY));
     }
 
@@ -146,7 +152,9 @@ contract BlockingTest is NametagFixture {
         hook.enrollForTest(SNIPER, steady, SNIPER_ID); // steady moves to a new node before grading
         hook.grade(10); // STEADY's record is blocked, and with it the account
         assertTrue(hook.blockedAccount(steady));
-        vm.expectRevert(_hookRevert(IHooks.beforeSwap.selector, abi.encodeWithSelector(NametagErrors.AgentBlocked.selector, SNIPER)));
+        vm.expectRevert(
+            _hookRevert(IHooks.beforeSwap.selector, abi.encodeWithSelector(NametagErrors.AgentBlocked.selector, SNIPER))
+        );
         _swap(steady, true, -int256(ONE), _id(SNIPER));
     }
 

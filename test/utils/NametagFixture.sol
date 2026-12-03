@@ -204,9 +204,10 @@ abstract contract NametagFixture is Test {
         returns (BalanceDelta)
     {
         vm.prank(who, who);
-        return swapRouter.swap(
-            key, _params(zeroForOne, amountSpecified), PoolSwapTest.TestSettings(false, false), hookData
-        );
+        return
+            swapRouter.swap(
+                key, _params(zeroForOne, amountSpecified), PoolSwapTest.TestSettings(false, false), hookData
+            );
     }
 
     /// @dev Swaps and returns the LP fee the PoolManager applied, read from its own `Swap` event.
