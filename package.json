@@ -7,7 +7,8 @@
   },
   "scripts": {
     "test:ts": "node --import tsx --test 'ens/test/*.test.ts'",
-    "typecheck": "tsc --noEmit -p tsconfig.json"
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "ens:setup": "node --import tsx ens/src/setup.ts"
   },
   "dependencies": {
     "@ensdomains/ensjs": "5.4.0",

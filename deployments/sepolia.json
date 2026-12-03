@@ -8,7 +8,7 @@
     "ethRegistrar": "0xf633e7fc17e2bbe0d0965d18ec1821dcb754a3d3",
     "verifiableFactory": "0xda70306c98e97ece36f997a21368e53298572991",
     "permissionedResolverImpl": "0x115eb53f0c60696633855f90b138178fb40b2b2c",
-    "userRegistryImpl": "0x9bd8a88719068d09ecee662f36c0e3856708366a",
+    "userRegistryImpl": "0x0822d199699f0a9D378617817a1439663234a126",
     "mockUSDC": "0x240b0316df57887dbbe58b586508b19e633a14aa"
   },
   "erc8004": {

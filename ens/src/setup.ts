@@ -1,0 +1,300 @@
+/**
+ * Sets up Nametag's ENS identities on Sepolia ENSv2 (SPEC section 3, "ens/"). Idempotent: every step
+ * reads chain state first and only writes what is missing, so a rerun never repeats a payment.
+ *
+ *  1. Register the parent `.eth` name to the deployer: commit-reveal through the ETHRegistrar, fee paid
+ *     in the registrar's MockUSDC (free to mint).
+ *  2. Deploy one PermissionedResolver for the parent and every name under it, and set it on the parent.
+ *  3. Deploy a UserRegistry as the parent's subregistry, so subnames are real tokens.
+ *  4. For each agent: fund its account, register it in the ERC-8004 Identity Registry with metadata
+ *     `ens` = its name (from its own account), create its subname, and write its records, including
+ *     the ENSIP-25 link back to the ERC-8004 entry.
+ *
+ * Usage: npm run ens:setup [-- <agent label> ...]   (default: steady)
+ */
+import {
+  encodeFunctionData,
+  keccak256,
+  labelhash,
+  parseEther,
+  parseEventLogs,
+  stringToHex,
+  toHex,
+  zeroAddress,
+  type Address,
+  type Hash,
+  type Hex,
+} from "viem";
+import { createSubname, deploySubregistry, deployVerifiableProxy, setParent, setRecords, setResolver, setSubregistry } from "@ensdomains/ensjs/wallet/v2";
+
+import {
+  erc20Abi,
+  ethRegistrarAbi,
+  factoryAbi,
+  identityRegistryAbi,
+  permissionedResolverAbi,
+  registryAbi,
+  universalResolverAbi,
+} from "./abis.ts";
+import { readDeployments, writeDeployments, type Deployments } from "./deployments.ts";
+import { dnsEncode } from "./dns.ts";
+import { deployerKey, publicClient, redact, walletFor } from "./env.ts";
+import { registrationKey } from "./interop.ts";
+import { agentKey } from "./keys.ts";
+
+/** First choice, then the fallbacks agreed for the build (docs/BUILD_PLAN.md "Fallbacks"). */
+const PARENT_LABELS = ["nametag", "nametags", "nametaghook", "nametagxyz"];
+const DURATION = 365n * 24n * 60n * 60n;
+/** Every regular and admin role (one bit per 4-bit nybble), as ensjs grants by default. */
+const ALL_ROLES = BigInt(`0x${"1".repeat(64)}`);
+/** What the deployer holds on each fleet subname token: set its resolver and subregistry, plus their admin roles. */
+const SUBNAME_ROLES = ((1n << 24n) | (1n << 20n)) | (((1n << 24n) | (1n << 20n)) << 128n);
+const AGENT_GAS_FLOOR = parseEther("0.005");
+const AGENT_GAS_TOP_UP = parseEther("0.01");
+const LIVE_URL = "https://nametag.hacklabs.in";
+const ROLES: Record<string, string> = { steady: "benign two-sided rebalancing" };
+
+const deployer = walletFor(deployerKey());
+const me = deployer.account.address;
+let lastBlock = 0n;
+
+async function mined(what: string, hash: Hash) {
+  const r = await publicClient.waitForTransactionReceipt({ hash });
+  if (r.status !== "success") throw new Error(`${what} reverted: ${hash}`);
+  if (r.blockNumber > lastBlock) lastBlock = r.blockNumber;
+  console.log(`  ${what}: ${hash} (block ${r.blockNumber})`);
+  return r;
+}
+
+async function hasCode(a: Address) {
+  return ((await publicClient.getCode({ address: a })) ?? "0x") !== "0x";
+}
+
+async function sleep(ms: number) {
+  await new Promise((r) => setTimeout(r, ms));
+}
+
+// ---------------------------------------------------------------- 1. parent name
+
+async function chooseParent(d: Deployments): Promise<string> {
+  for (const label of PARENT_LABELS) {
+    const owner = await publicClient.readContract({ address: d.ens.ethRegistry, abi: registryAbi, functionName: "getOwner", args: [BigInt(labelhash(label))] });
+    if (owner === me) return label;
+    const free = await publicClient.readContract({ address: d.ens.ethRegistrar, abi: ethRegistrarAbi, functionName: "isAvailable", args: [label] });
+    if (free) return label;
+    console.log(`  ${label}.eth is taken by ${owner}; trying the next fallback`);
+  }
+  throw new Error("every parent name choice is taken");
+}
+
+async function registerParent(d: Deployments, label: string) {
+  const owner = await publicClient.readContract({ address: d.ens.ethRegistry, abi: registryAbi, functionName: "getOwner", args: [BigInt(labelhash(label))] });
+  if (owner === me) {
+    console.log(`  ${label}.eth already belongs to the deployer`);
+    return;
+  }
+  const [base, premium] = await publicClient.readContract({ address: d.ens.ethRegistrar, abi: ethRegistrarAbi, functionName: "getRegisterPrice", args: [label, DURATION, d.ens.mockUSDC] });
+  const cost = base + premium; // MockUSDC, 6 decimals
+  const balance = await publicClient.readContract({ address: d.ens.mockUSDC, abi: erc20Abi, functionName: "balanceOf", args: [me] });
+  if (balance < cost) {
+    await mined(`mint ${cost - balance} MockUSDC base units (6 decimals)`, await deployer.writeContract({ address: d.ens.mockUSDC, abi: erc20Abi, functionName: "mint", args: [me, cost - balance] }));
+  }
+  const allowance = await publicClient.readContract({ address: d.ens.mockUSDC, abi: erc20Abi, functionName: "allowance", args: [me, d.ens.ethRegistrar] });
+  if (allowance < cost) {
+    await mined(`approve ${cost} MockUSDC base units`, await deployer.writeContract({ address: d.ens.mockUSDC, abi: erc20Abi, functionName: "approve", args: [d.ens.ethRegistrar, cost] }));
+  }
+
+  const secret = toHex(crypto.getRandomValues(new Uint8Array(32)));
+  const args = [label, me, secret, zeroAddress, zeroAddress, DURATION, "0x".padEnd(66, "0") as Hex] as const;
+  const commitment = await publicClient.readContract({ address: d.ens.ethRegistrar, abi: ethRegistrarAbi, functionName: "makeCommitment", args });
+  const committed = await mined("commit", await deployer.writeContract({ address: d.ens.ethRegistrar, abi: ethRegistrarAbi, functionName: "commit", args: [commitment] }));
+  const minAge = await publicClient.readContract({ address: d.ens.ethRegistrar, abi: ethRegistrarAbi, functionName: "MIN_COMMITMENT_AGE" });
+  const { timestamp } = await publicClient.getBlock({ blockNumber: committed.blockNumber });
+  console.log(`  waiting ${minAge}s for the commitment to age`);
+  while ((await publicClient.getBlock()).timestamp < timestamp + minAge + 1n) await sleep(6_000);
+
+  await mined(
+    `register ${label}.eth`,
+    await deployer.writeContract({
+      address: d.ens.ethRegistrar,
+      abi: ethRegistrarAbi,
+      functionName: "register",
+      args: [label, me, secret, zeroAddress, zeroAddress, DURATION, d.ens.mockUSDC, args[6]],
+    }),
+  );
+  const after = await publicClient.readContract({ address: d.ens.ethRegistry, abi: registryAbi, functionName: "getOwner", args: [BigInt(labelhash(label))] });
+  if (after !== me) throw new Error(`${label}.eth owner is ${after} after registering`);
+}
+
+// ---------------------------------------------------------------- 2 and 3. resolver and subregistry
+
+async function proxy(d: Deployments, what: string, saltLabel: string, deploy: (salt: bigint) => Promise<Hash>) {
+  const salt = BigInt(keccak256(stringToHex(saltLabel)));
+  const at = await publicClient.readContract({ address: d.ens.verifiableFactory, abi: factoryAbi, functionName: "predictProxyAddress", args: [me, salt] });
+  if (await hasCode(at)) {
+    console.log(`  ${what} already at ${at}`);
+    return at;
+  }
+  await mined(`deploy ${what} at ${at}`, await deploy(salt));
+  if (!(await hasCode(at))) throw new Error(`${what} has no code at ${at}`);
+  return at;
+}
+
+async function setUpParent(d: Deployments, label: string) {
+  const resolverInit = encodeFunctionData({ abi: permissionedResolverAbi, functionName: "initialize", args: [[{ account: me, roleBitmap: ALL_ROLES }], []] });
+  const resolver = await proxy(d, "PermissionedResolver", "nametag/resolver", (salt) =>
+    deployVerifiableProxy(deployer, { factoryAddress: d.ens.verifiableFactory, implAddress: d.ens.permissionedResolverImpl, callData: resolverInit, salt }),
+  );
+  const current = await publicClient.readContract({ address: d.ens.ethRegistry, abi: registryAbi, functionName: "getResolver", args: [label] });
+  if (current.toLowerCase() !== resolver.toLowerCase()) {
+    await mined(`set ${label}.eth resolver`, await setResolver(deployer, { label, registryAddress: d.ens.ethRegistry, resolverAddress: resolver }));
+  }
+
+  const subregistry = await proxy(d, "UserRegistry", "nametag/subregistry", (salt) =>
+    deploySubregistry(deployer, { factoryAddress: d.ens.verifiableFactory, implAddress: d.ens.userRegistryImpl, adminAddress: me, roleBitmap: ALL_ROLES, salt }),
+  );
+  const currentSub = await publicClient.readContract({ address: d.ens.ethRegistry, abi: registryAbi, functionName: "getSubregistry", args: [label] });
+  if (currentSub.toLowerCase() !== subregistry.toLowerCase()) {
+    await mined(`set ${label}.eth subregistry`, await setSubregistry(deployer, { registryAddress: d.ens.ethRegistry, label, subregistryAddress: subregistry }));
+  }
+  const [parentRegistry, parentLabel] = await publicClient.readContract({ address: subregistry, abi: registryAbi, functionName: "getParent" });
+  if (parentRegistry.toLowerCase() !== d.ens.ethRegistry.toLowerCase() || parentLabel !== label) {
+    await mined("set the subregistry's parent", await setParent(deployer, { registryAddress: subregistry, parentRegistryAddress: d.ens.ethRegistry, label }));
+  }
+
+  const name = `${label}.eth`;
+  if ((await resolveAddr(d, name)) !== me) {
+    await mined(
+      `${name} records`,
+      await setRecords(deployer, {
+        name,
+        resolverAddress: resolver,
+        coins: [{ coin: "ETH", value: me }],
+        texts: [
+          { key: "url", value: LIVE_URL },
+          { key: "description", value: "Nametag: a Uniswap v4 pool whose LP fee is set by the swapping agent's ENS identity and its record, graded in that pool" },
+        ],
+      }),
+    );
+  }
+  return { label, name, owner: me, resolver, subregistry };
+}
+
+// ---------------------------------------------------------------- reads through the Universal Resolver
+
+async function resolve(d: Deployments, name: string, data: Hex): Promise<Hex | undefined> {
+  try {
+    const [result] = await publicClient.readContract({ address: d.ens.universalResolver, abi: universalResolverAbi, functionName: "resolve", args: [dnsEncode(name), data] });
+    return result;
+  } catch {
+    return undefined;
+  }
+}
+
+async function resolveAddr(d: Deployments, name: string): Promise<Address | undefined> {
+  const { namehash, decodeAbiParameters, getAddress } = await import("viem");
+  const r = await resolve(d, name, encodeFunctionData({ abi: [{ type: "function", name: "addr", stateMutability: "view", inputs: [{ name: "node", type: "bytes32" }], outputs: [{ type: "address" }] }], functionName: "addr", args: [namehash(name)] }));
+  if (!r || r === "0x") return undefined;
+  const [a] = decodeAbiParameters([{ type: "address" }], r);
+  return a === zeroAddress ? undefined : getAddress(a);
+}
+
+async function resolveText(d: Deployments, name: string, key: string): Promise<string> {
+  const { namehash, decodeAbiParameters } = await import("viem");
+  const r = await resolve(d, name, encodeFunctionData({ abi: [{ type: "function", name: "text", stateMutability: "view", inputs: [{ name: "node", type: "bytes32" }, { name: "key", type: "string" }], outputs: [{ type: "string" }] }], functionName: "text", args: [namehash(name), key] }));
+  if (!r || r === "0x") return "";
+  return decodeAbiParameters([{ type: "string" }], r)[0];
+}
+
+// ---------------------------------------------------------------- 4. agents
+
+async function setUpAgent(d: Deployments, parent: { name: string; resolver: Address; subregistry: Address }, label: string) {
+  const name = `${label}.${parent.name}`;
+  const wallet = walletFor(agentKey(deployerKey(), label));
+  const account = wallet.account.address;
+  console.log(`agent ${name} -> account ${account}`);
+
+  if ((await publicClient.getBalance({ address: account })) < AGENT_GAS_FLOOR) {
+    await mined(`send ${AGENT_GAS_TOP_UP} wei of Sepolia ETH for gas`, await deployer.sendTransaction({ to: account, value: AGENT_GAS_TOP_UP }));
+  }
+
+  // ERC-8004 entry, registered by the agent's own account, with metadata `ens` = the name (the back-link).
+  let agentId = d.nametag?.agents?.[label]?.agentId ? BigInt(d.nametag.agents[label].agentId) : undefined;
+  if (agentId !== undefined) {
+    const owner = await publicClient.readContract({ address: d.erc8004.identityRegistry, abi: identityRegistryAbi, functionName: "ownerOf", args: [agentId] }).catch(() => zeroAddress);
+    if (owner !== account) agentId = undefined;
+  }
+  if (agentId === undefined) {
+    const card = { type: "https://eips.ethereum.org/EIPS/eip-8004#registration-v1", name, description: `Nametag demo agent: ${ROLES[label] ?? "fleet agent"}`, endpoints: [{ name: "ENS", endpoint: name }, { name: "MCP", endpoint: `${LIVE_URL}/mcp` }] };
+    const agentURI = `data:application/json;base64,${Buffer.from(JSON.stringify(card)).toString("base64")}`;
+    const r = await mined(
+      "ERC-8004 register",
+      await wallet.writeContract({ address: d.erc8004.identityRegistry, abi: identityRegistryAbi, functionName: "register", args: [agentURI, [{ metadataKey: "ens", metadataValue: stringToHex(name) }]] }),
+    );
+    const [ev] = parseEventLogs({ abi: identityRegistryAbi, eventName: "Registered", logs: r.logs });
+    if (!ev || ev.args.owner !== account) throw new Error("no Registered event for the agent");
+    agentId = ev.args.agentId;
+  }
+  console.log(`  ERC-8004 agentId ${agentId}`);
+
+  // The subname, a token in our UserRegistry, owned by the deployer, resolved by our resolver.
+  const subOwner = await publicClient.readContract({ address: parent.subregistry, abi: registryAbi, functionName: "getOwner", args: [BigInt(labelhash(label))] }).catch(() => zeroAddress);
+  if (subOwner === zeroAddress) {
+    const expires = await publicClient.readContract({ address: d.ens.ethRegistry, abi: registryAbi, functionName: "getExpiry", args: [BigInt(labelhash(parent.name.split(".")[0]))] });
+    await mined(`create ${name}`, await createSubname(deployer, { registryAddress: parent.subregistry, label, owner: me, subregistryAddress: zeroAddress, resolverAddress: parent.resolver, roleBitmap: SUBNAME_ROLES, expires }));
+  }
+
+  const regKey = registrationKey(d.chainId, d.erc8004.identityRegistry, agentId);
+  const context = JSON.stringify({ role: label, kind: "demo agent" });
+  const texts = [
+    { key: regKey, value: "1" },
+    { key: "agent-context", value: context },
+    { key: "agent-endpoint[mcp]", value: `${LIVE_URL}/mcp` },
+  ];
+  const missing = [];
+  for (const t of texts) if ((await resolveText(d, name, t.key)) !== t.value) missing.push(t);
+  const addrOk = (await resolveAddr(d, name)) === account;
+  if (missing.length || !addrOk) {
+    await mined(`${name} records`, await setRecords(deployer, { name, resolverAddress: parent.resolver, coins: addrOk ? [] : [{ coin: "ETH", value: account }], texts: missing }));
+  }
+
+  // Check every link the hook's enroll checks, through the same contracts it reads.
+  if ((await resolveAddr(d, name)) !== account) throw new Error(`${name} does not resolve to ${account}`);
+  if ((await resolveText(d, name, regKey)) !== "1") throw new Error(`${name} lacks ${regKey}`);
+  const owner = await publicClient.readContract({ address: d.erc8004.identityRegistry, abi: identityRegistryAbi, functionName: "ownerOf", args: [agentId] });
+  if (owner !== account) throw new Error(`agentId ${agentId} is owned by ${owner}`);
+  const back = await publicClient.readContract({ address: d.erc8004.identityRegistry, abi: identityRegistryAbi, functionName: "getMetadata", args: [agentId, "ens"] });
+  if (back !== stringToHex(name)) throw new Error(`agentId ${agentId} metadata ens is ${back}`);
+  console.log(`  ${name} resolves to ${account}; ENSIP-25 and ERC-8004 links both ways: ok`);
+
+  return { name, account, agentId: agentId.toString(), setupBlock: (lastBlock || (await publicClient.getBlockNumber())).toString() };
+}
+
+// ---------------------------------------------------------------- main
+
+async function main() {
+  const labels = process.argv.slice(2).length ? process.argv.slice(2) : ["steady"];
+  const d = readDeployments();
+  if ((await publicClient.getChainId()) !== d.chainId) throw new Error("RPC is not Sepolia");
+  console.log(`deployer ${me}`);
+
+  const label = d.nametag?.parent?.label ?? (await chooseParent(d));
+  if (label !== PARENT_LABELS[0]) console.log(`NOTE: parent is ${label}.eth, a fallback; record it in an ADR`);
+  console.log(`parent ${label}.eth`);
+  await registerParent(d, label);
+  const parent = await setUpParent(d, label);
+  d.nametag = { ...(d.nametag ?? {}), parent };
+  writeDeployments(d);
+
+  for (const agentLabel of labels) {
+    const agent = await setUpAgent(d, parent, agentLabel);
+    d.nametag.agents = { ...(d.nametag.agents ?? {}), [agentLabel]: agent };
+    writeDeployments(d);
+  }
+  console.log("done; deployments/sepolia.json updated");
+}
+
+main().catch((err) => {
+  console.error(redact(err));
+  process.exit(1);
+});
