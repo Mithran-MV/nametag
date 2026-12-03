@@ -88,6 +88,26 @@ contract PoolBindingTest is NametagFixture {
         _expectInvalid(p);
     }
 
+    /// Review finding: a 100% fee breaks exact-output swaps in v4, a tier order that rewards worse
+    /// standing makes no sense, and GOOD at or below FLOOR would trust an agent about to be blocked.
+    function test_constructorRejectsFeesAndThresholdsOutOfOrder() public {
+        NametagHook.Params memory p = defaultParams();
+        p.feeAnon = uint24(LPFeeLibrary.MAX_LP_FEE); // 100%
+        _expectInvalid(p);
+
+        p = defaultParams();
+        p.feeTrusted = p.feeBase + 1; // trusted must not pay more than base
+        _expectInvalid(p);
+
+        p = defaultParams();
+        p.feeBase = p.feeAnon + 1; // base must not pay more than anon
+        _expectInvalid(p);
+
+        p = defaultParams();
+        p.GOOD = p.FLOOR; // GOOD must be above FLOOR
+        _expectInvalid(p);
+    }
+
     function test_constructorRejectsUnsortedCurrencies() public {
         (bool ok, bytes memory ret) =
             _tryDeploy(0x6000, currency1, currency0, TICK_SPACING, _routers(), defaultParams());

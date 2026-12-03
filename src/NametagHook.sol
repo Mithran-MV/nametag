@@ -225,15 +225,16 @@ contract NametagHook is BaseHook {
     }
 
     function _validate(Params memory p) private pure {
-        uint24 maxFee = LPFeeLibrary.MAX_LP_FEE;
-        if (p.feeAnon > maxFee || p.feeBase > maxFee || p.feeTrusted > maxFee) revert InvalidParams();
+        // A 100% fee breaks exact-output swaps in v4. Better standing never pays more.
+        if (p.feeAnon >= LPFeeLibrary.MAX_LP_FEE) revert InvalidParams();
+        if (p.feeTrusted > p.feeBase || p.feeBase > p.feeAnon) revert InvalidParams();
         // Grading scans at most W + 1 snapshots per trade and K trades per swap: keep both small.
         if (p.W == 0 || p.W > 256 || p.K == 0 || p.K > 16) revert InvalidParams();
         // A trade's own snapshot, W window snapshots and the closing one must fit in the ring buffer.
         if (uint256(p.R) < uint256(p.W) + 2) revert InvalidParams();
         if (p.thetaBps >= 10_000 || p.C == 0 || p.minAmount0 == 0) revert InvalidParams();
         if (p.FLOOR >= 0 || p.REWARD <= 0 || p.PENALTY <= 0) revert InvalidParams();
-        if (p.GOOD > p.scoreMax || p.scoreMax <= 0) revert InvalidParams();
+        if (p.GOOD > p.scoreMax || p.scoreMax <= 0 || p.GOOD <= p.FLOOR) revert InvalidParams();
     }
 
     // ------------------------------------------------------------------ hook permissions
@@ -270,7 +271,7 @@ contract NametagHook is BaseHook {
 
     // ------------------------------------------------------------------ swap callbacks
 
-    function _beforeSwap(address sender, PoolKey calldata, SwapParams calldata params, bytes calldata hookData)
+    function _beforeSwap(address sender, PoolKey calldata, SwapParams calldata swapParams, bytes calldata hookData)
         internal
         override
         returns (bytes4, BeforeSwapDelta, uint24)
@@ -288,7 +289,7 @@ contract NametagHook is BaseHook {
         // so the block is not undone by the revert. It is not queued either.
         if (idx != 0 && _isBlocked(_agents[idx - 1])) idx = 0;
         Tier tier = Tier.ANON;
-        if (idx != 0) tier = _tierFor(_agents[idx - 1], _estimateAmount0(params, openSqrtPriceX96));
+        if (idx != 0) tier = _tierFor(_agents[idx - 1], _estimateAmount0(swapParams, openSqrtPriceX96));
         uint24 fee = _feeOf(tier);
 
         _ctxAgent = idx;
@@ -297,7 +298,7 @@ contract NametagHook is BaseHook {
         return (IHooks.beforeSwap.selector, BeforeSwapDeltaLibrary.ZERO_DELTA, fee | LPFeeLibrary.OVERRIDE_FEE_FLAG);
     }
 
-    function _afterSwap(address, PoolKey calldata, SwapParams calldata params, BalanceDelta delta, bytes calldata)
+    function _afterSwap(address, PoolKey calldata, SwapParams calldata swapParams, BalanceDelta delta, bytes calldata)
         internal
         override
         returns (bytes4, int128)
@@ -313,7 +314,7 @@ contract NametagHook is BaseHook {
             uint256 t = tail;
             _queue[t] = Pending({
                 agentIdx: uint32(idx - 1),
-                zeroForOne: params.zeroForOne,
+                zeroForOne: swapParams.zeroForOne,
                 snapIdx: uint64(snapCount - 1),
                 amount0: amount0
             });
@@ -355,14 +356,14 @@ contract NametagHook is BaseHook {
     /// @dev The swap's token0 amount from `amountSpecified` (negative = exact input). Exact when token0
     ///      is the specified side; otherwise token1 converted at the block-open price, amount1 / P.
     ///      `afterSwap` queues the actual amount. Saturates instead of reverting.
-    function _estimateAmount0(SwapParams calldata params, uint160 sqrtPriceX96) internal pure returns (uint256) {
-        int256 specified = params.amountSpecified;
+    function _estimateAmount0(SwapParams calldata swapParams, uint160 sqrtPriceX96) internal pure returns (uint256) {
+        int256 specified = swapParams.amountSpecified;
         bool exactIn = specified < 0;
         uint256 magnitude;
         if (!exactIn) magnitude = uint256(specified);
         else if (specified == type(int256).min) magnitude = 1 << 255;
         else magnitude = uint256(-specified);
-        if (params.zeroForOne == exactIn) return magnitude; // token0 in (exact in) or token0 out (exact out)
+        if (swapParams.zeroForOne == exactIn) return magnitude; // token0 in (exact in) or token0 out (exact out)
         if (sqrtPriceX96 == 0 || magnitude > type(uint128).max) return type(uint256).max;
         uint256 x = FullMath.mulDiv(magnitude, 1 << 96, sqrtPriceX96);
         if (x > type(uint128).max) return type(uint256).max;
