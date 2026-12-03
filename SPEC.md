@@ -287,7 +287,7 @@ Why this resists manipulation:
 
 For `TRUSTED`, the swap's `amount0` is estimated in `beforeSwap` from `amountSpecified`: exact. For exact-input `oneForZero` and exact-output `zeroForOne`, it is converted at the block-open price. `afterSwap` queues the actual amount.
 
-**Starting parameters, to be tuned by the simulation (module 5) before the Sepolia deploy:**
+**Parameters, as deployed on Sepolia.** Module 5's simulation measures them; it does not retune them, because a new parameter set means a new hook and pool (ADR-0004, ADR-0007):
 
 | Parameter | Value | Reasoning |
 |---|---|---|
@@ -299,7 +299,7 @@ For `TRUSTED`, the swap's `amount0` is estimated in `beforeSwap` from `amountSpe
 | `scoreMax` | 7 | `GOOD + PENALTY − 1`: one toxic grade drops an agent out of `TRUSTED` |
 | `FLOOR` | −6 | |
 | `REWARD` | 1 | |
-| `PENALTY` | 3 | An honest agent drifts upward only if its false-toxic rate stays under 25%; the simulation tunes θ and W so random price noise stays well under that |
+| `PENALTY` | 3 | An honest agent drifts upward only if its false-toxic rate stays under 25%; the simulation measures that rate at the deployed θ and W |
 | `C` | 10 | Building `TRUSTED` allowance by wash trading at the trusted fee costs `C × 0.05% = 0.5%` of the allowance, more than the `0.25%` saved on the trade it unlocks |
 | `R` | 64 | Snapshots |
 | `minAmount0` | about 1 USD of token0, in its base units (tests: `1e15` of an 18-decimal token) | Trades below it are never graded, so they are priced `ANON`. Rounding gives a dust trade an execution price far from the pool's, so it would always grade benign and could farm the score; and an ungraded trade at an identity fee would let toxic flow split into dust escape grading (module 1 reviews) |
@@ -332,12 +332,12 @@ Fleet names live on our shared resolver. A visitor's name has its own resolver, 
 - **Markout limits:**
   - The grade sees this pool only, over a `W`-block horizon. Information that pays off later than `W` blocks, or is realised in another venue, is not graded.
   - Someone could hold the pool price away from fair value across a block boundary to make an honest agent look toxic. On mainnet that costs real money, because arbitrageurs trade against them. **On Sepolia it is cheap:** there are few arbitrageurs and the tokens are free, so the demo shows the mechanism, not its economic security. On the live page anyone can press "swap as `steady`" and then push the price: that can cost `steady` its TRUSTED tier, but the server stops trading it before it could reach the block floor (section 3).
-  - Any window price beyond the threshold makes the trade toxic, not only the closing one. A move that reverses inside the window still counts, which raises the false-toxic rate from noise. Module 5's simulation measures that rate; the rule is revisited only if it is too high (ADR-0002).
+  - Any window price beyond the threshold makes the trade toxic, not only the closing one. A move that reverses inside the window still counts, which raises the false-toxic rate from noise. Module 5's simulation measures that rate (docs/PROOF.md, Numbers); the rule is revisited only if it is too high (ADR-0002).
   - **The score counts trades, not volume.** Every graded trade of at least `minAmount0` moves the score by `REWARD` or `PENALTY`, whatever its size. An agent can reach `GOOD` with many minimum-size benign trades, paying 0.30% on each. What that buys is capped: the TRUSTED allowance grows by `amount0 / C` per benign trade, so cheap trades earn a small allowance, and each toxic grade claws back `C ×` its size (ADR-0002).
   - **The amount0 estimate.** When the swap names a token1 amount, the tier check converts it at the block-open price. Price impact and earlier swaps in the block can make the real amount0 larger, so one trade can overshoot the remaining allowance. The real amount0 is what is queued and graded. A swap priced at an identity tier whose real amount0 falls below `minAmount0` (for example a partial fill at a price limit) is not queued; what escapes grading is less than `minAmount0`.
   - **Expiry.** An entry still expires ungraded if more than `R` touched blocks pass before it is graded, for example if more than `K` entries close in every block for a long time. Expiry claws back the allowance but leaves the score alone, so a flood can delay a toxic score change. The flood's own trades are graded and pay their fees.
   - Random price noise can mark an honest trade toxic. θ and W are chosen so that this stays rare, and the simulation reports the false-toxic rate it measured.
-- **The simulation assumes flow stays.** In it, anonymous flow keeps trading at 1.00%. Real flow could move to a cheaper pool, so the LP gain it reports is an upper bound, and PROOF.md says so.
+- **The simulation assumes flow stays.** In it, every pool gets the same trades (ADR-0007): anonymous flow keeps trading at 1.00%, and honest agents do not trade more at a lower fee. Real flow could move either way, so PROOF.md reports the LP result by flow and says which part each assumption carries.
 - **`tx.origin` for direct calls.** Used only for routers not on the allowlist. An EOA agent that calls a malicious contract could have its identity used in a swap it did not intend; that swap is still graded fairly.
 - **Gas at 100x.** Each swap pays:
   - one block-open snapshot per block

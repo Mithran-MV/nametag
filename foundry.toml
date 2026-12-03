@@ -12,8 +12,8 @@ optimizer_runs = 800
 bytecode_hash = "none"
 ffi = false
 # Fork tests read external addresses from the deployments file (no address is hardcoded);
-# script/Deploy.s.sol writes the deployed addresses back to it.
-fs_permissions = [{ access = "read-write", path = "./deployments" }]
+# script/Deploy.s.sol writes the deployed addresses back to it; script/Simulate.s.sol writes ./sim.
+fs_permissions = [{ access = "read-write", path = "./deployments" }, { access = "read-write", path = "./sim" }]
 
 # Both come from .env (never committed). The public endpoint in deployments/sepolia.json also works:
 # pass it with --rpc-url instead of the alias.
