@@ -43,7 +43,9 @@ contract SimEngine {
     uint256 internal constant Q128 = 1 << 128;
     int24 internal constant TICK_SPACING = 60;
     uint24 internal constant STATIC_FEE = 3_000;
-    uint256 internal constant POOLS = 3;
+    uint24 internal constant FLAT_FEE = 10_000; // the flat 1.00% pool (ADR-0007 addendum)
+    uint256 internal constant POOLS = 4; // static, nametag, nametag-rotate, flat-1pct
+    uint256 internal constant FLAT = 3;
     uint256 internal constant FLOWS = 4;
     uint8 internal constant HONEST = 0;
     uint8 internal constant INFORMED = 1;
@@ -123,22 +125,22 @@ contract SimEngine {
     TestToken public usd;
     TestToken public eth;
     NametagHookHarness[2] public hooks;
-    PoolKey[3] internal keys;
-    PoolId[3] public poolIds;
+    PoolKey[4] internal keys;
+    PoolId[4] public poolIds;
     uint128 public liquidity;
-    int256[2][3] internal deposit; // what the LP paid in, per pool and token
+    int256[2][4] internal deposit; // what the LP paid in, per pool and token
 
     uint256[] internal fair; // fair price per block, token1 base units per token0 base unit, X96
     int8[] internal news; // the news that lands at the start of each block: -1, 0 or +1
     uint256 public current; // the last block stepped
 
-    Tally[4][3] internal tallies;
-    Grades[3] internal grades;
-    int256[3] internal cumNet;
-    int256[2][3] internal lpSum; // sum over swaps of what the pool received, per token
-    uint32[3] internal offFee; // swaps in the static pool charged anything but 0.30%
-    int256[][3] internal series;
-    Id[][3] internal ids; // per pool, per agent slot: the identity it trades as now
+    Tally[4][4] internal tallies;
+    Grades[4] internal grades;
+    int256[4] internal cumNet;
+    int256[2][4] internal lpSum; // sum over swaps of what the pool received, per token
+    uint32[4] internal offFee; // swaps in a pool with no hook charged anything but its fixed fee
+    int256[][4] internal series;
+    Id[][4] internal ids; // per pool, per agent slot: the identity it trades as now
     mapping(bytes32 => uint8) internal kindOf; // node => 1 honest, 2 informed
     uint256 internal nextAgentId;
     address internal anonTrader;
@@ -165,6 +167,7 @@ contract SimEngine {
             hooks[k] = _deployHook(uint16(uint256(cfg.namespace) * 2 + k), c0, c1);
             keys[k + 1] = PoolKey(c0, c1, LPFeeLibrary.DYNAMIC_FEE_FLAG, TICK_SPACING, IHooks(address(hooks[k])));
         }
+        keys[FLAT] = PoolKey(c0, c1, FLAT_FEE, TICK_SPACING, IHooks(address(0)));
         usd.approve(address(lpRouter), type(uint256).max);
         eth.approve(address(lpRouter), type(uint256).max);
         for (uint256 p; p < POOLS; ++p) _seedPool(p);
@@ -252,7 +255,7 @@ contract SimEngine {
             uint256 agentId = ++nextAgentId;
             for (uint256 p; p < POOLS; ++p) {
                 ids[p].push(id);
-                if (p > 0) {
+                if (_hooked(p)) {
                     hooks[p - 1].enrollForTest(id.node, id.account, agentId);
                     grades[p].identities++;
                 }
@@ -285,7 +288,7 @@ contract SimEngine {
         vm.warp(block.timestamp + 12);
         vm.recordLogs();
         for (uint256 p; p < POOLS; ++p) {
-            if (p > 0 && hooks[p - 1].pendingCount() > 0) hooks[p - 1].checkpoint();
+            if (_hooked(p) && hooks[p - 1].pendingCount() > 0) hooks[p - 1].checkpoint();
             _arb(p, b);
         }
         if (b <= cfg.blocks) {
@@ -304,10 +307,10 @@ contract SimEngine {
 
     /// @dev Trades the pool's price to the nearest edge of the arbitrageur's no-profit band, fair price
     ///      ± its fee, when the price is outside it. It pays 0.30% in the static pool, 1.00% (ANON) in the
-    ///      Nametag pools.
+    ///      Nametag pools and 1.00% in the flat pool.
     function _arb(uint256 p, uint256 b) internal {
         uint256 f = fair[b];
-        uint256 fee = p == 0 ? STATIC_FEE : cfg.params.feeAnon;
+        uint256 fee = _hooked(p) ? cfg.params.feeAnon : _fixedFee(p);
         (uint160 sqrtP,,,) = manager.getSlot0(poolIds[p]);
         uint256 price = FullMath.mulDiv(sqrtP, sqrtP, Q96);
         uint256 hi = FullMath.mulDiv(f, 1e6, 1e6 - fee);
@@ -359,8 +362,11 @@ contract SimEngine {
         }
         uint8 flow = t.slot < cfg.honest ? HONEST : INFORMED;
         Id memory id = ids[p][t.slot];
-        if (p == 0) {
-            _swap(p, flow, id.account, sp, "", b);
+        if (!_hooked(p)) {
+            // No hook: no name. The informed agent trades only while the news is larger than the pool's fee,
+            // the rule `nametag` applies to it once blocked (ADR-0007 addendum); 0.30% never stops it.
+            if (flow == HONEST || uint256(cfg.jumpPpb) > uint256(_fixedFee(p)) * 1_000) _swap(p, flow, id.account, sp, "", b);
+            else grades[p].informedSkipped++;
             return;
         }
         if (!hooks[p - 1].agentOf(id.node).blocked) {
@@ -373,6 +379,16 @@ contract SimEngine {
         } else {
             grades[p].informedSkipped++;
         }
+    }
+
+    /// @dev The pools with the Nametag hook: 1 (nametag) and 2 (nametag-rotate).
+    function _hooked(uint256 p) internal pure returns (bool) {
+        return p == 1 || p == 2;
+    }
+
+    /// @dev The fixed fee of a pool with no hook.
+    function _fixedFee(uint256 p) internal pure returns (uint24) {
+        return p == FLAT ? FLAT_FEE : STATIC_FEE;
     }
 
     /// @dev nametag-rotate only: a blocked agent comes back as a new name, account and agentId.
@@ -426,9 +442,12 @@ contract SimEngine {
             Vm.Log memory l = logs[i];
             bytes32 topic = l.topics.length > 0 ? l.topics[0] : bytes32(0);
             if (l.emitter == address(manager)) {
-                if (topic == SWAP && l.topics[1] == PoolId.unwrap(poolIds[0])) {
-                    (,,,,, uint24 fee) = abi.decode(l.data, (int128, int128, uint160, uint128, int24, uint24));
-                    if (fee != STATIC_FEE) offFee[0]++;
+                if (topic == SWAP) {
+                    for (uint256 q; q < POOLS; ++q) {
+                        if (_hooked(q) || l.topics[1] != PoolId.unwrap(poolIds[q])) continue;
+                        (,,,,, uint24 fee) = abi.decode(l.data, (int128, int128, uint160, uint128, int24, uint24));
+                        if (fee != _fixedFee(q)) offFee[q]++;
+                    }
                 }
                 continue;
             }
@@ -478,8 +497,9 @@ contract SimEngine {
         return grades[p];
     }
 
+    /// @notice Swaps in a pool with no hook (static, flat) charged anything but that pool's fixed fee.
     function offFeeSwaps() external view returns (uint32) {
-        return offFee[0];
+        return offFee[0] + offFee[FLAT];
     }
 
     function newsCount() external view returns (uint256 n) {
@@ -607,7 +627,7 @@ contract SimEngine {
     }
 
     function _poolJson(uint256 p) internal view returns (string memory) {
-        string[3] memory names = ["static", "nametag", "nametag-rotate"];
+        string[4] memory names = ["static", "nametag", "nametag-rotate", "flat-1pct"];
         string[4] memory flows = ["honest", "informed", "anonymous", "arbitrageur"];
         string memory f;
         for (uint256 k; k < FLOWS; ++k) {
@@ -667,7 +687,7 @@ contract SimEngine {
             ',"informedSkipped":',
             vm.toString(uint256(g.informedSkipped)),
             ',"offFee":',
-            vm.toString(uint256(p == 0 ? offFee[0] : 0)),
+            vm.toString(uint256(_hooked(p) ? 0 : offFee[p])),
             "}"
         );
     }

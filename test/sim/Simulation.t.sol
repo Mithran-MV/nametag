@@ -7,8 +7,9 @@ import {SimEngine} from "./SimEngine.sol";
 import {SimConfig} from "./SimConfig.sol";
 
 /// @notice Short runs of the LP simulation (docs/decisions/ADR-0007). They check that its books are right, not
-///         what its result is: every swap's tokens are accounted for, the static pool charges 0.30%, every pool
-///         gets the same intents, and a seed reproduces its run exactly.
+///         what its result is: every swap's tokens are accounted for, the pools with no hook charge only their
+///         fixed fee (0.30% static, 1.00% flat), every pool gets the same intents, and a seed reproduces its run
+///         exactly.
 contract SimulationTest is Test {
     uint32 constant BLOCKS = 400;
 
@@ -37,7 +38,7 @@ contract SimulationTest is Test {
     ///      swap the books missed would be off by its whole size: at least 100 ntUSD here.
     function test_everySwapIsBooked_tokensAreConserved() public {
         SimEngine e = _run(7, 1, SimConfig.NEWS_2PCT);
-        for (uint256 p; p < 3; ++p) {
+        for (uint256 p; p < 4; ++p) {
             (int256[2] memory swaps, int256[2] memory position) = e.conservation(p);
             uint256 tolerance = 2 * _swaps(e, p) + 2;
             for (uint256 t; t < 2; ++t) {
@@ -47,14 +48,16 @@ contract SimulationTest is Test {
         }
     }
 
-    function test_staticPoolChargesOnly030() public {
+    function test_poolsWithNoHookChargeOnlyTheirFixedFee() public {
         SimEngine e = _run(7, 1, SimConfig.NEWS_2PCT);
         assertGt(_swaps(e, 0), 50);
+        assertGt(_swaps(e, 3), 50);
         assertEq(e.offFeeSwaps(), 0);
     }
 
     /// @dev Honest and anonymous intents trade in every pool. The informed agent's do too, except the ones it
-    ///      skips in `nametag` once blocked, when the news is smaller than the 1.00% anonymous fee.
+    ///      skips when the news is not larger than the 1.00% it would pay: in `nametag` once blocked, and in
+    ///      the flat pool always (ADR-0007 addendum).
     function test_everyPoolGetsTheSameIntents() public {
         for (uint256 s; s < 2; ++s) {
             uint32 jump = s == 0 ? SimConfig.NEWS_2PCT : SimConfig.NEWS_1PCT;
@@ -65,8 +68,15 @@ contract SimulationTest is Test {
                 assertEq(e.tally(2, k).trades, base, "nametag-rotate");
                 uint32 skipped = k == 1 ? e.gradesOf(1).informedSkipped : 0;
                 assertEq(e.tally(1, k).trades + skipped, base, "nametag");
+                uint32 flatSkipped = k == 1 ? e.gradesOf(3).informedSkipped : 0;
+                assertEq(e.tally(3, k).trades + flatSkipped, base, "flat-1pct");
             }
-            if (s == 0) assertEq(e.gradesOf(1).informedSkipped, 0, "2% news pays the 1.00% fee");
+            if (s == 0) {
+                assertEq(e.gradesOf(1).informedSkipped, 0, "2% news pays the 1.00% fee");
+                assertEq(e.gradesOf(3).informedSkipped, 0, "2% news pays the flat 1.00% fee");
+            } else {
+                assertEq(e.tally(3, 1).trades, 0, "1% news never beats the flat 1.00% fee");
+            }
         }
     }
 
