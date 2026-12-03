@@ -94,6 +94,92 @@ The subname itself stays: `sniper.nametag.eth` still resolves its `addr` and `ag
 
 Read back through the Universal Resolver after the run: `steady` `nametag.score` = `7/7`, with `agent-context` naming the pool and the hook, and `payment-preference` = ntUSD's ERC-7930 address. `sniper` reads `-6/2` with `agent-context` empty.
 ## Numbers
+### The LP simulation
+The same order flow runs through a static 0.30% pool and the Nametag pool, and the LP's result is measured in each. It runs locally in Foundry, against the hook's own code with the live parameters (the only change is a test-only `enroll` that skips the ENS and ERC-8004 lookups). To reproduce it, with no keys and no network:
+
+```bash
+npm run sim                          # forge script script/Simulate.s.sol, then scripts/sim-report.mjs
+node scripts/check-proof.mjs --rerun # re-runs it and compares the output byte for byte
+```
+
+How it works ([ADR-0007](decisions/ADR-0007-lp-simulation.md), `test/sim/SimEngine.sol`):
+- **Three pools, one flow.** Each has the live pool's tokens, start price and liquidity. `nametag` is the hook as deployed: a blocked agent keeps trading with no name, at 1.00%. `nametag-rotate` is the same hook, but a blocked agent comes back as a brand-new name, account and agentId, which starts at PROBATION (0.30%): the Sybil case.
+- **A fair price outside the pool**, a random walk plus news jumps, fixed in advance by the seed. An anonymous arbitrageur trades each pool back to the fair price whenever the gap is more than its own fee. Three honest agents and one anonymous trader trade at random. One informed agent trades one block before each piece of news, in its direction.
+- **The LP's result for each swap** is what the pool received minus what it paid out, fees included, valued at the fair price a few blocks later. Fees come from the pool's own fee growth. `test/sim/Simulation.t.sol` checks the books: summed over every swap, they equal the LP position's change, to within v4's rounding.
+
+What it does not show:
+- **Flow is held fixed.** Every pool gets the same trades. Anonymous traders keep paying 1.00% in the Nametag pool, and honest agents do not trade more when their fee falls. A real market would move flow in both directions; the simulation measures neither.
+- **The news is frequent and large**, so that a 10-hour run has enough informed trades to grade. Both settings are stress cases, not a forecast of an LP's return.
+- **There is no static 1.00% pool** in the comparison. That pool would also charge the arbitrageur more, but it would charge honest agents 1.00% too.
+- **Grading reads only this pool's prices.** The Nametag pool's price lags the fair price by up to the arbitrageur's 1.00% fee. So an informed trade can make the LP lose against the fair price yet close inside the grading threshold. This is the likely reason only part of the informed agent's trades grade toxic, and fewer with smaller news (reasoning from the mechanism; the simulation does not record why each trade graded as it did).
+
+The numbers below are written by `scripts/sim-report.mjs` from `sim/results.jsonl`, never by hand; `node scripts/check-proof.mjs` fails if they differ.
+
+<!-- sim:start: written by scripts/sim-report.mjs from sim/results.jsonl; do not edit by hand -->
+
+Settings (fixed in [ADR-0007](decisions/ADR-0007-lp-simulation.md) before the first run): 3,000 blocks a run, then 7 with only the arbitrageur and the keeper; markout 10 blocks after each swap; fair-price steps uniform within ±0.07% a block; news in 1% of blocks; 3 honest agents and one anonymous trader, each trading in 5% of blocks, 100 to 1,000 ntUSD; the informed agent trades 1,000 ntUSD one block before each piece of news.
+
+Hook parameters, the live hook's (`node scripts/check-proof.mjs` compares them): fees 10000 / 3000 / 500, W 5, θ 30 bps, K 3, M 5, GOOD 5, FLOOR -6, REWARD 1, PENALTY 3, scoreMax 7, C 10, R 64, minAmount0 1 ntUSD. Pools start at the live pool's price and liquidity (44721359549995793).
+
+**±2% news.** Over 20 runs of 3,000 blocks each, the LP's net result was a mean of −3,203 ntUSD a run in the static 0.30% pool and −1,084 ntUSD in the Nametag pool (runs ranged from −5,445 to −1,806, and from −2,794 to 238). The Nametag pool's LP did better by 2,119 ntUSD a run on average, and better in 20 of 20 runs.
+- Of that difference, 1,813 ntUSD (85.5%) is the arbitrageur's row, 565 (26.7%) the anonymous trader's and −258 (−12.2%) the named flow's. The first two pay the anonymous 1.00% instead of 0.30%, and the arbitrageur trades less often. The anonymous trader's part holds only if that flow stays at 1.00% (SPEC section 5). A static 1.00% pool would get both parts too, but it would charge honest agents 1.00% as well.
+- Before fees, the LP lost 6,076 ntUSD to price moves (its markout loss) in the static pool and 6,047 in the Nametag pool, within 0.5% of each other. So the difference is fee income, not smaller losses: with the flow held fixed, the informed agent's trades still happen.
+- On the named flow alone (honest agents and the informed agent), the LP's net was 341 ntUSD in the static pool and 83 in the Nametag pool, lower by 258. The honest agents paid 450 ntUSD less in fees (60.2% of what they paid in the static pool), and with the same flow that discount comes out of the LP's income. The informed agent's row moved from −479 to −303 ntUSD when, once blocked, it traded with no name at 1.00%, and to −478 when it came back under new identities instead.
+- At the honest agents' measured LP net per ntUSD traded in the Nametag pool, their volume there would have to be 67.0% higher for the named flow to earn the LP what it earns in the static pool. The simulation keeps volume fixed (SPEC section 5), so it does not show whether a lower fee brings that volume.
+- Grading in the Nametag pool: 142 of 9,017 honest trades graded toxic (a false-toxic rate of 1.6%), and 0 of 60 honest agents were blocked. 54 of 83 of the informed agent's named trades graded toxic (65.1%); it was blocked in 20 of 20 runs. 75.7% of the honest agents' named trades were priced TRUSTED (0.05%).
+
+| ±2% news, mean of 20 runs, ntUSD | static 0.30% | Nametag | Nametag, blocked agents rotate |
+|---|---:|---:|---:|
+| LP net from the honest agents | 820 | 386 | 386 |
+| LP net from the informed agent | −479 | −303 | −478 |
+| LP net from the anonymous traders | 264 | 829 | 829 |
+| LP net from the arbitrageur | −3,808 | −1,996 | −1,995 |
+| **LP net, all flow** | **−3,203** | **−1,084** | **−1,258** |
+| lowest and highest run | −5,445 to −1,806 | −2,794 to 238 | −3,054 to 138 |
+| trades a run: honest agents / informed agent / anonymous traders / arbitrageur | 451 / 29 / 145 / 406 | 451 / 29 / 145 / 293 | 451 / 29 / 145 / 293 |
+| LP fees, all flow | 2,873 | 4,962 | 4,788 |
+| LP markout loss, all flow (fees minus net) | 6,076 | 6,047 | 6,047 |
+| fees the honest agents paid | 748 | 298 | 298 |
+| fees the informed agent paid | 86 | 260 | 86 |
+| honest trades graded toxic (false-toxic rate) | n/a | 142 of 9,017 (1.6%) | 142 of 9,017 (1.6%) |
+| honest agents blocked | n/a | 0 | 0 |
+| informed named trades graded toxic | n/a | 54 of 83 (65.1%) | 339 of 570 (59.5%) |
+| times the informed agent was blocked | n/a | 20 | 112 |
+| informed trades skipped (blocked, news below the 1.00% fee) | n/a | 0 | 0 |
+| honest named trades priced TRUSTED | n/a | 75.7% | 75.7% |
+| entries expired ungraded | n/a | 0 | 0 |
+
+**±1% news.** Over 20 runs of 3,000 blocks each, the LP's net result was a mean of 292 ntUSD a run in the static 0.30% pool and 803 ntUSD in the Nametag pool (runs ranged from −185 to 684, and from 329 to 1,196). The Nametag pool's LP did better by 510 ntUSD a run on average, and better in 19 of 20 runs.
+- Of that difference, 327 ntUSD (64.1%) is the arbitrageur's row, 565 (110.8%) the anonymous trader's and −382 (−74.9%) the named flow's. The first two pay the anonymous 1.00% instead of 0.30%, and the arbitrageur trades less often. The anonymous trader's part holds only if that flow stays at 1.00% (SPEC section 5). A static 1.00% pool would get both parts too, but it would charge honest agents 1.00% as well.
+- Before fees, the LP lost 1,703 ntUSD to price moves (its markout loss) in the static pool and 1,696 in the Nametag pool, within 0.4% of each other. So the difference is fee income, not smaller losses: with the flow held fixed, the informed agent's trades still happen.
+- On the named flow alone (honest agents and the informed agent), the LP's net was 639 ntUSD in the static pool and 257 in the Nametag pool, lower by 382. The honest agents paid 499 ntUSD less in fees (66.8% of what they paid in the static pool), and with the same flow that discount comes out of the LP's income. The informed agent's row moved from −188 to −99 ntUSD when, once blocked, it traded with no name at 1.00%, and to −189 when it came back under new identities instead.
+- At the honest agents' measured LP net per ntUSD traded in the Nametag pool, their volume there would have to be 107.3% higher for the named flow to earn the LP what it earns in the static pool. The simulation keeps volume fixed (SPEC section 5), so it does not show whether a lower fee brings that volume.
+- Grading in the Nametag pool: 79 of 9,017 honest trades graded toxic (a false-toxic rate of 0.9%), and 0 of 60 honest agents were blocked. 79 of 303 of the informed agent's named trades graded toxic (26.1%); it was blocked in 12 of 20 runs. 82.6% of the honest agents' named trades were priced TRUSTED (0.05%).
+
+| ±1% news, mean of 20 runs, ntUSD | static 0.30% | Nametag | Nametag, blocked agents rotate |
+|---|---:|---:|---:|
+| LP net from the honest agents | 827 | 356 | 358 |
+| LP net from the informed agent | −188 | −99 | −189 |
+| LP net from the anonymous traders | 264 | 830 | 829 |
+| LP net from the arbitrageur | −611 | −284 | −244 |
+| **LP net, all flow** | **292** | **803** | **754** |
+| lowest and highest run | −185 to 684 | 329 to 1,196 | 329 to 1,071 |
+| trades a run: honest agents / informed agent / anonymous traders / arbitrageur | 451 / 29 / 145 / 406 | 451 / 15 / 145 / 199 | 451 / 29 / 145 / 194 |
+| LP fees, all flow | 1,995 | 2,498 | 2,445 |
+| LP markout loss, all flow (fees minus net) | 1,703 | 1,696 | 1,692 |
+| fees the honest agents paid | 748 | 248 | 248 |
+| fees the informed agent paid | 87 | 43 | 82 |
+| honest trades graded toxic (false-toxic rate) | n/a | 79 of 9,017 (0.9%) | 79 of 9,017 (0.9%) |
+| honest agents blocked | n/a | 0 | 0 |
+| informed named trades graded toxic | n/a | 79 of 303 (26.1%) | 150 of 581 (25.8%) |
+| times the informed agent was blocked | n/a | 12 | 22 |
+| informed trades skipped (blocked, news below the 1.00% fee) | n/a | 278 | 0 |
+| honest named trades priced TRUSTED | n/a | 82.6% | 82.6% |
+| entries expired ungraded | n/a | 0 | 0 |
+
+![LP net by flow, ±2% news](../sim/lp-net.svg)
+
+<!-- sim:end -->
 ## Honest limits
 These are the hook's known limits after the module 1 review. SPEC.md section 5 has the details; docs/decisions/ADR-0002 has the reasons.
 - **Testnet economics.** On Sepolia, holding the pool price away from fair value to make an honest agent look toxic is cheap. The demo shows the mechanism, not its economic security.
@@ -101,7 +187,8 @@ These are the hook's known limits after the module 1 review. SPEC.md section 5 h
 - **Identity rotation.** A brand-new identity (new name, account and agentId) starts at PROBATION (0.30%), not 0.05%. Changing only one or two parts keeps a negative score.
 - **The amount0 estimate.** For swaps that name a token1 amount, the tier check uses an estimate at the block-open price, so one trade can overshoot the remaining allowance. Trades below the grading minimum pay the anonymous fee.
 - **Expiry.** An entry left ungraded for more than `R` touched blocks expires. It loses the agent its allowance but does not move its score.
-- **Strict grading.** Any price in the window beyond the threshold marks a trade toxic, so noise can mark an honest trade toxic. The simulation (module 5) reports how often.
+- **Strict grading.** Any price in the window beyond the threshold marks a trade toxic, so noise can mark an honest trade toxic. The simulation measures how often (Numbers: the false-toxic rate).
+- **The simulation's LP gain is fee income from anonymous flow.** In the simulation, the Nametag pool's advantage over the static pool comes from the arbitrageur and the anonymous trader paying 1.00%, not from smaller losses to price moves. On the named flow alone the LP earns less, because honest agents pay less with the same volume (Numbers).
 - **Gas.** Measured in Foundry against a plain 0.30% pool, the hook adds about 16k to 43k gas to an anonymous swap, 128k to an identity swap (which is queued), and 140k to a swap that grades three trades (`forge test --match-contract GasTest -vv`). Sepolia's current gas schedule charges about three times more for state writes, so the receipts above are higher: an anonymous swap used 311k to 504k gas, an identity swap 467k to 775k, `enroll` 1.1M to 1.2M and a `checkpoint` that records a price about 176k (ADR-0004).
 - **The keeper's roles cover every name under `nametag.eth`.** ENSv2 grants a record setter per key, across all names on a resolver, not per name. The keeper key can write `nametag.score`, `agent-context` and the fleet's ENSIP-25 keys on any of our names. It cannot touch the hook's scores or blocks (SPEC section 5).
 - **The deploy approvals stay open.** `script/Deploy.s.sol` approved Permit2 and the PositionManager without limit, for the deployer's own test tokens, and that approval remains. The script ran once and refuses to run again, so it stays as it ran.

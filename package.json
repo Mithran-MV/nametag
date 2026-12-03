@@ -16,7 +16,9 @@
     "server": "node --import tsx server/src/main.ts",
     "web:dev": "vite web",
     "web:build": "vite build web",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "sim:run": "forge script script/Simulate.s.sol --tc Simulate --gas-limit 18446744073709551615",
+    "sim": "npm run --silent sim:run && node scripts/sim-report.mjs"
   },
   "dependencies": {
     "@ensdomains/ensjs": "5.4.0",

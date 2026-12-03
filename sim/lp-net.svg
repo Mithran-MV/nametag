@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 442" width="760" height="442" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" role="img" aria-labelledby="t d">
+<title id="t">LP net result by flow, ±2% news, mean of 20 simulated runs</title>
+<desc id="d">Grouped bars, in ntUSD, for the static 0.30% pool and the two Nametag pools. The same numbers are in the table in docs/PROOF.md.</desc>
+<rect width="760" height="442" fill="#ffffff"/>
+<text x="16" y="28" font-size="16" font-weight="600" fill="#191919">What the LP made or lost, by who traded (±2% news)</text>
+<text x="16" y="48" font-size="12" fill="#666666">Mean of 20 simulated runs of 3,000 blocks, ntUSD, fees included, marked 10 blocks after each swap. Same flow in every pool.</text>
+<rect x="16" y="62" width="12" height="12" rx="2" fill="#257de0"/>
+<text x="34" y="72" font-size="12" fill="#191919">static 0.30%</text>
+<rect x="125.19999999999999" y="62" width="12" height="12" rx="2" fill="#f47230"/>
+<text x="143.2" y="72" font-size="12" fill="#191919">Nametag</text>
+<rect x="201.39999999999998" y="62" width="12" height="12" rx="2" fill="#00b894"/>
+<text x="219.39999999999998" y="72" font-size="12" fill="#191919">Nametag, blocked agents rotate</text>
+<line x1="150" x2="150" y1="86" y2="408" stroke="#e6e6e6" stroke-width="1"/>
+<text x="150" y="424" font-size="11" fill="#666666" text-anchor="middle">−5,000</text>
+<line x1="227.14285714285714" x2="227.14285714285714" y1="86" y2="408" stroke="#e6e6e6" stroke-width="1"/>
+<text x="227.14285714285714" y="424" font-size="11" fill="#666666" text-anchor="middle">−4,000</text>
+<line x1="304.2857142857143" x2="304.2857142857143" y1="86" y2="408" stroke="#e6e6e6" stroke-width="1"/>
+<text x="304.2857142857143" y="424" font-size="11" fill="#666666" text-anchor="middle">−3,000</text>
+<line x1="381.42857142857144" x2="381.42857142857144" y1="86" y2="408" stroke="#e6e6e6" stroke-width="1"/>
+<text x="381.42857142857144" y="424" font-size="11" fill="#666666" text-anchor="middle">−2,000</text>
+<line x1="458.57142857142856" x2="458.57142857142856" y1="86" y2="408" stroke="#e6e6e6" stroke-width="1"/>
+<text x="458.57142857142856" y="424" font-size="11" fill="#666666" text-anchor="middle">−1,000</text>
+<line x1="535.7142857142858" x2="535.7142857142858" y1="86" y2="408" stroke="#666666" stroke-width="1"/>
+<text x="535.7142857142858" y="424" font-size="11" fill="#666666" text-anchor="middle">0</text>
+<line x1="612.8571428571429" x2="612.8571428571429" y1="86" y2="408" stroke="#e6e6e6" stroke-width="1"/>
+<text x="612.8571428571429" y="424" font-size="11" fill="#666666" text-anchor="middle">1,000</text>
+<line x1="690" x2="690" y1="86" y2="408" stroke="#e6e6e6" stroke-width="1"/>
+<text x="690" y="424" font-size="11" fill="#666666" text-anchor="middle">2,000</text>
+<text x="138" y="116" font-size="12" font-weight="400" fill="#191919" text-anchor="end">honest agents</text>
+<path d="M535.7142857142858,92H594.9603929771429Q598.9603929771429,92 598.9603929771429,96V100Q598.9603929771429,104 594.9603929771429,104H535.7142857142858Z" fill="#257de0"><title>static 0.30%, honest agents: 820 ntUSD</title></path>
+<text x="602.9603929771429" y="102" font-size="10" fill="#191919" text-anchor="start">820</text>
+<path d="M535.7142857142858,106H561.4660286685714Q565.4660286685714,106 565.4660286685714,110V114Q565.4660286685714,118 561.4660286685714,118H535.7142857142858Z" fill="#f47230"><title>Nametag, honest agents: 386 ntUSD</title></path>
+<text x="569.4660286685714" y="116" font-size="10" fill="#191919" text-anchor="start">386</text>
+<path d="M535.7142857142858,120H561.4660132399999Q565.4660132399999,120 565.4660132399999,124V128Q565.4660132399999,132 561.4660132399999,132H535.7142857142858Z" fill="#00b894"><title>Nametag, blocked agents rotate, honest agents: 386 ntUSD</title></path>
+<text x="569.4660132399999" y="130" font-size="10" fill="#191919" text-anchor="start">386</text>
+<text x="138" y="178" font-size="12" font-weight="400" fill="#191919" text-anchor="end">informed agent</text>
+<path d="M535.7142857142858,154H502.7807377Q498.7807377,154 498.7807377,158V162Q498.7807377,166 502.7807377,166H535.7142857142858Z" fill="#257de0"><title>static 0.30%, informed agent: −479 ntUSD</title></path>
+<text x="494.7807377" y="164" font-size="10" fill="#191919" text-anchor="end">−479</text>
+<path d="M535.7142857142858,168H516.3453996914286Q512.3453996914286,168 512.3453996914286,172V176Q512.3453996914286,180 516.3453996914286,180H535.7142857142858Z" fill="#f47230"><title>Nametag, informed agent: −303 ntUSD</title></path>
+<text x="508.3453996914286" y="178" font-size="10" fill="#191919" text-anchor="end">−303</text>
+<path d="M535.7142857142858,182H502.8609560114286Q498.8609560114286,182 498.8609560114286,186V190Q498.8609560114286,194 502.8609560114286,194H535.7142857142858Z" fill="#00b894"><title>Nametag, blocked agents rotate, informed agent: −478 ntUSD</title></path>
+<text x="494.8609560114286" y="192" font-size="10" fill="#191919" text-anchor="end">−478</text>
+<text x="138" y="240" font-size="12" font-weight="400" fill="#191919" text-anchor="end">anonymous traders</text>
+<path d="M535.7142857142858,216H552.0588956428571Q556.0588956428571,216 556.0588956428571,220V224Q556.0588956428571,228 552.0588956428571,228H535.7142857142858Z" fill="#257de0"><title>static 0.30%, anonymous traders: 264 ntUSD</title></path>
+<text x="560.0588956428571" y="226" font-size="10" fill="#191919" text-anchor="start">264</text>
+<path d="M535.7142857142858,230H595.6369085257143Q599.6369085257143,230 599.6369085257143,234V238Q599.6369085257143,242 595.6369085257143,242H535.7142857142858Z" fill="#f47230"><title>Nametag, anonymous traders: 829 ntUSD</title></path>
+<text x="603.6369085257143" y="240" font-size="10" fill="#191919" text-anchor="start">829</text>
+<path d="M535.7142857142858,244H595.6369700085714Q599.6369700085714,244 599.6369700085714,248V252Q599.6369700085714,256 595.6369700085714,256H535.7142857142858Z" fill="#00b894"><title>Nametag, blocked agents rotate, anonymous traders: 829 ntUSD</title></path>
+<text x="603.6369700085714" y="254" font-size="10" fill="#191919" text-anchor="start">829</text>
+<text x="138" y="302" font-size="12" font-weight="400" fill="#191919" text-anchor="end">arbitrageur</text>
+<path d="M535.7142857142858,278H245.93997941714287Q241.93997941714287,278 241.93997941714287,282V286Q241.93997941714287,290 245.93997941714287,290H535.7142857142858Z" fill="#257de0"><title>static 0.30%, arbitrageur: −3,808 ntUSD</title></path>
+<text x="237.93997941714287" y="288" font-size="10" fill="#191919" text-anchor="end">−3,808</text>
+<path d="M535.7142857142858,292H385.77055998571427Q381.77055998571427,292 381.77055998571427,296V300Q381.77055998571427,304 385.77055998571427,304H535.7142857142858Z" fill="#f47230"><title>Nametag, arbitrageur: −1,996 ntUSD</title></path>
+<text x="377.77055998571427" y="302" font-size="10" fill="#191919" text-anchor="end">−1,996</text>
+<path d="M535.7142857142858,306H385.83637942857143Q381.83637942857143,306 381.83637942857143,310V314Q381.83637942857143,318 385.83637942857143,318H535.7142857142858Z" fill="#00b894"><title>Nametag, blocked agents rotate, arbitrageur: −1,995 ntUSD</title></path>
+<text x="377.83637942857143" y="316" font-size="10" fill="#191919" text-anchor="end">−1,995</text>
+<text x="138" y="364" font-size="12" font-weight="600" fill="#191919" text-anchor="end">all flow</text>
+<path d="M535.7142857142858,340H292.5971485942857Q288.5971485942857,340 288.5971485942857,344V348Q288.5971485942857,352 292.5971485942857,352H535.7142857142858Z" fill="#257de0"><title>static 0.30%, all flow: −3,203 ntUSD</title></path>
+<text x="284.5971485942857" y="350" font-size="10" fill="#191919" text-anchor="end">−3,203</text>
+<path d="M535.7142857142858,354H456.0760397285714Q452.0760397285714,354 452.0760397285714,358V362Q452.0760397285714,366 456.0760397285714,366H535.7142857142858Z" fill="#f47230"><title>Nametag, all flow: −1,084 ntUSD</title></path>
+<text x="448.0760397285714" y="364" font-size="10" fill="#191919" text-anchor="end">−1,084</text>
+<path d="M535.7142857142858,368H442.6574616228571Q438.6574616228571,368 438.6574616228571,372V376Q438.6574616228571,380 442.6574616228571,380H535.7142857142858Z" fill="#00b894"><title>Nametag, blocked agents rotate, all flow: −1,258 ntUSD</title></path>
+<text x="434.6574616228571" y="378" font-size="10" fill="#191919" text-anchor="end">−1,258</text>
+</svg>

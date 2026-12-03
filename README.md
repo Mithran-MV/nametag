@@ -6,7 +6,7 @@ Built during ETHGlobal Agentic Markets (December 2026). Sepolia testnet only.
 
 **Live: [nametag.hacklabs.in](https://nametag.hacklabs.in).** Open it with no wallet and make a demo agent swap on Sepolia, watch the hook price each swap in the live feed, check that a blocked agent's swap reverts, or look up any agent's record. With a browser wallet you can claim test tokens and swap yourself, then claim a name like `you.nametag.eth`, enroll it and swap under it. Agents can ask the same questions over MCP at `https://nametag.hacklabs.in/mcp`.
 
-**Status: module 4 of 6.** The hook, its pool and two test tokens are deployed on Sepolia, with source verified on Etherscan and Sourcify. The demo fleet has traded through it: a swap at each fee tier, an agent blocked after two toxic trades and then refused on chain, and the keeper mirroring each score into the agent's ENS record. Since the block, a clone (`steady-2`) has enrolled from its own key and trades at the enrolled fee. Every transaction is linked in [docs/PROOF.md](docs/PROOF.md). Next comes the simulation (module 5); see docs/BUILD_PLAN.md.
+**Status: module 5 of 6.** The hook, its pool and two test tokens are deployed on Sepolia, with source verified on Etherscan and Sourcify. The demo fleet has traded through it: a swap at each fee tier, an agent blocked after two toxic trades and then refused on chain, and the keeper mirroring each score into the agent's ENS record. Since the block, a clone (`steady-2`) has enrolled from its own key and trades at the enrolled fee. A local simulation measures what the LP makes in the Nametag pool against a static 0.30% pool, on the same flow (below). Every transaction is linked in [docs/PROOF.md](docs/PROOF.md), and `node scripts/check-proof.mjs` re-checks it against Sepolia.
 
 ## How it works
 
@@ -22,6 +22,23 @@ Every swap through the Nametag pool:
 A keeper mirrors each agent's score into its ENS record and prunes a blocked fleet agent's name. Once a fleet agent is blocked, the server enrolls a clone, `steady-2`, from the clone's own key. The clone inherits no score and starts at the enrolled fee, like any new agent. A blocked agent can still swap without naming itself, at the anonymous 1.00% fee, like anyone else. A visitor's own wallet swaps without a name at first, so it pays the anonymous fee too. A visitor can then claim `<label>.nametag.eth`: the page creates the name on a resolver the visitor holds, and the visitor's wallet registers it with ERC-8004, links the two, enrolls and swaps at the enrolled fee.
 
 Full protocol, data layouts and trust assumptions: [SPEC.md](SPEC.md). Verified addresses and versions: [docs/FACTS.md](docs/FACTS.md).
+
+## What the LP gets: the simulation
+
+The same seeded order flow runs through a static 0.30% pool and the Nametag pool: honest agents, an anonymous trader, an informed agent that trades one block before price news, and an arbitrageur that keeps each pool near a fair price. The LP's result for each swap is its fee plus what it gained or lost against the fair price a few blocks later. It runs in Foundry against the hook's own code with the live parameters (`npm run sim`, no keys). The text below is written by the script from its output. The method, both settings and what the simulation leaves out are in [docs/PROOF.md](docs/PROOF.md#the-lp-simulation).
+
+<!-- sim:headline:start: written by scripts/sim-report.mjs from sim/results.jsonl; do not edit by hand -->
+
+**±2% news.** Over 20 runs of 3,000 blocks each, the LP's net result was a mean of −3,203 ntUSD a run in the static 0.30% pool and −1,084 ntUSD in the Nametag pool (runs ranged from −5,445 to −1,806, and from −2,794 to 238). The Nametag pool's LP did better by 2,119 ntUSD a run on average, and better in 20 of 20 runs.
+- Of that difference, 1,813 ntUSD (85.5%) is the arbitrageur's row, 565 (26.7%) the anonymous trader's and −258 (−12.2%) the named flow's. The first two pay the anonymous 1.00% instead of 0.30%, and the arbitrageur trades less often. The anonymous trader's part holds only if that flow stays at 1.00% (SPEC section 5). A static 1.00% pool would get both parts too, but it would charge honest agents 1.00% as well.
+- Before fees, the LP lost 6,076 ntUSD to price moves (its markout loss) in the static pool and 6,047 in the Nametag pool, within 0.5% of each other. So the difference is fee income, not smaller losses: with the flow held fixed, the informed agent's trades still happen.
+- On the named flow alone (honest agents and the informed agent), the LP's net was 341 ntUSD in the static pool and 83 in the Nametag pool, lower by 258. The honest agents paid 450 ntUSD less in fees (60.2% of what they paid in the static pool), and with the same flow that discount comes out of the LP's income. The informed agent's row moved from −479 to −303 ntUSD when, once blocked, it traded with no name at 1.00%, and to −478 when it came back under new identities instead.
+- At the honest agents' measured LP net per ntUSD traded in the Nametag pool, their volume there would have to be 67.0% higher for the named flow to earn the LP what it earns in the static pool. The simulation keeps volume fixed (SPEC section 5), so it does not show whether a lower fee brings that volume.
+- Grading in the Nametag pool: 142 of 9,017 honest trades graded toxic (a false-toxic rate of 1.6%), and 0 of 60 honest agents were blocked. 54 of 83 of the informed agent's named trades graded toxic (65.1%); it was blocked in 20 of 20 runs. 75.7% of the honest agents' named trades were priced TRUSTED (0.05%).
+
+![LP net by flow, ±2% news](sim/lp-net.svg)
+
+<!-- sim:headline:end -->
 
 ## Quickstart
 
@@ -79,7 +96,7 @@ npm run agents:demo               # the scripted run: a swap at each tier, a blo
 
 Fleet and keeper keys are derived from the deployer key (`ens/src/keys.ts`), or read from `NAMETAG_KEY_<LABEL>` where the deployer key must not be present. The hosted server and keeper hold only those keys, never the deployer key, and the server refuses to start if it sees one. Each agent has a per-swap, daily-count and daily-notional cap in `agents/src/caps.ts`. To run the page's signing paths locally with keys derived from your own `.env`, use `NAMETAG_LOCAL=1 npm run server`. Run it only while no other machine is using those keys, since each key must have a single writer.
 
-What the Solidity tests cover, by file: `PoolBinding` (one pool, `WrongPool`), `Snapshots` (block-open prices), `Pricing` and `Tiers` (who is swapping, fee tiers, LP fees), `Grading` (markouts, allowance), `Blocking` (`AgentBlocked`, `PreviouslyBlocked`, `NotTheAccount`, the swap that blocks its own agent), `Lock` (`Locked`), `DnsName` (name encoding and namehash), `RefreshLookups` (`refresh` cannot be starved of gas or made to revert by a resolver), `Gas`, and under `test/fork/`: `EnrollFork` and `EnrollLiveFork` (each `enroll` refusal and `refresh` path on real Sepolia links).
+What the Solidity tests cover, by file: `PoolBinding` (one pool, `WrongPool`), `Snapshots` (block-open prices), `Pricing` and `Tiers` (who is swapping, fee tiers, LP fees), `Grading` (markouts, allowance), `Blocking` (`AgentBlocked`, `PreviouslyBlocked`, `NotTheAccount`, the swap that blocks its own agent), `Lock` (`Locked`), `DnsName` (name encoding and namehash), `RefreshLookups` (`refresh` cannot be starved of gas or made to revert by a resolver), `Gas`, `sim/Simulation` (the simulation's books: every swap's tokens are accounted for, every pool gets the same flow, a seed reproduces its run), and under `test/fork/`: `EnrollFork` and `EnrollLiveFork` (each `enroll` refusal and `refresh` path on real Sepolia links).
 
 ## Live on Sepolia
 
@@ -96,6 +113,7 @@ What the Solidity tests cover, by file: `PoolBinding` (one pool, `WrongPool`), `
 - The page's demo swaps and faucet spend from server wallets with hard caps in `server/src/runner.ts`. Demo swaps: 6 per hour and 20 per day per IP, 150 per day in all. Faucet: 1 claim per address and 3 per IP per day, 60 per day in all, with a small gas drip only for empty accounts. Names: the visitor's wallet signs each claim; 1 per address per 30 days, 2 per IP and 30 in all per day, our own labels reserved. Each wallet stops serving below a gas floor, and the page shows why. Every number about the pool, the agents and their fees is read from Sepolia, through the server's JSON API; the limit counters are the server's own.
 - Grading sees one pool only. Known gaps are written up in SPEC.md section 5.
 - `enroll` trusts what the ENS Universal Resolver and the ERC-8004 registry return at that moment. Both sit behind upgradeable proxies that we do not control (SPEC.md section 5). `refresh` lets anyone unenroll a name whose links have since broken.
+- The simulation holds flow fixed: every pool gets the same trades, whatever its fee. In it, the Nametag pool's advantage is fee income from anonymous flow (the arbitrageur and the anonymous trader paying 1.00%), and the honest agents' lower fee costs the LP income. See docs/PROOF.md, Numbers.
 - The unit tests use `test/utils/NametagHookHarness.sol`, which sets enrollment state directly so that pricing and grading can be tested without ENS. The fork tests use the real `enroll`.
 - `test/utils/LookupDoubles.sol` holds test doubles for the Universal Resolver, a resolver and the ERC-8004 registry. They exist only to starve a lookup of gas and to send a malformed answer, which the real contracts are too cheap or too well-behaved to show. Never deployed.
 - `test/utils/Routers.sol` holds two test routers: one reports its caller through `msgSender()`, the other misbehaves to prove the re-entry lock. Neither is deployed.
