@@ -7,7 +7,7 @@ import {Hooks} from "v4-core/src/libraries/Hooks.sol";
 import {Currency} from "v4-core/src/types/Currency.sol";
 
 import {NametagHook} from "../src/NametagHook.sol";
-import {CostlyResolver, TestUniversalResolver, TestIdentityRegistry} from "./utils/LookupDoubles.sol";
+import {CostlyResolver, ForwardingProxy, TestUniversalResolver, TestIdentityRegistry} from "./utils/LookupDoubles.sol";
 
 /// SPEC section 3, `refresh`: anyone can call it, so neither a starved lookup nor a resolver's malformed
 /// answer may decide an agent's enrolment. The lookups here go through test doubles (test/utils/
@@ -24,7 +24,9 @@ contract RefreshLookupsTest is Test {
     bytes32 node;
 
     function setUp() public {
-        resolver = new CostlyResolver(LOOKUP_COST, account);
+        // Universal Resolver -> resolver proxy -> resolver: the call depth of a real Sepolia lookup, short of
+        // the Universal Resolver's own proxy.
+        resolver = CostlyResolver(address(new ForwardingProxy(address(new CostlyResolver(LOOKUP_COST, account)))));
         TestUniversalResolver ur = new TestUniversalResolver(resolver);
         registry = new TestIdentityRegistry(account, "fresh.nametag.eth");
         address at = address(
@@ -53,10 +55,10 @@ contract RefreshLookupsTest is Test {
     }
 
     /// A slow but honest resolver (it needs `LOOKUP_COST`, within `LOOKUP_GAS`) never gets its agent
-    /// unenrolled, whatever gas the caller sends. With `REFRESH_MIN_GAS` every lookup gets exactly
-    /// `LOOKUP_GAS`. Below that minimum, `refresh` reverts. Note: before lookups were capped, this test
-    /// with a 500k resolver failed without the minimum. With the cap, a starved lookup leaves too little
-    /// gas to unenroll, so no single guard removal makes it fail. It records the property, not one guard.
+    /// unenrolled, whatever gas the caller sends. Each frame between the hook and the starved code keeps
+    /// 1/64 of its gas, so with the resolver behind a proxy, as on Sepolia, a starved lookup leaves the hook
+    /// enough gas to unenroll. Only `REFRESH_MIN_GAS`, which gives every lookup exactly `LOOKUP_GAS`, stops
+    /// that: without it this test fails.
     function test_refreshCannotBeStarvedOneCallBelowTheResolver() public {
         for (uint256 gas = 100_000; gas <= 2_400_000; gas += 10_000) {
             address(hook).call{gas: gas}(abi.encodeCall(NametagHook.refresh, (node)));

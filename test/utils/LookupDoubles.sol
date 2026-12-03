@@ -72,6 +72,28 @@ contract CostlyResolver {
     }
 }
 
+/// @notice A proxy in front of the resolver, as on Sepolia, where the PermissionedResolver is a proxy too.
+///         Each call frame between the hook and the code that runs out of gas keeps 1/64 of its gas, so
+///         the depth decides how much gas the hook has left after a starved lookup.
+contract ForwardingProxy {
+    address public immutable implementation;
+
+    constructor(address implementation_) {
+        implementation = implementation_;
+    }
+
+    fallback() external {
+        address impl = implementation;
+        assembly {
+            calldatacopy(0, 0, calldatasize())
+            let ok := delegatecall(gas(), impl, 0, calldatasize(), 0, 0)
+            returndatacopy(0, 0, returndatasize())
+            if iszero(ok) { revert(0, returndatasize()) }
+            return(0, returndatasize())
+        }
+    }
+}
+
 /// @notice Plays the ENS Universal Resolver: it asks the name's resolver one call down, returns its answer,
 ///         and, like the real one, reverts with its own error carrying the reason when that call fails.
 contract TestUniversalResolver {

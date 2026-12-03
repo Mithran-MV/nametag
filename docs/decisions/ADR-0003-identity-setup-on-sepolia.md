@@ -32,7 +32,7 @@ Source: docs/BUILD_PLAN.md module 2; SPEC.md sections 3 and 4; docs/notes/ensv2-
     - any failed lookup is a failed check.
   - Tests:
     - test/RefreshLookups.t.sol uses test doubles to replay the gas burner, both bombs, malformed, short, over-long and bad-offset answers. Each of those fails when the guard it covers is removed.
-    - The starved-resolver test records the property. With the cap in place, no single guard removal makes it fail.
+    - The starved-resolver test puts the resolver behind a proxy, as on Sepolia. Without the 2M minimum it fails, which pins the minimum on its own (module 3).
     - The fork test sweeps `refresh` from 40k gas to 200k above the minimum on the real contracts.
 
 ## Consequences
