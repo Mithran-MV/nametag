@@ -14,7 +14,7 @@ export type StepStatus = "sent" | "ok" | "reverted" | "unknown" | "skipped";
 export type Step = { what: string; status: StepStatus; hash?: Hash; note?: string };
 export type Job = {
   id: string;
-  kind: "demo-swap" | "faucet";
+  kind: "demo-swap" | "faucet" | "claim";
   label: string;
   status: "queued" | "running" | "done" | "failed" | "unknown"; // unknown: a transaction has no receipt yet
   created: number;
@@ -65,8 +65,11 @@ export class KeyQueue {
     return this.waiting;
   }
 
-  /** Runs `work` after this key's earlier jobs. Throws BusyError at once if too many are waiting. */
-  run(job: Job, work: (job: Job, sent: (step: Step) => void) => Promise<void>): void {
+  /**
+   * Runs `work` after this key's earlier jobs. Throws BusyError at once if too many are waiting. `ended` is called
+   * with the job's final status, also when the key held the job back and `work` never ran.
+   */
+  run(job: Job, work: (job: Job, sent: (step: Step) => void) => Promise<void>, ended?: (job: Job) => void): void {
     if (this.waiting >= this.maxWaiting) throw new BusyError(`${this.label} is busy: ${this.waiting} jobs are waiting; try again in a minute`);
     this.waiting++;
     this.tail = this.tail.then(async () => {
@@ -86,6 +89,11 @@ export class KeyQueue {
         if (started) for (const s of job.steps) if (s.hash && s.status === "unknown") this.unsettled.add(s.hash);
         if (job.steps.some((s) => s.status === "unknown")) job.status = "unknown";
         this.waiting--;
+        try {
+          ended?.(job);
+        } catch (e) {
+          console.error(`${this.label}: end of job ${job.id}: ${redact(e instanceof Error ? e.message : e).split("\n")[0]}`);
+        }
       }
     });
   }

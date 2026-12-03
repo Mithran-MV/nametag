@@ -45,3 +45,16 @@ test("keys are kept apart", () => {
   l.take([{ bucket: "faucet:ip", key: "a", max: 1, windowMs: DAY }]);
   assert.doesNotThrow(() => l.take([{ bucket: "faucet:ip", key: "b", max: 1, windowMs: DAY }]));
 });
+
+test("a request that sent nothing gives its count back, under every rule it took, and survives a restart", () => {
+  const file = join(mkdtempSync(join(tmpdir(), "nametag-limits-")), "limits.json");
+  const global = { bucket: "claim:all", key: "all", max: 5, windowMs: DAY };
+  const address = { bucket: "claim:address", key: "0xabc", max: 1, windowMs: 30 * DAY };
+  const l = new Limits(file, () => 100);
+  const taken = l.take([global, address]);
+  l.take([global]); // another request in the same millisecond stays counted
+  l.giveBack([global, address], taken);
+  assert.equal(l.remaining(global), 4);
+  assert.equal(l.remaining(address), 1);
+  assert.equal(new Limits(file, () => 200).remaining(address), 1, "the file was saved");
+});

@@ -13,6 +13,8 @@ export type Rule = { bucket: string; key: string; max: number; windowMs: number 
 export class LimitError extends Error {}
 
 const HOUR = 3_600_000;
+/** How long a hit is kept: at least the longest window of any rule (a visitor name's 30 days per address). */
+export const KEEP_MS = 31 * 24 * HOUR;
 
 function per(windowMs: number): string {
   if (windowMs === HOUR) return "hour";
@@ -39,20 +41,32 @@ export class Limits {
     return Math.max(0, r.max - this.recent(r).length);
   }
 
-  /** Admits the request under every rule, or throws LimitError naming the first rule that is full. */
-  take(rules: Rule[]): void {
+  /** Admits the request under every rule, or throws LimitError naming the first rule that is full. Returns the hit's time. */
+  take(rules: Rule[]): number {
     for (const r of rules) {
+      if (r.windowMs > KEEP_MS) throw new Error(`${r.bucket}: a window longer than ${KEEP_MS} ms is not kept`);
       if (this.recent(r).length >= r.max) throw new LimitError(`limit reached: ${r.max} per ${per(r.windowMs)} (${r.bucket})`);
     }
     const t = this.now();
     for (const r of rules) this.hits[`${r.bucket}|${r.key}`] = [...this.recent(r), t];
     this.save();
+    return t;
+  }
+
+  /** Gives back the hit `take` returned, under each of the same rules: for a request that sent nothing. */
+  giveBack(rules: Rule[], t: number): void {
+    for (const r of rules) {
+      const k = `${r.bucket}|${r.key}`;
+      const v = this.hits[k] ?? [];
+      const i = v.indexOf(t);
+      if (i >= 0) this.hits[k] = [...v.slice(0, i), ...v.slice(i + 1)];
+    }
+    this.save();
   }
 
   private save() {
-    const longest = 7 * 24 * HOUR;
     for (const [k, v] of Object.entries(this.hits)) {
-      const kept = v.filter((t) => t > this.now() - longest);
+      const kept = v.filter((t) => t > this.now() - KEEP_MS);
       if (kept.length) this.hits[k] = kept;
       else delete this.hits[k];
     }

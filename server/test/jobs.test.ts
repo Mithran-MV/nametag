@@ -149,3 +149,24 @@ test("a job left with an unknown step says unknown, not failed or done", async (
   await until(() => job.status !== "running" && job.status !== "queued");
   assert.equal(job.status, "unknown");
 });
+
+test("the end callback sees each job's final status, even when the key held it back, and a throw there does not stop the queue", async () => {
+  const jobs = new Jobs();
+  let chain: TxState = "pending";
+  const q = new KeyQueue("faucet", async () => chain);
+  const ended: string[] = [];
+  const first = jobs.create("claim", "faucet");
+  q.run(first, async (_j, sent) => sent({ what: "deploy", status: "sent", hash: h(1) }), (j) => {
+    ended.push(`first ${j.status}`);
+    throw new Error("a bug in the callback");
+  });
+  await until(() => ended.length === 1);
+  const second = jobs.create("claim", "faucet");
+  q.run(second, async () => undefined, (j) => void ended.push(`second ${j.status} ${j.steps.length}`));
+  await until(() => ended.length === 2);
+  chain = "mined";
+  const third = jobs.create("claim", "faucet");
+  q.run(third, async () => undefined, (j) => void ended.push(`third ${j.status}`));
+  await until(() => ended.length === 3);
+  assert.deepEqual(ended, ["first unknown", "second failed 0", "third done"]);
+});
