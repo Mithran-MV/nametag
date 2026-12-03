@@ -21,5 +21,22 @@
     "poolSwapTest": "0x9b6b46e2c869aa39918db7f52f5557fe577b6eee",
     "poolModifyLiquidityTest": "0x0c478023803a644c94c4ce1c1e7b9a087e411b0a",
     "create2Deployer": "0x4e59b44847b379578588920cA78FbF26c0B4956C"
+  },
+  "nametag": {
+    "parent": {
+      "label": "nametag",
+      "name": "nametag.eth",
+      "owner": "0x65Fb84136D2AC7A39179d96eC89F07BC57498519",
+      "resolver": "0xb20788C03A0A07cA4c7dFB831a4ff3602D0bC3a1",
+      "subregistry": "0x57486B9E080Ee761Dc667E6A479F4A70687b0a74"
+    },
+    "agents": {
+      "steady": {
+        "name": "steady.nametag.eth",
+        "account": "0xb836A89623f2EddA61d5a29Ed1A51B3620DE3583",
+        "agentId": "11532",
+        "setupBlock": "12264830"
+      }
+    }
   }
 }
