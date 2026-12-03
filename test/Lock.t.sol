@@ -7,7 +7,7 @@ import {NametagHook} from "../src/NametagHook.sol";
 import {NametagFixture} from "./utils/NametagFixture.sol";
 
 /// SPEC section 3: a transient lock held from `beforeSwap` to `afterSwap`. `grade` and `checkpoint`
-/// revert `Locked()` inside a swap. The only code that can run there is an allowlisted router's
+/// (and `enroll` and `refresh`) revert `Locked()` inside a swap. The only code that can run there is an allowlisted router's
 /// `msgSender()`, so a misbehaving allowlisted router is the test.
 contract LockTest is NametagFixture {
     function setUp() public override {
@@ -24,6 +24,20 @@ contract LockTest is NametagFixture {
 
     function test_revertsLocked_checkpointCalledInsideASwap() public {
         reRouter.setReentry(address(hook), abi.encodeCall(NametagHook.checkpoint, ()));
+        vm.prank(steady, steady);
+        vm.expectRevert(_hookRevert(IHooks.beforeSwap.selector, abi.encodeWithSelector(NametagHook.Locked.selector)));
+        reRouter.swap(key, _params(true, -int256(ONE)), _id(STEADY));
+    }
+
+    function test_revertsLocked_enrollCalledInsideASwap() public {
+        reRouter.setReentry(address(hook), abi.encodeCall(NametagHook.enroll, (hex"0365746800", steady, STEADY_ID)));
+        vm.prank(steady, steady);
+        vm.expectRevert(_hookRevert(IHooks.beforeSwap.selector, abi.encodeWithSelector(NametagHook.Locked.selector)));
+        reRouter.swap(key, _params(true, -int256(ONE)), _id(STEADY));
+    }
+
+    function test_revertsLocked_refreshCalledInsideASwap() public {
+        reRouter.setReentry(address(hook), abi.encodeCall(NametagHook.refresh, (STEADY)));
         vm.prank(steady, steady);
         vm.expectRevert(_hookRevert(IHooks.beforeSwap.selector, abi.encodeWithSelector(NametagHook.Locked.selector)));
         reRouter.swap(key, _params(true, -int256(ONE)), _id(STEADY));

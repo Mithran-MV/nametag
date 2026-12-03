@@ -89,12 +89,15 @@ No Rust or Go: no component has a measurable budget that TypeScript misses (ADR-
   - `routers` is an immutable allowlist of routers that implement `msgSender()` (the Sepolia Universal Router deployments in docs/FACTS.md).
   - `Params` holds `feeAnon`, `feeBase`, `feeTrusted`, `W`, `thetaBps`, `K`, `M`, `GOOD`, `FLOOR`, `REWARD`, `PENALTY`, `scoreMax`, `C`, `R` and `minAmount0`.
   - Everything is **immutable**: no owner, no setters.
-- **`enroll(bytes dnsName, address account, uint256 agentId) returns (bytes32 node)`** is permissionless and idempotent. It is the **only** function that makes ENS or ERC-8004 external calls, and it is never reachable from a swap callback: a transient `inSwap` flag makes it revert `Locked()`. Checks, in order:
-  1. node, account and agentId are not blocked
-  2. the name resolves on chain to `account` (Universal Resolver `addr`)
-  3. the text record `agent-registration[<registryInterop>][<agentId>]` is non-empty (ENSIP-25)
-  4. `identityRegistry.ownerOf(agentId) == account`
-  5. the ERC-8004 metadata key `ens` for `agentId` equals the name, which makes the link two-way
+- **`enroll(bytes dnsName, address account, uint256 agentId) returns (bytes32 node)`** is permissionless and idempotent. It and `refresh` are the **only** functions that make ENS or ERC-8004 external calls, and neither is reachable from a swap callback: the transient lock makes them revert `Locked()`, and while they run no swap, `grade` or `checkpoint` can start. `dnsName` is DNS-encoded; a malformed name reverts `NameNotResolved()`. Checks, in order:
+  1. node, account and agentId are not blocked (`PreviouslyBlocked()`); checked again after the external calls
+  2. the name resolves on chain to `account` (Universal Resolver `addr`), else `NameNotResolved()`
+  3. the text record `agent-registration[<registryInterop>][<agentId>]` is non-empty (ENSIP-25), else `RegistryLinkMissing()`. `<registryInterop>` is written as lowercase hex with `0x`
+  4. `identityRegistry.ownerOf(agentId) == account`, else `AgentNotOwned()`
+  5. the ERC-8004 metadata key `ens` for `agentId` equals the name as a dotted UTF-8 string (for example `steady.nametag.eth`), which makes the link two-way, else `BackLinkMissing()`
+
+  **Only the account moves itself.** If `account` is enrolled under another node, only `account` itself can call `enroll` for the new node (`NotTheAccount()`). Otherwise anyone whose name resolves to an account could move it off its node.
+  **Out of gas is not a failed check.** If a lookup fails with less than 1/63 of its gas left, `enroll` and `refresh` revert `OutOfGas()` rather than treat it as a failed check, so nobody can unenroll an honest agent by calling `refresh` with too little gas.
 
   Each node, account and agentId has at most one enrolled record: enrolling another unenrolls the old one (`nodeOf[account]` gives an account's node). Re-enrolling the same node with the same account and agentId keeps its record; any other combination starts a new record.
   - **A bad record follows each part of the identity.** The record enrolled starts at the lowest of its own score and the scores of the latest records for its node, its account and its agentId; a positive score is not carried over. So changing the agentId, the account or the node does not reset a negative score. Since each part has one enrolled record, the latest record is the only one that can still be graded. If any of those latest records is blocked through any of its parts, enrolling reverts `PreviouslyBlocked()`.
@@ -116,7 +119,7 @@ No Rust or Go: no component has a measurable budget that TypeScript misses (ADR-
   - `Graded(bytes32 indexed node, bool toxic, int32 score, uint32 graded, uint128 allowance)`
   - `GradeExpired(bytes32 indexed node)`
   - `AgentBlocked(bytes32 indexed node)`
-- **Errors:** `AgentBlocked(bytes32 node)`, `WrongPool()`, `Locked()`, `PreviouslyBlocked()`, `TradesPending()`, `NameNotResolved()`, `RegistryLinkMissing()`, `AgentNotOwned()`, `BackLinkMissing()`. `AgentBlocked` is declared in a `NametagErrors` library, because Solidity forbids an error and an event with the same name in one contract; its selector and ABI entry are unchanged. `InvalidParams()` rejects constructor parameters that would break grading or pricing: `R < W + 2`, `C == 0`, `minAmount0 == 0`, `W` or `K` out of range, `thetaBps >= 10000`, a non-negative `FLOOR`, a non-positive `REWARD` or `PENALTY`, `GOOD` not in `(FLOOR, scoreMax]`, a `feeAnon` of 100% or more (which breaks exact-output swaps), or fees out of order (`feeTrusted <= feeBase <= feeAnon` is required).
+- **Errors:** `AgentBlocked(bytes32 node)`, `WrongPool()`, `Locked()`, `PreviouslyBlocked()`, `TradesPending()`, `NameNotResolved()`, `RegistryLinkMissing()`, `AgentNotOwned()`, `BackLinkMissing()`, `NotTheAccount()`, `OutOfGas()`. `AgentBlocked` is declared in a `NametagErrors` library, because Solidity forbids an error and an event with the same name in one contract; its selector and ABI entry are unchanged. `InvalidParams()` rejects constructor parameters that would break grading or pricing: `R < W + 2`, `C == 0`, `minAmount0 == 0`, `W` or `K` out of range, `thetaBps >= 10000`, a non-negative `FLOOR`, a non-positive `REWARD` or `PENALTY`, `GOOD` not in `(FLOOR, scoreMax]`, a `feeAnon` of 100% or more (which breaks exact-output swaps), or fees out of order (`feeTrusted <= feeBase <= feeAnon` is required).
 
 **`TestToken`** (two instances, both labelled stand-ins)
 - ntUSD (6 decimals) and ntETH (18 decimals). OpenZeppelin ERC-20 with a public `mint(address to)` that sends a fixed faucet amount. Each address can claim at most once per 24 hours.

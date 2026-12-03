@@ -150,9 +150,7 @@ abstract contract NametagFixture is Test {
         NametagHook.Params memory p
     ) internal returns (NametagHookHarness) {
         address at = _flagsAt(namespace);
-        deployCodeTo(
-            "NametagHookHarness.sol:NametagHookHarness", abi.encode(manager, c0, c1, tickSpacing, routers, p), at
-        );
+        deployCodeTo("NametagHookHarness.sol:NametagHookHarness", _ctorArgs(c0, c1, tickSpacing, routers, p), at);
         return NametagHookHarness(at);
     }
 
@@ -167,8 +165,20 @@ abstract contract NametagFixture is Test {
     ) internal returns (bool ok, bytes memory ret) {
         address at = _flagsAt(namespace);
         bytes memory creation = vm.getCode("NametagHookHarness.sol:NametagHookHarness");
-        vm.etch(at, abi.encodePacked(creation, abi.encode(manager, c0, c1, tickSpacing, routers, p)));
+        vm.etch(at, abi.encodePacked(creation, _ctorArgs(c0, c1, tickSpacing, routers, p)));
         (ok, ret) = at.call("");
+    }
+
+    /// @dev Local tests never call `enroll` (the harness enrolls directly), so no ENS resolver or ERC-8004
+    ///      registry is passed. The fork tests in test/fork/ use the real Sepolia ones.
+    function _ctorArgs(
+        Currency c0,
+        Currency c1,
+        int24 tickSpacing,
+        address[] memory routers,
+        NametagHook.Params memory p
+    ) internal view returns (bytes memory) {
+        return abi.encode(manager, c0, c1, tickSpacing, address(0), address(0), bytes(""), routers, p);
     }
 
     function _key(Currency c0, Currency c1, uint24 fee, int24 tickSpacing) internal view returns (PoolKey memory) {

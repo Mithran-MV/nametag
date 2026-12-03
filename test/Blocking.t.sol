@@ -18,6 +18,7 @@ contract BlockingTest is NametagFixture {
     bytes32 constant FRESH = keccak256("fresh.nametag.eth");
     bytes32 constant TWIN = keccak256("twin.nametag.eth");
     bytes32 constant THIRD = keccak256("third.nametag.eth");
+    bytes constant FRESH_DNS = hex"056672657368076e616d657461670365746800"; // fresh.nametag.eth
     address fresh = makeAddr("fresh");
     address twin = makeAddr("twin");
     uint256 constant FRESH_ID = 99;
@@ -171,6 +172,29 @@ contract BlockingTest is NametagFixture {
         assertTrue(hook.blockedNode(STEADY));
         vm.expectRevert(NametagHook.PreviouslyBlocked.selector);
         hook.enrollForTest(STEADY, steady, STEADY_ID);
+    }
+
+    /// `enroll` refuses a blocked node, account or agentId before it makes any ENS or ERC-8004 call.
+    /// (Local tests pass no resolver, so reaching a lookup would revert differently.)
+    function test_revertsPreviouslyBlocked_enrollRefusesBeforeAnyLookup() public {
+        _block();
+        vm.expectRevert(NametagHook.PreviouslyBlocked.selector);
+        hook.enroll(FRESH_DNS, steady, FRESH_ID); // the account is blocked
+        vm.expectRevert(NametagHook.PreviouslyBlocked.selector);
+        hook.enroll(FRESH_DNS, fresh, STEADY_ID); // the agentId is blocked
+    }
+
+    /// Review finding (module 1): `enroll` is permissionless, so without this anyone whose name resolves
+    /// to an account could move that account off its node. Only the account itself can move.
+    function test_revertsNotTheAccount_aThirdPartyCannotMoveAnAccountOffItsNode() public {
+        vm.prank(stranger);
+        vm.expectRevert(NametagHook.NotTheAccount.selector);
+        hook.enroll(FRESH_DNS, steady, FRESH_ID);
+    }
+
+    function test_revertsNameNotResolved_malformedName() public {
+        vm.expectRevert(NametagHook.NameNotResolved.selector);
+        hook.enroll(hex"03657468", fresh, FRESH_ID); // no terminating zero byte
     }
 
     // ---------------------------------------------------------------- after the block

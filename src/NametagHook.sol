@@ -15,6 +15,11 @@ import {BeforeSwapDelta, BeforeSwapDeltaLibrary} from "v4-core/src/types/BeforeS
 import {SwapParams} from "v4-core/src/types/PoolOperation.sol";
 import {StateLibrary} from "v4-core/src/libraries/StateLibrary.sol";
 import {FullMath} from "v4-core/src/libraries/FullMath.sol";
+import {Strings} from "@openzeppelin/contracts/utils/Strings.sol";
+
+import {DnsName} from "./libraries/DnsName.sol";
+import {IUniversalResolver} from "./interfaces/IUniversalResolver.sol";
+import {IERC8004Identity} from "./interfaces/IERC8004Identity.sol";
 
 /// @notice The refusal error. It lives here because Solidity forbids an error and an event with the same
 ///         name in one contract, and SPEC.md names both `AgentBlocked`. Selector: `AgentBlocked(bytes32)`.
@@ -106,7 +111,18 @@ contract NametagHook is BaseHook {
     error PreviouslyBlocked();
     /// @notice A record sharing the new record's node, account or agentId still has trades queued.
     error TradesPending();
+    /// @notice The name is malformed, needs CCIP-Read, or does not resolve on chain to the account.
     error NameNotResolved();
+    /// @notice The name has no ENSIP-25 record `agent-registration[<registry>][<agentId>]`.
+    error RegistryLinkMissing();
+    /// @notice The account does not own the agentId in the ERC-8004 Identity Registry.
+    error AgentNotOwned();
+    /// @notice The agentId's ERC-8004 metadata `ens` is not this name.
+    error BackLinkMissing();
+    /// @notice Only the account itself can move off the node it is enrolled under.
+    error NotTheAccount();
+    /// @notice An identity check ran out of gas; retry with more gas (so `refresh` never unenrolls by mistake).
+    error OutOfGas();
     error InvalidParams();
 
     event Enrolled(bytes32 indexed node, address indexed account, uint256 agentId);
@@ -124,6 +140,15 @@ contract NametagHook is BaseHook {
     int24 public immutable tickSpacing;
     /// @notice The one pool this hook serves: (currency0, currency1, DYNAMIC_FEE_FLAG, tickSpacing, this).
     PoolId public immutable poolId;
+
+    /// @notice The ENS Universal Resolver `enroll` and `refresh` read names through.
+    IUniversalResolver public immutable ensResolver;
+    /// @notice The ERC-8004 Identity Registry.
+    IERC8004Identity public immutable identityRegistry;
+    /// @notice ERC-7930 address of `identityRegistry`, as used in the ENSIP-25 record key.
+    bytes public registryInterop;
+    /// @dev "agent-registration[0x<registryInterop>][", the fixed start of the ENSIP-25 key.
+    string internal _registrationKeyPrefix;
 
     uint24 internal immutable feeAnon;
     uint24 internal immutable feeBase;
@@ -185,6 +210,9 @@ contract NametagHook is BaseHook {
         Currency currency0_,
         Currency currency1_,
         int24 tickSpacing_,
+        IUniversalResolver ensResolver_,
+        IERC8004Identity identityRegistry_,
+        bytes memory registryInterop_,
         address[] memory routers,
         Params memory p
     ) BaseHook(manager) {
@@ -217,6 +245,11 @@ contract NametagHook is BaseHook {
         C = p.C;
         R = p.R;
         minAmount0 = p.minAmount0;
+
+        ensResolver = ensResolver_;
+        identityRegistry = identityRegistry_;
+        registryInterop = registryInterop_;
+        _registrationKeyPrefix = string.concat("agent-registration[", _hex(registryInterop_), "][");
 
         for (uint256 i; i < routers.length; ++i) {
             if (routers[i] == address(0)) revert InvalidParams();
@@ -513,6 +546,113 @@ contract NametagHook is BaseHook {
         return sqrtPriceX96;
     }
 
+    // ------------------------------------------------------------------ enrollment (SPEC section 3)
+
+    /// @notice Enrolls `account` and `agentId` under the DNS-encoded ENS name, after checking on chain, in
+    ///         order: no part is blocked; the name resolves to `account`; the name carries the ENSIP-25
+    ///         record for `agentId`; `account` owns `agentId` in ERC-8004; and the agentId's `ens` metadata
+    ///         is this name. Permissionless and idempotent, except that only the account itself can move
+    ///         off the node it is enrolled under. These are the hook's only ENS and ERC-8004 calls; the lock
+    ///         keeps them out of swaps and keeps swaps and grading out of them.
+    function enroll(bytes calldata dnsName, address account, uint256 agentId) external returns (bytes32 node) {
+        _lock();
+        if (!DnsName.isValid(dnsName)) revert NameNotResolved();
+        node = DnsName.namehash(dnsName);
+        if (blockedNode[node] || blockedAccount[account] || blockedAgentId[agentId]) revert PreviouslyBlocked();
+        bytes32 current = nodeOf[account];
+        if (current != bytes32(0) && current != node && msg.sender != account) revert NotTheAccount();
+        bytes4 err = _identityError(dnsName, node, account, agentId);
+        if (err != bytes4(0)) _revertWith(err);
+        _enroll(node, account, agentId, dnsName); // checks the blocks again, after the external calls
+        _unlock();
+    }
+
+    /// @notice Re-runs the name, ENSIP-25, ownership and back-link checks with the stored name and
+    ///         unenrolls the node if any fails. Permissionless. Blocks and the record are untouched.
+    function refresh(bytes32 node) external {
+        _lock();
+        uint256 idx = nodeToIdx[node];
+        if (idx != 0) {
+            Agent storage a = _agents[idx - 1];
+            if (a.enrolled && _identityError(a.dnsName, node, a.account, a.agentId) != bytes4(0)) _unenroll(node);
+        }
+        _unlock();
+    }
+
+    /// @dev Checks 2 to 5 of `enroll`. Returns the selector of the first failing check's error, or 0.
+    function _identityError(bytes memory dnsName, bytes32 node, address account, uint256 agentId)
+        internal
+        view
+        returns (bytes4)
+    {
+        if (!_resolvesTo(dnsName, node, account)) return NameNotResolved.selector;
+        if (!_hasRegistrationRecord(dnsName, node, agentId)) return RegistryLinkMissing.selector;
+        if (!_owns(account, agentId)) return AgentNotOwned.selector;
+        if (!_linksBack(dnsName, agentId)) return BackLinkMissing.selector;
+        return bytes4(0);
+    }
+
+    function _resolvesTo(bytes memory dnsName, bytes32 node, address account) internal view returns (bool) {
+        uint256 g = gasleft();
+        try ensResolver.resolve(dnsName, abi.encodeWithSignature("addr(bytes32)", node)) returns (
+            bytes memory r, address
+        ) {
+            if (r.length != 32) return false;
+            uint256 word = uint256(bytes32(r));
+            return word >> 160 == 0 && address(uint160(word)) == account;
+        } catch {
+            _checkGas(g);
+            return false;
+        }
+    }
+
+    function _hasRegistrationRecord(bytes memory dnsName, bytes32 node, uint256 agentId) internal view returns (bool) {
+        string memory key = string.concat(_registrationKeyPrefix, Strings.toString(agentId), "]");
+        uint256 g = gasleft();
+        try ensResolver.resolve(dnsName, abi.encodeWithSignature("text(bytes32,string)", node, key)) returns (
+            bytes memory r, address
+        ) {
+            return r.length >= 64 && bytes(abi.decode(r, (string))).length != 0;
+        } catch {
+            _checkGas(g);
+            return false;
+        }
+    }
+
+    function _owns(address account, uint256 agentId) internal view returns (bool) {
+        uint256 g = gasleft();
+        try identityRegistry.ownerOf(agentId) returns (address owner) {
+            return owner == account;
+        } catch {
+            _checkGas(g);
+            return false;
+        }
+    }
+
+    function _linksBack(bytes memory dnsName, uint256 agentId) internal view returns (bool) {
+        uint256 g = gasleft();
+        try identityRegistry.getMetadata(agentId, "ens") returns (bytes memory v) {
+            return keccak256(v) == keccak256(bytes(DnsName.toDotted(dnsName)));
+        } catch {
+            _checkGas(g);
+            return false;
+        }
+    }
+
+    /// @dev A call that failed with less than 1/63 of its gas left most likely ran out of gas. Treating
+    ///      that as a failed check would let anyone unenroll an honest agent by calling `refresh` with
+    ///      too little gas, so revert instead.
+    function _checkGas(uint256 gasBefore) internal view {
+        if (gasleft() <= gasBefore / 63) revert OutOfGas();
+    }
+
+    function _revertWith(bytes4 selector) internal pure {
+        assembly ("memory-safe") {
+            mstore(0, selector)
+            revert(0, 4)
+        }
+    }
+
     // ------------------------------------------------------------------ enrollment bookkeeping
 
     /// @dev Records `node` as enrolled to `account` and `agentId`. The public `enroll` (module 2) runs the
@@ -657,6 +797,19 @@ contract NametagHook is BaseHook {
     }
 
     // ------------------------------------------------------------------ math helpers
+
+    /// @dev Lowercase hex with a 0x prefix, as ENSIP-25 writes the registry's ERC-7930 address.
+    function _hex(bytes memory b) internal pure returns (string memory) {
+        bytes memory out = new bytes(2 + 2 * b.length);
+        out[0] = "0";
+        out[1] = "x";
+        bytes16 digits = "0123456789abcdef";
+        for (uint256 i; i < b.length; ++i) {
+            out[2 + 2 * i] = digits[uint8(b[i]) >> 4];
+            out[3 + 2 * i] = digits[uint8(b[i]) & 0x0f];
+        }
+        return string(out);
+    }
 
     function _min(int32 a, int32 b) internal pure returns (int32) {
         return a < b ? a : b;
