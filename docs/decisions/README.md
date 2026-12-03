@@ -7,3 +7,4 @@
 | [0003](ADR-0003-identity-setup-on-sepolia.md) | Identity setup on Sepolia ENSv2 and ERC-8004 | accepted (parent name by the founder; the rest on autopilot) | 2026-12-04 |
 | [0004](ADR-0004-sepolia-deploy.md) | How the pool is deployed on Sepolia | accepted (on autopilot) | 2026-12-04 |
 | [0005](ADR-0005-live-page-and-server.md) | The live page, its server and the fleet regrowth | accepted (on autopilot) | 2026-12-04 |
+| [0006](ADR-0006-visitor-names.md) | Visitor names get a resolver of their own | accepted (on autopilot) | 2026-12-04 |
