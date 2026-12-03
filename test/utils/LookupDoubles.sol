@@ -14,7 +14,10 @@ contract CostlyResolver {
         MalformedText, // the ENSIP-25 answer claims far more bytes than it has
         ReturnBomb, // every answer is a huge return value sized to the gas left
         RevertBomb, // every answer is a huge revert reason sized to the gas left
-        LongText // the ENSIP-25 answer is a valid string, but longer than the hook reads
+        LongText, // the ENSIP-25 answer is a valid string, but longer than the hook reads
+        ShortText, // the ENSIP-25 answer is two bytes, too short to hold an offset
+        HugeOffset, // the ENSIP-25 answer's offset word points far past its end
+        GasBurn // honest answers, but each first burns all the gas it was given but 3,000
     }
 
     uint256 public immutable cost;
@@ -33,6 +36,9 @@ contract CostlyResolver {
     function answer(bytes calldata data) external view returns (bytes memory) {
         uint256 start = gasleft();
         while (start - gasleft() < cost) {}
+        if (mode == Mode.GasBurn) {
+            while (gasleft() > 3_000) {}
+        }
         if (mode == Mode.ReturnBomb || mode == Mode.RevertBomb) {
             // Sized to the gas left: this share of it pays the memory for these bytes, so whoever copies
             // them next runs out of gas. Against the hook's old 1/63 check, both made `refresh` revert.
@@ -51,6 +57,8 @@ contract CostlyResolver {
         // A string whose length word claims far more bytes than follow: abi.decode would revert on it.
         if (mode == Mode.MalformedText) return abi.encode(uint256(32), type(uint256).max);
         if (mode == Mode.LongText) return abi.encode(string(new bytes(2_000)));
+        if (mode == Mode.ShortText) return hex"0102";
+        if (mode == Mode.HugeOffset) return abi.encode(type(uint256).max, uint256(1));
         return abi.encode("1");
     }
 
@@ -84,18 +92,22 @@ contract TestUniversalResolver {
     }
 }
 
-/// @notice Plays the ERC-8004 Identity Registry for one agent.
+/// @notice Plays the ERC-8004 Identity Registry for one agent, whose entry can change hands.
 contract TestIdentityRegistry {
-    address public immutable account;
+    address public owner;
     string internal ensName;
 
-    constructor(address account_, string memory ensName_) {
-        account = account_;
+    constructor(address owner_, string memory ensName_) {
+        owner = owner_;
         ensName = ensName_;
     }
 
+    function transfer(address to) external {
+        owner = to;
+    }
+
     function ownerOf(uint256) external view returns (address) {
-        return account;
+        return owner;
     }
 
     function getMetadata(uint256, string calldata) external view returns (bytes memory) {

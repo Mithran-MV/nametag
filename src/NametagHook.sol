@@ -568,9 +568,15 @@ contract NametagHook is BaseHook {
         _unlock();
     }
 
-    /// @notice The least gas `refresh` must have left when it starts. Anyone can call `refresh`, and it
-    ///         counts any failed lookup as a failed check, so a caller must not be able to starve a lookup.
-    ///         With this minimum each lookup gets over 1.4M gas, far above the ~70-90k a real one costs.
+    /// @notice The gas each ENS or ERC-8004 lookup is given, and no more. A real lookup costs about 70-90k.
+    ///         The cap stops a resolver from burning the gas the rest of `refresh` needs; the four lookups
+    ///         together can take at most 1.6M.
+    uint256 public constant LOOKUP_GAS = 400_000;
+
+    /// @notice The least gas `refresh` must have left when it starts: enough for four full lookups and the
+    ///         unenrolment after them. Anyone can call `refresh`, and it counts any failed lookup as a
+    ///         failed check, so with this minimum every lookup gets exactly `LOOKUP_GAS`, whatever gas the
+    ///         caller sends, and the outcome cannot depend on the caller.
     uint256 public constant REFRESH_MIN_GAS = 2_000_000;
 
     /// @notice The most bytes of a lookup's answer the hook copies. An honest answer is a few hundred
@@ -639,13 +645,16 @@ contract NametagHook is BaseHook {
         return _dynamic(r);
     }
 
-    /// @dev A static call that copies at most `MAX_ANSWER` bytes of the answer, so a huge return value or
-    ///      revert reason costs the hook nothing. A failed call, or an answer longer than that, is a
-    ///      failed check, never a revert. `refresh`'s minimum gas leaves the callee enough to answer.
+    /// @dev A static call given at most `LOOKUP_GAS`, that copies at most `MAX_ANSWER` bytes of the
+    ///      answer, so neither a gas-burning callee nor a huge return value or revert reason can run the
+    ///      hook out of gas. A failed call, or an answer longer than that, is a failed check, never a revert.
     function _staticcall(address target, bytes memory data) internal view returns (bool ok, bytes memory ret) {
+        uint256 cap = LOOKUP_GAS;
         uint256 size;
         assembly ("memory-safe") {
-            ok := staticcall(gas(), target, add(data, 32), mload(data), 0, 0)
+            let g := gas()
+            if gt(g, cap) { g := cap }
+            ok := staticcall(g, target, add(data, 32), mload(data), 0, 0)
             size := returndatasize()
         }
         if (!ok || size > MAX_ANSWER) return (false, "");

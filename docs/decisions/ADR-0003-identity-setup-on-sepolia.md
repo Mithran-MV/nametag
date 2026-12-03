@@ -11,7 +11,7 @@ Source: docs/BUILD_PLAN.md module 2; SPEC.md sections 3 and 4; docs/notes/ensv2-
 - **The hook reads names through the Universal Resolver proxy** `0xeEeE…EeEe`, the address the ENS docs and ensjs both use.
 - **Two refusals the module 1 review asked for:**
   - only the account itself can call `enroll` for itself (`NotTheAccount()`)
-  - `refresh` needs at least 2M gas (`OutOfGas()` otherwise). It reads each answer as a bounded static call (at most 1,024 bytes, decoded by hand), so a failed, oversized or malformed answer is a failed check, never a revert
+  - `refresh` needs at least 2M gas (`OutOfGas()` otherwise). Each lookup is a static call given exactly 400k gas, and the hook copies at most 1,024 bytes of the answer, decoded by hand. So a failed, oversized or malformed answer is a failed check, never a revert
 
 ## Why
 - **Real subnames.** The demo shows the fleet as a subtree in the ENS app. Wildcard records on the parent's resolver would resolve, but they are not tokens, and the app likely does not list them (docs/notes/ensv2-writes.md §3). The UserRegistry costs about 0.9M gas once and about 0.5M per subname, which is free on Sepolia.
@@ -24,12 +24,15 @@ Source: docs/BUILD_PLAN.md module 2; SPEC.md sections 3 and 4; docs/notes/ensv2-
   - The first version reverted `OutOfGas()` when a lookup failed with under 1/63 of its gas left. The module 2 review showed two problems with it:
     - starving the resolver one call below the Universal Resolver slipped past that check;
     - a resolver could answer with a huge revert reason or return value sized to the gas left, and the check then turned the lookup into a revert of `refresh` at any gas limit, keeping a stale enrolment alive.
+  - A third review round found that a resolver could also answer honestly after burning all the gas it was given, leaving the hook too little to finish.
   - Now:
-    - `refresh` refuses to start with under `REFRESH_MIN_GAS` (2M), so every lookup has over 1.4M gas against the ~70-90k a real one costs;
+    - every lookup is given `LOOKUP_GAS` (400k) and no more, against the ~70-90k a real one costs;
+    - `refresh` refuses to start with under `REFRESH_MIN_GAS` (2M), enough for four full lookups, so every lookup gets exactly 400k whatever gas the caller sends;
     - every lookup copies at most `MAX_ANSWER` (1,024) bytes;
     - any failed lookup is a failed check.
   - Tests:
-    - test/RefreshLookups.t.sol uses test doubles to replay the starved resolver, both bombs, a malformed answer and an over-long one. Each test fails against the code it replaced.
+    - test/RefreshLookups.t.sol uses test doubles to replay the gas burner, both bombs, malformed, short, over-long and bad-offset answers. Each of those fails when the guard it covers is removed.
+    - The starved-resolver test records the property. With the cap in place, no single guard removal makes it fail.
     - The fork test sweeps `refresh` from 40k gas to 200k above the minimum on the real contracts.
 
 ## Consequences

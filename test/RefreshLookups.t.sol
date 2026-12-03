@@ -15,17 +15,18 @@ import {CostlyResolver, TestUniversalResolver, TestIdentityRegistry} from "./uti
 contract RefreshLookupsTest is Test {
     bytes constant NAME = hex"056672657368076e616d657461670365746800"; // fresh.nametag.eth
     uint256 constant AGENT_ID = 7;
-    uint256 constant LOOKUP_COST = 500_000; // far above a real resolver's ~70k, to make starving one easy
+    uint256 constant LOOKUP_COST = 370_000; // near LOOKUP_GAS, far above a real resolver's ~70k, so starving one pays
 
     address account = makeAddr("account");
     CostlyResolver resolver;
+    TestIdentityRegistry registry;
     NametagHook hook;
     bytes32 node;
 
     function setUp() public {
         resolver = new CostlyResolver(LOOKUP_COST, account);
         TestUniversalResolver ur = new TestUniversalResolver(resolver);
-        TestIdentityRegistry registry = new TestIdentityRegistry(account, "fresh.nametag.eth");
+        registry = new TestIdentityRegistry(account, "fresh.nametag.eth");
         address at = address(
             uint160(Hooks.BEFORE_INITIALIZE_FLAG | Hooks.BEFORE_SWAP_FLAG | Hooks.AFTER_SWAP_FLAG)
                 ^ (uint160(0x5151) << 144)
@@ -51,9 +52,11 @@ contract RefreshLookupsTest is Test {
         assertEq(node, vm.ensNamehash("fresh.nametag.eth"));
     }
 
-    /// The hook's 1/63 check sees an out-of-gas only in the call it makes itself. One call further down,
-    /// both frames keep 1/64 of their gas, so the lookup fails with about 1/32 left and would count as a
-    /// failed check. A minimum gas for `refresh` leaves every lookup enough to finish.
+    /// A slow but honest resolver (it needs `LOOKUP_COST`, within `LOOKUP_GAS`) never gets its agent
+    /// unenrolled, whatever gas the caller sends. With `REFRESH_MIN_GAS` every lookup gets exactly
+    /// `LOOKUP_GAS`. Below that minimum, `refresh` reverts. Note: before lookups were capped, this test
+    /// with a 500k resolver failed without the minimum. With the cap, a starved lookup leaves too little
+    /// gas to unenroll, so no single guard removal makes it fail. It records the property, not one guard.
     function test_refreshCannotBeStarvedOneCallBelowTheResolver() public {
         for (uint256 gas = 100_000; gas <= 2_400_000; gas += 10_000) {
             address(hook).call{gas: gas}(abi.encodeCall(NametagHook.refresh, (node)));
@@ -97,6 +100,34 @@ contract RefreshLookupsTest is Test {
     /// make it run out of gas. A longer answer, even a valid one, is a failed check.
     function test_anAnswerLongerThanTheHookReadsIsAFailedCheck() public {
         resolver.setMode(CostlyResolver.Mode.LongText);
+        hook.refresh(node);
+        assertFalse(hook.agentOf(node).enrolled);
+    }
+
+    /// Review finding (module 2, third round): a resolver that answers honestly but first burns all the gas
+    /// it is given left the hook about 1/4096 of its gas after two lookups, too little to finish, so
+    /// `refresh` reverted and a stale enrolment stayed. Each lookup now gets `LOOKUP_GAS` and no more.
+    function test_aResolverBurningItsGasCannotKeepAStaleEnrolment() public {
+        registry.transfer(makeAddr("buyer")); // the account no longer owns its agentId: the enrolment is stale
+        resolver.setMode(CostlyResolver.Mode.GasBurn);
+        uint256[4] memory limits = [uint256(2_100_000), 5_000_000, 15_000_000, 29_000_000];
+        uint256 snap = vm.snapshotState();
+        for (uint256 i; i < limits.length; ++i) {
+            (bool ok,) = address(hook).call{gas: limits[i]}(abi.encodeCall(NametagHook.refresh, (node)));
+            assertTrue(ok, "a resolver made refresh revert");
+            assertFalse(hook.agentOf(node).enrolled, "a resolver kept a stale enrolment alive");
+            vm.revertToState(snap);
+        }
+    }
+
+    function test_anAnswerTooShortForAnOffsetIsAFailedCheck() public {
+        resolver.setMode(CostlyResolver.Mode.ShortText);
+        hook.refresh(node);
+        assertFalse(hook.agentOf(node).enrolled);
+    }
+
+    function test_anAnswerWhoseOffsetPointsPastItsEndIsAFailedCheck() public {
+        resolver.setMode(CostlyResolver.Mode.HugeOffset);
         hook.refresh(node);
         assertFalse(hook.agentOf(node).enrolled);
     }
