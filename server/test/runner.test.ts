@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import { Limits } from "../src/limits.ts";
-import { demoRules, DRIP, DRIP_BELOW, DRIP_GAS_MAX, dripRule, faucetRules, FAUCET_FLOOR } from "../src/runner.ts";
+import { demoRules, DRIP, DRIP_BELOW, DRIP_GAS_MAX, dripRule, dripSkip, faucetRules, FAUCET_FLOOR } from "../src/runner.ts";
 import { pickDirection, swapSteps } from "../src/swaps.ts";
 
 const ADDR = "0x00000000000000000000000000000000000000aa" as const;
@@ -68,4 +68,16 @@ test("each transaction swap() reports becomes one step, updated by its receipt",
   onTx(b, "swap", "sent");
   onTx(b, "swap", "ok");
   assert.deepEqual(seen.map((s) => [s.what, s.status]), [["approve", "reverted"], ["swap", "ok"]]);
+});
+
+test("a gas drip goes only to a plain account under 0.002 ETH, while the faucet stays above its floor and drips are left", () => {
+  const eth = (milli: number) => BigInt(milli) * 10n ** 15n; // thousandths of a Sepolia ETH, in wei
+  const ok = { isContract: false, have: eth(1), faucetEth: eth(100), dripsLeft: 5 };
+  assert.equal(dripSkip(ok), null, "an empty plain account gets one");
+  assert.match(dripSkip({ ...ok, isContract: true })!, /contracts/);
+  assert.match(dripSkip({ ...ok, have: eth(2) })!, /already holds/, "exactly 0.002 is enough");
+  assert.equal(dripSkip({ ...ok, have: eth(2) - 1n }), null, "one wei under 0.002 is not");
+  assert.match(dripSkip({ ...ok, faucetEth: eth(33) - 1n })!, /floor/, "a drip may not take the faucet under 0.03");
+  assert.equal(dripSkip({ ...ok, faucetEth: eth(33) }), null, "0.033 leaves exactly the floor");
+  assert.match(dripSkip({ ...ok, dripsLeft: 0 })!, /used up/);
 });

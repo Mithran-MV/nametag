@@ -31,3 +31,15 @@ export function swapSteps(sent: (step: Step) => void): TxCallback {
     sent(step);
   };
 }
+
+/**
+ * Whether one more trade could get an identity agent blocked: true if this trade and every one of its trades still
+ * waiting to be graded all graded toxic and that took its score to the hook's floor. Someone can make a trade grade
+ * toxic by moving the price the same way within its window (SPEC section 5), so the server stops trading an agent
+ * before that could block it for good. `pending0` is the ntUSD (6 decimals) of its trades waiting to be graded;
+ * each of the agent's trades is about `tradeAmount0`, so their number is pending0 / tradeAmount0, rounded.
+ */
+export function couldReachFloor(agent: { score: number; pending0: bigint }, tradeAmount0: bigint, p: { PENALTY: number; FLOOR: number }): boolean {
+  const waiting = Number((agent.pending0 + tradeAmount0 / 2n) / tradeAmount0);
+  return agent.score - p.PENALTY * (waiting + 1) <= p.FLOOR;
+}

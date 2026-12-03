@@ -1,3 +1,5 @@
+import { fileURLToPath } from "node:url";
+
 import {
   BaseError,
   ContractFunctionRevertedError,
@@ -27,7 +29,7 @@ import type { Route } from "./app.ts";
 import { clientIp, HttpError, ReadLimiter, readJson, requireJson, sendJson } from "./http.ts";
 import { BusyError, Jobs, KeyQueue, type Step, type TxState } from "./jobs.ts";
 import { LimitError, Limits, type Rule } from "./limits.ts";
-import { pickDirection, swapSteps } from "./swaps.ts";
+import { couldReachFloor, pickDirection, swapSteps } from "./swaps.ts";
 import { claimRules, parseLabel, SUBNAME_ROLES, VISITOR_ROLES, visitorResolverInit, visitorSalt } from "./claim.ts";
 import { CLONE, Regrowth } from "./regrow.ts";
 
@@ -47,6 +49,15 @@ export const DRIP_BELOW = 2_000_000_000_000_000n; // only to a visitor holding l
 // sends with the node's estimate and skips anything above this, so one drip costs at most
 // 250,000 x 2 gwei = 0.0005 Sepolia ETH of gas.
 export const DRIP_GAS_MAX = 250_000n;
+
+/** Why a visitor gets no gas drip, or null if it gets one: plain accounts under 0.002 ETH, while the faucet stays above its floor. */
+export function dripSkip(s: { isContract: boolean; have: bigint; faucetEth: bigint; dripsLeft: number }): string | null {
+  if (s.isContract) return "gas drips go to plain accounts, not contracts";
+  if (s.have >= DRIP_BELOW) return "the address already holds 0.002 Sepolia ETH or more";
+  if (s.faucetEth < FAUCET_FLOOR + DRIP) return "the faucet is at its floor";
+  if (s.dripsLeft === 0) return "today's gas drips are used up";
+  return null;
+}
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -82,8 +93,12 @@ const factoryAbi = parseAbi([
   "function predictProxyAddress(address deployer, uint256 salt) view returns (address)",
 ]);
 const ROLE_REGISTRAR = 1n; // on the UserRegistry's root resource (0), granted by ens:setup (ADR-0006)
-/** A claim's two transactions measured 327k and 194k gas on a Sepolia fork; anything far above is refused. */
-export const CLAIM_GAS_MAX = 3_000_000n;
+/**
+ * A claim's two transactions used 2,502,019 gas (resolver) and 608,791 (register) on live Sepolia, 7.6x and 3.1x the
+ * Foundry fork numbers (docs/FACTS.md); anything far above is refused. At the 2 gwei fee cap a claim costs at most
+ * 0.016 Sepolia ETH, and the faucet floor stops claims before the wallet runs dry.
+ */
+export const CLAIM_GAS_MAX = 4_000_000n;
 /** Claims share the faucet wallet's queue (5 deep); they may hold at most this many places, so the faucet keeps room. */
 const CLAIM_QUEUE_MAX = 2;
 
@@ -176,10 +191,22 @@ export class Runner {
     const state: DemoState = { enabled: true, account, eth: eth.toString(), canSell, canBuy };
     if (DEMO[label].identity) {
       const name = d.nametag!.agents![label]!.name;
-      const [tier, fee] = await publicClient.readContract({ address: pool.hook, abi: hookAbi, functionName: "quote", args: [nodeOf(name), DEMO_USD] });
+      const [[tier, fee], agent, params] = await Promise.all([
+        publicClient.readContract({ address: pool.hook, abi: hookAbi, functionName: "quote", args: [nodeOf(name), DEMO_USD] }),
+        publicClient.readContract({ address: pool.hook, abi: hookAbi, functionName: "agentOf", args: [nodeOf(name)] }),
+        publicClient.readContract({ address: pool.hook, abi: hookAbi, functionName: "params" }),
+      ]);
       state.tier = Tier[tier];
       state.feePips = fee;
       if (Tier[tier] === "BLOCKED") return { ...state, enabled: false, reason: `${name} is blocked by the hook` };
+      // Anyone can make this button's trade grade toxic by moving the price after it; the button must never be a way
+      // to get the agent blocked for good, so it waits while that could happen.
+      if (couldReachFloor(agent, DEMO_USD, params)) {
+        const reason = couldReachFloor({ ...agent, pending0: 0n }, DEMO_USD, params)
+          ? `${name}'s score is ${agent.score}, close to the block floor (${params.FLOOR}); this button no longer trades it, so nobody can get it blocked for good through the button`
+          : `${name} is resting until its last trades are graded: if they all graded toxic, one more could get it blocked. Try again in a minute`;
+        return { ...state, enabled: false, reason };
+      }
     }
     if (eth < DEMO_GAS_FLOOR) return { ...state, enabled: false, reason: "the demo wallet is below its gas floor (0.002 Sepolia ETH); the feed still shows past swaps" };
     if (!canSell && !canBuy) return { ...state, enabled: false, reason: "the demo wallet is out of test tokens" };
@@ -213,7 +240,7 @@ export class Runner {
   startRegrowth(): void {
     const key = this.keys.get(CLONE);
     if (!key) return;
-    this.regrowth = new Regrowth(this.queues.get(CLONE)!, key, this.jobs);
+    this.regrowth = new Regrowth(this.queues.get(CLONE)!, key, this.jobs, fileURLToPath(new URL("../.state/regrow.json", import.meta.url)));
     this.regrowth.start();
   }
 
@@ -324,14 +351,9 @@ export class Runner {
         publicClient.getBalance({ address: wallet.account.address }),
         publicClient.getCode({ address: to }),
       ]);
-      if (code && code !== "0x") {
-        job.steps.push({ what: "gas drip", status: "skipped", note: "gas drips go to plain accounts, not contracts" });
-      } else if (have >= DRIP_BELOW) {
-        job.steps.push({ what: "gas drip", status: "skipped", note: "the address already holds 0.002 Sepolia ETH or more" });
-      } else if (faucetEth < FAUCET_FLOOR + DRIP) {
-        job.steps.push({ what: "gas drip", status: "skipped", note: "the faucet is at its floor" });
-      } else if (this.limits.remaining(dripRule) === 0) {
-        job.steps.push({ what: "gas drip", status: "skipped", note: "today's gas drips are used up" });
+      const skip = dripSkip({ isContract: !!code && code !== "0x", have, faucetEth, dripsLeft: this.limits.remaining(dripRule) });
+      if (skip) {
+        job.steps.push({ what: "gas drip", status: "skipped", note: skip });
       } else {
         const gas = await publicClient.estimateGas({ account: wallet.account, to, value: DRIP });
         if (gas > DRIP_GAS_MAX) {
