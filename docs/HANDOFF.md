@@ -55,6 +55,7 @@ Append at most 10 lines per module: what exists, key paths, public interfaces, m
 - Run order: `forge script … --broadcast` (refuses a second run), `npm run check:deployments`, `npm run ens:setup <labels>`, `npm run fleet:fund`, `npm run keeper`, `npm run agents:demo`. Each takes a pid lock per key in `.state/locks/`.
 - Sepolia gas runs about 3× Foundry's cancun numbers for state writes. Every estimate goes through `withMargin` (+20% + 600k), because a node estimates on top of the latest block, where the block-open snapshot may already exist.
 - Read records through the Universal Resolver (`ens/src/records.ts`): the PermissionedResolver reverts on direct `text()`. A failed read throws; it never reads as empty.
+- Every transaction a wallet client from `ens/src/env.ts` prepares is capped at 2 gwei per gas (`capFees`). Keys are locked per process (`ens/src/lock.ts`); a keeper item that fails five times waits in `keeper/.state/dropped.json` for the next start. Rehearse the deploy only on an anvil fork with `--chain-id 31337`.
 - **Module 4:**
   - The keeper and runner run only on the server, with `NAMETAG_KEY_<LABEL>` keys and never the deployer key. The keeper resumes from `keeper/.state/cursor.json`, or from the pool's deploy block.
   - Build the fleet regrowth (SPEC section 3, DEMO 1:50–2:25): provision `steady-2` ahead with `npm run ens:setup steady-2` from the Mac; on `AgentBlocked`, the runner enrolls it from its own account. The keeper's ENSIP-25 setter grant must cover the clone's key; `ens:setup` grants it.
