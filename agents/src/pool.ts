@@ -39,7 +39,7 @@ export const poolKey = {
 const MIN_PRICE_LIMIT = 4295128740n;
 const MAX_PRICE_LIMIT = 1461446703485210103287273052203988822378723970341n;
 
-export const Tier = ["ANON", "PROBATION", "VERIFIED", "TRUSTED"] as const;
+export const Tier = ["ANON", "PROBATION", "VERIFIED", "TRUSTED", "BLOCKED"] as const; // the hook's enum order; BLOCKED only comes from quote()
 
 export const hookAbi = parseAbi([
   "struct AgentInfo { address account; uint256 agentId; bool enrolled; bool blocked; int32 score; uint32 graded; uint128 allowance0; uint128 pending0; }",
@@ -92,7 +92,7 @@ export const tokenAbi = parseAbi([
   "function balanceOf(address owner) view returns (uint256)",
 ]);
 
-const swapTestAbi = [
+export const swapTestAbi = [
   {
     type: "function",
     name: "swap",
