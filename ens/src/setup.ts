@@ -41,12 +41,12 @@ import {
   identityRegistryAbi,
   permissionedResolverAbi,
   registryAbi,
-  universalResolverAbi,
 } from "./abis.ts";
 import { readDeployments, writeDeployments, type Deployments } from "./deployments.ts";
 import { dnsEncode } from "./dns.ts";
 import { deployerKey, publicClient, redact, walletFor } from "./env.ts";
 import { erc7930, registrationKey } from "./interop.ts";
+import { resolveAddr, resolveText } from "./records.ts";
 import { agentKey } from "./keys.ts";
 
 /** First choice, then the fallbacks agreed for the build (docs/BUILD_PLAN.md "Fallbacks"). */
@@ -185,7 +185,7 @@ async function setUpParent(d: Deployments, label: string) {
   }
 
   const name = `${label}.eth`;
-  if ((await resolveAddr(d, name)) !== me) {
+  if ((await resolveAddr(name)) !== me) {
     await mined(
       `${name} records`,
       await setRecords(deployer, {
@@ -200,32 +200,6 @@ async function setUpParent(d: Deployments, label: string) {
     );
   }
   return { label, name, owner: me, resolver, subregistry };
-}
-
-// ---------------------------------------------------------------- reads through the Universal Resolver
-
-async function resolve(d: Deployments, name: string, data: Hex): Promise<Hex | undefined> {
-  try {
-    const [result] = await publicClient.readContract({ address: d.ens.universalResolver, abi: universalResolverAbi, functionName: "resolve", args: [dnsEncode(name), data] });
-    return result;
-  } catch {
-    return undefined;
-  }
-}
-
-async function resolveAddr(d: Deployments, name: string): Promise<Address | undefined> {
-  const { namehash, decodeAbiParameters, getAddress } = await import("viem");
-  const r = await resolve(d, name, encodeFunctionData({ abi: [{ type: "function", name: "addr", stateMutability: "view", inputs: [{ name: "node", type: "bytes32" }], outputs: [{ type: "address" }] }], functionName: "addr", args: [namehash(name)] }));
-  if (!r || r === "0x") return undefined;
-  const [a] = decodeAbiParameters([{ type: "address" }], r);
-  return a === zeroAddress ? undefined : getAddress(a);
-}
-
-async function resolveText(d: Deployments, name: string, key: string): Promise<string> {
-  const { namehash, decodeAbiParameters } = await import("viem");
-  const r = await resolve(d, name, encodeFunctionData({ abi: [{ type: "function", name: "text", stateMutability: "view", inputs: [{ name: "node", type: "bytes32" }, { name: "key", type: "string" }], outputs: [{ type: "string" }] }], functionName: "text", args: [namehash(name), key] }));
-  if (!r || r === "0x") return "";
-  return decodeAbiParameters([{ type: "string" }], r)[0];
 }
 
 // ---------------------------------------------------------------- 4. agents
@@ -293,15 +267,15 @@ async function setUpAgent(d: Deployments, parent: { name: string; resolver: Addr
     ...(pool ? [{ key: "payment-preference", value: erc7930(d.chainId, pool.ntUSD) }] : []),
   ];
   const missing = [];
-  for (const t of texts) if ((await resolveText(d, name, t.key)) !== t.value) missing.push(t);
-  const addrOk = (await resolveAddr(d, name)) === account;
+  for (const t of texts) if ((await resolveText(name, t.key)) !== t.value) missing.push(t);
+  const addrOk = (await resolveAddr(name)) === account;
   if (missing.length || !addrOk) {
     await mined(`${name} records`, await setRecords(deployer, { name, resolverAddress: parent.resolver, coins: addrOk ? [] : [{ coin: "ETH", value: account }], texts: missing }));
   }
 
   // Check every link the hook's enroll checks, through the same contracts it reads.
-  if ((await resolveAddr(d, name)) !== account) throw new Error(`${name} does not resolve to ${account}`);
-  if ((await resolveText(d, name, regKey)) !== "1") throw new Error(`${name} lacks ${regKey}`);
+  if ((await resolveAddr(name)) !== account) throw new Error(`${name} does not resolve to ${account}`);
+  if ((await resolveText(name, regKey)) !== "1") throw new Error(`${name} lacks ${regKey}`);
   const owner = await publicClient.readContract({ address: d.erc8004.identityRegistry, abi: identityRegistryAbi, functionName: "ownerOf", args: [agentId] });
   if (owner !== account) throw new Error(`agentId ${agentId} is owned by ${owner}`);
   const back = await publicClient.readContract({ address: d.erc8004.identityRegistry, abi: identityRegistryAbi, functionName: "getMetadata", args: [agentId, "ens"] });

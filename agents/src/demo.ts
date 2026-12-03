@@ -126,8 +126,10 @@ async function main() {
       await waitFor(`steady's ${queued} queued trade(s) to be graded`, async () => (await agent(node.steady)).pending0 === 0n);
       continue;
     }
-    log(await swap({ label: "steady", key: keys.steady, zeroForOne: side, usd: ntUSD(200), identity: node.steady, limitBps: 100 }), `steady trade ${i + 1}`);
-    sent++;
+    const r = await swap({ label: "steady", key: keys.steady, zeroForOne: side, usd: ntUSD(200), identity: node.steady, limitBps: 100 });
+    log(r, `steady trade ${i + 1}`);
+    if (!r.ok) throw new Error("steady's swap reverted; stopping before anything else is sent");
+    if (r.tier !== "ANON") sent++; // queued for grading
     side = !side;
   }
   await waitFor("steady's queue to clear", async () => (await agent(node.steady)).pending0 === 0n);

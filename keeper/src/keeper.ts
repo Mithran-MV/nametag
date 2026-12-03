@@ -17,17 +17,15 @@ import { hexToString, namehash, parseAbi, parseEventLogs, type Hash, type Hex } 
 import { dnsEncode } from "../../ens/src/dns.ts";
 import { fleetKey, publicClient, redact, walletFor } from "../../ens/src/env.ts";
 import { registrationKey } from "../../ens/src/interop.ts";
-import { d, hookAbi, pool } from "../../agents/src/pool.ts";
+import { resolveText } from "../../ens/src/records.ts";
+import { d, hookAbi, pool, withMargin } from "../../agents/src/pool.ts";
 
 const MAX_GAS_PRICE = 2_000_000_000n; // 2 gwei: above it the keeper waits
 const MAX_TX_PER_DAY = 3_000;
 const REFRESH_GAS = 2_100_000n; // the hook needs REFRESH_MIN_GAS = 2,000,000 left (SPEC section 3)
 const POLL_MS = 3_000;
 
-const resolverAbi = parseAbi([
-  "function setText(bytes name, string key, string value)",
-  "function text(bytes32 node, string key) view returns (string)",
-]);
+const resolverAbi = parseAbi(["function setText(bytes name, string key, string value)"]);
 const identityAbi = parseAbi(["function getMetadata(uint256 agentId, string metadataKey) view returns (bytes)"]);
 
 const keeper = walletFor(fleetKey("keeper"));
@@ -48,13 +46,17 @@ function useTx(what: string) {
   writeFileSync(usageFile, `${JSON.stringify(u)}\n`);
 }
 
-async function send(what: string, write: () => Promise<Hash>) {
+type Call = { address: Hex; abi: readonly unknown[]; functionName: string; args?: readonly unknown[]; gas?: bigint };
+
+async function send(what: string, call: Call) {
   while ((await publicClient.getGasPrice()) > MAX_GAS_PRICE) {
     console.log(`  gas price above ${MAX_GAS_PRICE} wei; waiting`);
     await new Promise((r) => setTimeout(r, 12_000));
   }
+  const req = { ...call, account: keeper.account } as never;
+  const gas = call.gas ?? withMargin(await publicClient.estimateContractGas(req));
   useTx(what);
-  const hash = await write();
+  const hash: Hash = await keeper.writeContract({ ...(call as object), gas } as never);
   const r = await publicClient.waitForTransactionReceipt({ hash });
   const ok = r.status === "success";
   console.log(`  ${what}: ${hash} (block ${r.blockNumber}${ok ? "" : ", REVERTED"})`);
@@ -79,11 +81,8 @@ async function writeScore(node: Hex, score: number, graded: number) {
   const name = await nameOf(node);
   if (!name) return console.log(`  no ENS name on our resolver for ${node}; score not mirrored`);
   const value = `${score}/${graded}`;
-  const current = await publicClient.readContract({ address: resolver, abi: resolverAbi, functionName: "text", args: [node, "nametag.score"] }).catch(() => "");
-  if (current === value) return;
-  await send(`${name} nametag.score = ${value}`, () =>
-    keeper.writeContract({ address: resolver, abi: resolverAbi, functionName: "setText", args: [dnsEncode(name), "nametag.score", value] }),
-  );
+  if ((await resolveText(name, "nametag.score")) === value) return;
+  await send(`${name} nametag.score = ${value}`, { address: resolver, abi: resolverAbi, functionName: "setText", args: [dnsEncode(name), "nametag.score", value] });
 }
 
 async function prune(node: Hex) {
@@ -91,17 +90,12 @@ async function prune(node: Hex) {
   if (!f) return; // only the fleet's own names are pruned here; a visitor's name is theirs
   const regKey = registrationKey(d.chainId, d.erc8004.identityRegistry, BigInt(f.agentId));
   for (const key of [regKey, "agent-context"]) {
-    const current = await publicClient.readContract({ address: resolver, abi: resolverAbi, functionName: "text", args: [node, key] }).catch(() => "");
-    if (current === "") continue;
-    await send(`prune ${f.name}: clear ${key}`, () =>
-      keeper.writeContract({ address: resolver, abi: resolverAbi, functionName: "setText", args: [dnsEncode(f.name), key, ""] }),
-    );
+    if ((await resolveText(f.name, key)) === "") continue;
+    await send(`prune ${f.name}: clear ${key}`, { address: resolver, abi: resolverAbi, functionName: "setText", args: [dnsEncode(f.name), key, ""] });
   }
   const a = await publicClient.readContract({ address: pool.hook, abi: hookAbi, functionName: "agentOf", args: [node] });
   if (a.enrolled) {
-    await send(`refresh ${f.name} (unenrolls it)`, () =>
-      keeper.writeContract({ address: pool.hook, abi: hookAbi, functionName: "refresh", args: [node], gas: REFRESH_GAS }),
-    );
+    await send(`refresh ${f.name} (unenrolls it)`, { address: pool.hook, abi: hookAbi, functionName: "refresh", args: [node], gas: REFRESH_GAS });
   }
 }
 
@@ -118,17 +112,29 @@ async function main() {
   let lastCheckpoint = 0n;
   let idle = 0;
   let lastHead = 0n;
+  const pendingScores = new Map<Hex, { score: number; graded: number }>();
+  const pendingPrunes = new Set<Hex>();
   for (;;) {
-    const head = await publicClient.getBlockNumber();
-    if (head === lastHead) {
-      await new Promise((r) => setTimeout(r, POLL_MS));
-      continue;
+    try {
+      const done = await pass();
+      if (done) return;
+    } catch (err) {
+      // A public RPC behind a load balancer can answer from a node a block behind; retry next tick.
+      // `from` only moves after a successful read, so no event is skipped.
+      console.log(`  pass failed, retrying: ${redact(err).split("\n")[0]}`);
     }
+    await new Promise((r) => setTimeout(r, POLL_MS));
+  }
+
+  async function pass(): Promise<boolean> {
+    // One block behind the head, so every node behind the RPC endpoint has it.
+    const head = (await publicClient.getBlockNumber()) - 1n;
+    if (head <= lastHead) return false;
     if (lastHead) idle += Number(head - lastHead);
-    lastHead = head;
 
     // 1. Events since the last pass, in order.
-    const logs = await publicClient.getLogs({ address: pool.hook, fromBlock: from, toBlock: head });
+    const logs = head >= from ? await publicClient.getLogs({ address: pool.hook, fromBlock: from, toBlock: head }) : [];
+    lastHead = head;
     from = head + 1n;
     const events = parseEventLogs({ abi: hookAbi, logs });
     const scores = new Map<Hex, { score: number; graded: number }>();
@@ -144,22 +150,31 @@ async function main() {
     }
     if (events.length) idle = 0;
 
-    // 2. Checkpoint while trades are queued, once per block: it records the block-open price and grades.
+    // 2. Mirror scores, then prune blocked fleet names. A failure here is retried: these are idempotent.
+    for (const [node, s] of scores) pendingScores.set(node, s);
+    for (const node of blocked) pendingPrunes.add(node);
+    for (const [node, s] of pendingScores) {
+      await writeScore(node, s.score, s.graded);
+      pendingScores.delete(node);
+    }
+    for (const node of pendingPrunes) {
+      await prune(node);
+      pendingPrunes.delete(node);
+    }
+
+    // 3. Checkpoint while trades are queued, once per block: it records the block-open price and grades.
     const queued = await publicClient.readContract({ address: pool.hook, abi: hookAbi, functionName: "pendingCount" });
     if (queued > 0n) idle = 0;
     if (queued > 0n && head > lastCheckpoint) {
-      await send(`checkpoint (${queued} queued)`, () => keeper.writeContract({ address: pool.hook, abi: hookAbi, functionName: "checkpoint" }));
+      await send(`checkpoint (${queued} queued)`, { address: pool.hook, abi: hookAbi, functionName: "checkpoint" });
       lastCheckpoint = head;
     }
 
-    // 3. Mirror scores, then prune blocked fleet names.
-    for (const [node, s] of scores) await writeScore(node, s.score, s.graded);
-    for (const node of blocked) await prune(node);
-
     if (exitIdle && idle >= exitIdle) {
       console.log(`idle for ${idle} blocks; exiting`);
-      return;
+      return true;
     }
+    return false;
   }
 }
 

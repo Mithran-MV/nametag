@@ -32,3 +32,11 @@ test("the deployed start price reads as 2,000 ntUSD per ntETH", () => {
   // sqrtPriceX96 written by script/Deploy.s.sol for 1 ntETH = 2,000 ntUSD, ntUSD as token0.
   assert.ok(Math.abs(usdPerEth(1771595571142957102961017161607260n) - 2000) < 1e-6);
 });
+
+test("the gas margin covers the first-touch cases that ran out of gas on Sepolia", async () => {
+  const { withMargin } = await import("../src/pool.ts");
+  // 2026-12-04: a checkpoint estimated at 48,198 gas used 176,008 as the block's first touch, and a
+  // steady swap sent with its bare estimate (479,847) ran out where the same swap used about 775k.
+  assert.ok(withMargin(48_198n) >= 176_008n);
+  assert.ok(withMargin(479_847n) >= 801_477n);
+});

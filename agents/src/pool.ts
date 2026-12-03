@@ -132,6 +132,17 @@ const swapTestAbi = [
   },
 ] as const;
 
+/**
+ * Gas limit for a call into the hook. The node estimates on top of the latest block, where that block's
+ * price snapshot may already be written, but the transaction lands in a later block where it may be the
+ * first touch: it then writes the snapshot and grades up to K queued trades. On Sepolia that is about
+ * 130k more for the snapshot alone (a checkpoint estimated at 48k used 176k), so a bare estimate runs out
+ * of gas. Unused gas is not charged.
+ */
+export function withMargin(estimate: bigint): bigint {
+  return estimate + estimate / 5n + 600_000n;
+}
+
 /** A swap never pays more than this per gas; the agent refuses to send above it. */
 export const MAX_GAS_PRICE = 2_000_000_000n; // 2 gwei
 
@@ -208,7 +219,13 @@ export async function swap(opts: {
   if (opts.expectRevert) {
     hash = await wallet.writeContract({ address: d.uniswap.poolSwapTest, abi: swapTestAbi, functionName: "swap", args, gas: 2_000_000n });
   } else {
-    hash = await wallet.writeContract({ address: d.uniswap.poolSwapTest, abi: swapTestAbi, functionName: "swap", args });
+    let estimate: bigint;
+    try {
+      estimate = await publicClient.estimateContractGas({ account: wallet.account, address: d.uniswap.poolSwapTest, abi: swapTestAbi, functionName: "swap", args });
+    } catch (e) {
+      throw new Error(`${opts.label}: the swap would revert (${decodeRevert(e)}); not sent`);
+    }
+    hash = await wallet.writeContract({ address: d.uniswap.poolSwapTest, abi: swapTestAbi, functionName: "swap", args, gas: withMargin(estimate) });
   }
   recordUse(opts.label, opts.usd);
   const r = await publicClient.waitForTransactionReceipt({ hash });
