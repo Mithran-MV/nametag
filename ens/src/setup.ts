@@ -15,6 +15,7 @@
  *     the ENSIP-25 link back to the ERC-8004 entry, and the pool, hook and payment preference once the
  *     pool is deployed (script/Deploy.s.sol).
  *  5. Give the keeper's own key the setText role for `nametag.score` and the keys it clears to prune.
+ *  6. Give the page's wallet (the faucet) ROLE_REGISTRAR on our UserRegistry, for visitor names (ADR-0006).
  *
  * Usage: npm run ens:setup [-- <agent label> ...]   (default: steady)
  */
@@ -47,7 +48,7 @@ import { dnsEncode } from "./dns.ts";
 import { deployerKey, fleetKey, publicClient, redact, walletFor } from "./env.ts";
 import { holdKey } from "./lock.ts";
 import { erc7930, registrationKey } from "./interop.ts";
-import { resolveAddr, resolveText } from "./records.ts";
+import { readsBack, resolveAddr, resolveText } from "./records.ts";
 
 /** First choice, then the fallbacks agreed for the build (docs/BUILD_PLAN.md "Fallbacks"). */
 const PARENT_LABELS = ["nametag", "nametags", "nametaghook", "nametagxyz"];
@@ -316,11 +317,40 @@ async function setUpKeeper(d: Deployments, parent: { resolver: Address }, agents
     const has = await publicClient.readContract({ address: parent.resolver, abi: resolverRolesAbi, functionName: "hasRoles", args: [BigInt(keccak256(stringToHex(key))), ROLE_SET_TEXT, keeper] });
     if (has) continue;
     await mined(`grant the keeper setText for ${key}`, await grantResolverRoles(deployer, { resolverAddress: parent.resolver, targetAccount: keeper, scope: "setter", setter: { kind: "text", key } }));
-    const now = await publicClient.readContract({ address: parent.resolver, abi: resolverRolesAbi, functionName: "hasRoles", args: [BigInt(keccak256(stringToHex(key))), ROLE_SET_TEXT, keeper] });
-    if (!now) throw new Error(`keeper still lacks setText for ${key}`);
+    const now = () => publicClient.readContract({ address: parent.resolver, abi: resolverRolesAbi, functionName: "hasRoles", args: [BigInt(keccak256(stringToHex(key))), ROLE_SET_TEXT, keeper] });
+    if (!(await readsBack(async () => String(await now()), "true"))) throw new Error(`keeper still lacks setText for ${key}`);
   }
   console.log(`  keeper holds setText for ${keys.length} keys: ok`);
   return { account: keeper };
+}
+
+// ---------------------------------------------------------------- the page's wallet
+
+const registryRolesAbi = parseAbi([
+  "function grantRootRoles(uint256 roleBitmap, address account) returns (bool)",
+  "function hasRoles(uint256 resource, uint256 roleBitmap, address account) view returns (bool)",
+]);
+/** UserRegistry role to `register` a label that is not taken, held on the registry's root resource (0). */
+const ROLE_REGISTRAR = 1n << 0n;
+
+/**
+ * The faucet wallet, the page's one service wallet, gets `ROLE_REGISTRAR` on our UserRegistry and nothing
+ * else, so the page's server can register visitor names without the deployer key (ADR-0006). `register`
+ * refuses a label that is taken, so the wallet cannot take over a fleet name (test/fork/VisitorClaimFork.t.sol).
+ */
+async function setUpPageWallet(d: Deployments, parent: { subregistry: Address }) {
+  const wallet = d.nametag?.accounts?.faucet;
+  if (!wallet) throw new Error("no faucet account in deployments/sepolia.json; npm run fleet:fund provisions it");
+  const has = () => publicClient.readContract({ address: parent.subregistry, abi: registryRolesAbi, functionName: "hasRoles", args: [0n, ROLE_REGISTRAR, wallet] });
+  if (!(await has())) {
+    await nothingPending("deployer", me);
+    await mined(
+      "grant the page's wallet ROLE_REGISTRAR on our UserRegistry",
+      await deployer.writeContract({ address: parent.subregistry, abi: registryRolesAbi, functionName: "grantRootRoles", args: [ROLE_REGISTRAR, wallet] }),
+    );
+    if (!(await readsBack(async () => String(await has()), "true"))) throw new Error("the page's wallet still lacks ROLE_REGISTRAR");
+  }
+  console.log(`  page wallet ${wallet} holds ROLE_REGISTRAR on ${parent.subregistry}: ok`);
 }
 
 // ---------------------------------------------------------------- main
@@ -349,6 +379,7 @@ async function main() {
   }
   d.nametag.keeper = await setUpKeeper(d, parent, d.nametag.agents ?? {});
   writeDeployments(d);
+  await setUpPageWallet(d, parent);
   console.log("done; deployments/sepolia.json updated");
 }
 
