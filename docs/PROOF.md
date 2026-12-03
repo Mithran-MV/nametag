@@ -14,6 +14,7 @@ Deploy transactions (`script/Deploy.s.sol`; each receipt has status 1, checked w
 - hook deployed through the CREATE2 deployer proxy, block 12265066: [0x693207cb…](https://sepolia.etherscan.io/tx/0x693207cb283ad94b85599b947eeedf51515b51f0cb55a4dd5ee90b5d74fefe45)
 - pool initialised at 1 ntETH = 2,000 ntUSD and seeded with full-range liquidity (about 2,000,000 ntUSD and 1,000 ntETH, PositionManager token 42900), in one multicall, block 12265072: [0x77220b8c…](https://sepolia.etherscan.io/tx/0x77220b8cea1d24fdc087f31c834e10c58dea5679c7423660b9719fa139498524)
 - To check the pool with no keys: `cast call <StateView> 'getLiquidity(bytes32)(uint128)' <poolId>`, with both values in `deployments/sepolia.json`, returns 44721359549995793.
+- Forge's record of the real deploy is `broadcast/Deploy.s.sol/11155111/run-1796328138303.json` (the same as `run-latest.json`). `run-1796327959904.json` beside it is a local-fork rehearsal, filed under Sepolia's chain id by mistake: its receipts are not on Sepolia. The deploy script now refuses to broadcast to a fork like that.
 ## It moves value
 One scripted run on Sepolia (`npm run agents:demo`, with `npm run keeper` running), recorded in [deployments/sepolia-demo.json](../deployments/sepolia-demo.json). Each swap is a real transaction from the agent's own account through PoolSwapTest. The tier and fee come from the hook's `SwapPriced` event. The LP fee is the input amount times that fee, read from PoolManager's `Swap` event in the same receipt. Each receipt has status 1.
 
