@@ -100,3 +100,10 @@ test("a fleet agent tells its own record; the trader with no name says what it p
   assert.deepEqual(t.lines.slice(1, 3), ["The pool has graded 18 of my trades. My score is 7.", "If I traded now, the knight would stamp Trusted · 0.05%."]);
   assert.match(agentTalk(ANON, undefined, status).lines[0], /1\.00%/);
 });
+
+test("before /api/status answers, quests and dialogue quote no fee the hook did not send", () => {
+  const by = Object.fromEntries(questsOf({ rows: [swap("me.nametag.eth", "PROBATION", 3000)], seen: {}, kept: {}, account: ME }).map((x) => [x.id, x]));
+  assert.equal(by.named.note, "You paid 0.30%.");
+  assert.doesNotMatch(by.stranger.hint, /%/);
+  for (const place of ["gate", "shop", "demo"] as const) for (const line of keeperTalk(place, undefined, {}).lines) assert.doesNotMatch(line, /\d%/, line);
+});

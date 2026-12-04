@@ -18,7 +18,10 @@ export function DemoSwap({
   tone?: "light" | "red";
   compact?: boolean;
   showEmpty?: boolean;
-  /** The transactions a finished demo swap sent, so the town can tell which beat is the visitor's own demo. */
+  /**
+   * The transactions a demo swap sent, reported as each one gets its hash (so before the chain's event can reach
+   * the town, even if the panel was closed), so the town can tell which beat is the visitor's own demo.
+   */
   onSent?: (hashes: string[]) => void;
 }) {
   const { status, actions, refresh } = useLive();
@@ -34,8 +37,11 @@ export function DemoSwap({
     try {
       const started = await api.demoSwap(as);
       setJob(started);
-      const done = await follow(started.id, setJob);
-      onSent?.(done.steps.flatMap((s) => (s.hash ? [s.hash] : [])));
+      const sent = (j: Job) => onSent?.(j.steps.flatMap((s) => (s.hash ? [s.hash] : [])));
+      await follow(started.id, (j) => {
+        setJob(j);
+        sent(j);
+      });
       refresh();
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "The server could not be reached. Try again in a moment.");

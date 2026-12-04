@@ -35,9 +35,10 @@ const LEAVE: Choice = { label: "Goodbye", leave: true };
 /** The place's keeper and what they say. */
 export function keeperTalk(place: PlaceId, status: Status | undefined, me: Me, refusal?: Refusal): Talk {
   const p = status?.params;
-  const anon = p ? pct(p.feeAnon) : "1.00%";
-  const base = p ? pct(p.feeBase) : "0.30%";
-  const trusted = p ? pct(p.feeTrusted) : "0.05%";
+  // Until /api/status answers, the lines say who pays more, with no number: a number is only ever the hook's.
+  const anon = p ? pct(p.feeAnon) : "";
+  const base = p ? pct(p.feeBase) : "";
+  const trusted = p ? pct(p.feeTrusted) : "";
   switch (place) {
     case "gate":
       return {
@@ -45,9 +46,13 @@ export function keeperTalk(place: PlaceId, status: Status | undefined, me: Me, r
         portrait: { sheet: "dungeon", frame: KEEPER.knight },
         lines: [
           "I am the hook. Every swap through this gate pays the fee I stamp on it, and the fee goes to the pool's liquidity providers.",
-          `No name tag: ${anon}. A name tag I know: ${base}.${p ? ` A name with ${p.gradedForTrust} graded trades and a score of ${p.goodScore} or more: ${trusted}, within its allowance.` : ""}`,
+          p
+            ? `No name tag: ${anon}. A name tag I know: ${base}. A name with ${p.gradedForTrust} graded trades and a score of ${p.goodScore} or more: ${trusted}, within its allowance.`
+            : "No name tag pays the most. A name tag I know pays less, and a trusted name the least. I am reading the exact fees from Sepolia.",
           `A name whose score falls to ${p?.blockAtScore ?? "the floor"} is blocked for good: its swaps revert.`,
-          me.name ? `You wear ${me.name}.${me.tier ? ` Last time I stamped ${tierName[me.tier]} · ${me.tier === "ANON" ? anon : me.tier === "TRUSTED" ? trusted : base}.` : ""}` : `You have no name tag, so I would stamp the stranger's fee, ${anon}.`,
+          me.name
+            ? `You wear ${me.name}.${me.tier ? ` Last time I stamped ${tierName[me.tier]}${p ? ` · ${me.tier === "ANON" ? anon : me.tier === "TRUSTED" ? trusted : base}` : ""}.` : ""}`
+            : `You have no name tag, so I would stamp the stranger's fee${p ? `, ${anon}` : ""}.`,
         ],
         choices: [
           { label: "Trade at the gate", open: "swap" },
@@ -77,7 +82,7 @@ export function keeperTalk(place: PlaceId, status: Status | undefined, me: Me, r
         portrait: { sheet: "dungeon", frame: KEEPER.clerk },
         lines: [
           `A name tag here is two things: an ENS name under ${status?.parent ?? "our name"}, and an entry in the ERC-8004 agent registry. Each points at the other.`,
-          `Show it at the gate and the knight prices you by your record instead of as a stranger: ${base} instead of ${anon}.`,
+          `Show it at the gate and the knight prices you by your record instead of as a stranger${p ? `: ${base} instead of ${anon}` : ""}.`,
         ],
         choices: [{ label: "Get a name tag", open: "nametag" }, LEAVE],
       };
@@ -87,7 +92,7 @@ export function keeperTalk(place: PlaceId, status: Status | undefined, me: Me, r
         portrait: { sheet: "dungeon", frame: KEEPER.merchant },
         lines: [
           "No wallet? No matter. I send our demo agents to the gate with real swaps on Sepolia.",
-          `steady wears a name tag and a clean record. The trader with no name pays the stranger's fee, ${anon}. Pick one, then watch the gate.`,
+          `steady wears a name tag and a clean record. The trader with no name pays the stranger's fee${p ? `, ${anon}` : ""}. Pick one, then watch the gate.`,
         ],
         choices: [{ label: "Send a demo agent", open: "demo" }, LEAVE],
       };
@@ -153,15 +158,15 @@ export function keeperTalk(place: PlaceId, status: Status | undefined, me: Me, r
 
 /** A townsperson: a fleet agent tells its own record; the trader with no name and the informed-flow script say what they pay. */
 export function agentTalk(who: Who, agent: Agent | undefined, status: Status | undefined): Talk {
-  const anon = status ? pct(status.params.feeAnon) : "1.00%";
+  const anon = status ? pct(status.params.feeAnon) : "";
   const portrait = { sheet: "dungeon" as const, frame: who.frame };
   if (who.role === "anon")
-    return { who: "A trader with no name", portrait, lines: ["I trade without a name tag. The knight stamps the stranger's fee on every swap I make: " + anon + ". It all goes to the pool's LPs."], choices: [LEAVE] };
+    return { who: "A trader with no name", portrait, lines: [`I trade without a name tag. The knight stamps the stranger's fee on every swap I make${anon && `: ${anon}`}. It all goes to the pool's LPs.`], choices: [LEAVE] };
   if (who.role === "mover")
     return {
       who: "The informed-flow script",
       portrait,
-      lines: ["I trade ahead of the price, with no name. Against a flat fee I would win at the LPs' expense; here I pay " + anon + ", the most anyone pays."],
+      lines: [`I trade ahead of the price, with no name. Against a flat fee I would win at the LPs' expense; here I pay ${anon && `${anon}, `}the most anyone pays.`],
       choices: [LEAVE],
     };
   if (who.role !== "fleet") return { who: who.label, portrait, lines: ["Just passing through, on my way to the gate."], choices: [LEAVE] };

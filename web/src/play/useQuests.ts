@@ -48,7 +48,7 @@ export function useQuests(
         enrolledName: myName?.enrolled ? myName.name : undefined,
         seen: saved.seen,
         kept: me ? (saved.kept[me] ?? {}) : {},
-        feeAnon: status?.params.feeAnon ?? 10_000,
+        feeAnon: status?.params.feeAnon,
       }),
     [me, balances?.ntUSD, feed?.rows, myName, saved, status?.params.feeAnon],
   );
@@ -63,14 +63,14 @@ export function useQuests(
 
   const see = useCallback((seen: Seen) => update((s) => ({ ...s, seen: { ...s.seen, ...seen } })), [update]);
 
-  // A wallet quest the chain finished is kept for this account.
+  // A wallet quest the chain finished is kept for this account, once the hook's fees are known (the note quotes them).
   useEffect(() => {
-    if (!me) return;
+    if (!me || !status) return;
     const kept = saved.kept[me] ?? {};
     const add = quests.filter((q) => q.done && WALLET_QUESTS.includes(q.id) && !kept[q.id]);
     if (add.length === 0) return;
     update((s) => ({ ...s, kept: { ...s.kept, [me]: { ...(s.kept[me] ?? {}), ...Object.fromEntries(add.map((q) => [q.id, { tx: q.tx, note: q.note }])) } } }));
-  }, [me, quests, saved.kept, update]);
+  }, [me, status, quests, saved.kept, update]);
 
   // Celebrate only what finishes during the visit: the first full read of the feed and balances is the baseline.
   const settled = Boolean(status && feed?.ready && (!me || balances));

@@ -36,8 +36,8 @@ export type QuestInput = {
   seen: { watched?: string; refusal?: boolean };
   /** Quests finished earlier, so a quest stays done after its row leaves the feed. */
   kept: Kept;
-  /** The hook's fee for a swap with no name, in hundredths of a bip. */
-  feeAnon: number;
+  /** The hook's fee for a swap with no name, in hundredths of a bip; undefined until /api/status answers. */
+  feeAnon?: number;
 };
 
 /** The fee a named swap saved against the stranger's fee on the same amount, readable. */
@@ -73,7 +73,7 @@ export function questsOf(q: QuestInput): Quest[] {
       "bank",
       Boolean(me && ((q.ntUSD ?? 0n) > 0n || own.length > 0)),
     ),
-    quest("stranger", "Trade as a stranger", `Swap at the gate with no name tag. The knight stamps the stranger's fee, ${pct(q.feeAnon)}.`, "gate", Boolean(stranger), stranger?.tx),
+    quest("stranger", "Trade as a stranger", `Swap at the gate with no name tag. The knight stamps the stranger's fee${q.feeAnon === undefined ? "" : `, ${pct(q.feeAnon)}`}.`, "gate", Boolean(stranger), stranger?.tx),
     quest(
       "nametag",
       "Get a name tag",
@@ -90,7 +90,7 @@ export function questsOf(q: QuestInput): Quest[] {
       "gate",
       Boolean(named),
       named?.tx,
-      named ? `You paid ${pct(named.feePips)} instead of ${pct(q.feeAnon)}: ${saved(named, q.feeAnon)} saved on one trade.` : undefined,
+      named ? (q.feeAnon === undefined ? `You paid ${pct(named.feePips)}.` : `You paid ${pct(named.feePips)} instead of ${pct(q.feeAnon)}: ${saved(named, q.feeAnon)} saved on one trade.`) : undefined,
     ),
   ];
 }
