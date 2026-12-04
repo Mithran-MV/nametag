@@ -49,6 +49,9 @@ function AppShell({ path, children }: { path: string; children: ReactNode }) {
                 {t.label}
               </Link>
             ))}
+            <Link to="/play" className="app-tab">
+              Village
+            </Link>
           </nav>
           <div className="app-bar-end">
             <NetworkPill />

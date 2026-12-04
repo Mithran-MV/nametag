@@ -21,6 +21,7 @@ export function Landing() {
         <nav className="lp-nav" aria-label="Main">
           <Logo tone="red" />
           <div className="lp-nav-links">
+            <Link to="/play">The village</Link>
             <a href="#how">How it works</a>
             <a href="#live">Live</a>
             <a href="#agents">For agents</a>
