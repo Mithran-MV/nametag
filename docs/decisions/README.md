@@ -12,4 +12,4 @@
 | [0008](ADR-0008-village-view.md) | A walkable 2D village on top of the live pool | accepted (founder) | 2026-12-04 |
 | [0009](ADR-0009-the-game-is-the-front-door.md) | The game is the front door: a town to walk, people to talk to, quests checked on chain, other visitors live | accepted (founder) | 2026-12-04 |
 | [0010](ADR-0010-maps-for-the-town.md) | Maps for the town: meadow, autumn, snow, night and crypt, all on the same cells | accepted (autopilot) | 2026-12-04 |
-| [0011](ADR-0011-visit-count.md) | A private visit count: a beacon with no cookie or stored address, and a PIN page at a path set only on the server | accepted (founder) | 2026-12-04 |
+| [0011](ADR-0011-visit-count.md) | A private visit count: a beacon with no cookie or stored address, a PIN page at a path set only on the server, and a city-level map | accepted (founder) | 2026-12-04 |

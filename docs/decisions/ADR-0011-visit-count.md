@@ -1,5 +1,6 @@
 # ADR-0011: A private visit count
 Status: accepted (founder) · Date: 2026-12-04 · Asked by: the founder ("create a visitor count page", with a PIN)
+Changed: 2026-12-04, a city map, asked by the founder ("add the city map", the same kind an earlier, unrelated project has)
 
 ## Decision
 The founder gets a private page that says how many people opened the live site, when, on what, and from where. The page
@@ -15,7 +16,7 @@ and its numbers sit behind a PIN.
   It sets no cookie and stores nothing in the browser.
 - **What the server keeps** (`server/src/visits.ts`, in `server/.state/visits.jsonl`):
   - one line per open: the time, the path, the device, browser and system read from the user agent, the time zone, the
-    language, and the referring site's host;
+    language, the referring site's host, and the visitor's city (below);
   - a pseudonymous visitor id: a keyed hash of the network address (IPv6 cut to its /64) and the user agent, under a salt
     that never leaves the server. It stays the same while a visitor keeps that network and browser, which is what the
     "came back another day" figure needs.
@@ -40,15 +41,47 @@ and its numbers sit behind a PIN.
     so a restart resets neither. The private path is the first secret: without it there is nothing to guess at.
   - **Signing out** signs out every browser, not only this one.
   - **Page safety:** the page runs only its own script, by a per-response CSP nonce. It is never cached, indexed or framed.
-- **Where visitors are** is the browser's time zone, not an IP lookup. An IP-to-city database would mean downloading and
-  hosting a third party's data on the server. The time zone is enough to tell India from Berlin from New York.
+- **Where visitors are: a big city, never finer** (`server/src/geo.ts`). When an open is stored, the server looks its
+  address up in a local copy of DB-IP's free City Lite database and then drops the address. What is kept is a city of
+  100,000 people or more (GeoNames) in the same country, its country and its centre:
+  - a city of a million or more within 50 km, if there is one, so Avadi reads as Chennai;
+  - else the nearest city of 100,000 or more, at any distance, so Ooty reads as Coimbatore;
+  - in a country with no city that big, only the country, at coordinates rounded to one decimal.
+
+  A village never keeps its own name. An address DB-IP places only by country gets no place. A heartbeat reuses its
+  visitor's place, and an open past a cap is not looked up. Two cities with one name stay two places. With no city data on
+  the server, opens keep no place and the page says so.
+  - **Reading the database:** the file is about 125 MB, and the server is short of memory and shared with other sites.
+    So the server reads it in place, a few bytes per lookup, by MaxMind's published file format. It never loads the whole
+    file. One lookup decodes at most 5,000 values, and no string over 64 KB, so a broken file cannot stall the server.
+    Tests check the reader against files built byte by byte from that format, broken ones included. On the server, with
+    the December 2026 file (28-bit records), addresses of known place came back right: Google's DNS in Mountain View,
+    Jio and Airtel IPv6 ranges in Indian cities, Google's German range in Frankfurt. A lookup took 0.3 ms, and the
+    server's memory did not grow.
+  - **Getting the data:** `scripts/geo-update.sh` downloads both files to a fresh temporary directory, checks them, and
+    installs them in `server/.state/geo`. The check needs a city database that places Google's public DNS in the US, and
+    thousands of big cities, Chennai among them. Both sources are CC BY 4.0, credited on the page. The server opens the
+    files when it starts. DB-IP publishes a new file each month; running the script again and restarting picks it up.
+  - **The map:** the private page draws one dot per city, sized by visitors, with an India view and a World view. A green
+    ring marks a city with someone there now. A Cities list beside the map gives the same numbers as text.
+  - **What the map loads:** Leaflet 1.9.4 from cdnjs, pinned by its SRI hash and allowed by the page's nonce (the CSP also
+    names its one stylesheet). It loads only after sign-in. Tiles come from OpenStreetMap's tile servers, which ask for a referrer. Each tile request sends this
+    site's origin only, never the private path; the page itself keeps `no-referrer`. So the founder's browser asks
+    OpenStreetMap for tiles each time it opens the page, and cdnjs for the library. Visitors' browsers never do: the
+    public site loads nothing new.
 
 ## Why
-The founder asked for the same kind of page an earlier, unrelated project had. The count keeps as little as it can: no
-cookie, no stored address, no cross-site id. It is still pseudonymous, not anonymous. The same browser on the same network
+The founder asked for the same kind of page an earlier, unrelated project had, and then for its city map. The count keeps
+as little as it can: no cookie, no stored address, no cross-site id, and a place no finer than a city. It is still
+pseudonymous, not anonymous. The same browser on the same network
 gets the same id for as long as opens are kept, and anyone holding both the salt and the file could test guessed IPv4
 addresses against it. Both stay root-only on the server. The hash makes one browser on one network one visitor, so the
-same person on a phone and a laptop counts twice. The page says so.
+same person on a phone and a laptop counts twice. The page says so. The city adds coarse location to each open. Beside the
+pseudonym, a small place could narrow down who a visitor is. That is why every place snaps to a big city, and why the file
+stays root-only.
+
+The earlier version used only the browser's time zone, to avoid hosting a third party's data. The founder asked for the
+map, and the time zone cannot place a dot: Asia/Kolkata covers all of India. The time zone list stays on the page.
 
 ## Consequences
 - The site now sends one small request per page open and one per minute while open. A failure is dropped silently, so
@@ -58,3 +91,9 @@ same person on a phone and a laptop counts twice. The page says so.
 - Someone who learns the private path can turn sign-in off by spending the 50 wrong PINs; changing the PIN on the server
   turns it back on.
 - The code is public, so the counting method can be checked. The private path and the PIN are not public.
+- A city is only as right as DB-IP's free database. It places a mobile network's address at the network's gateway, which
+  can be another city. Snapping moves a remote visitor further still, to the nearest big city. The page calls places
+  approximate.
+- The city data lives in `server/.state/geo`, outside the repo, and is refreshed by hand: run `scripts/geo-update.sh`
+  and restart the server. An old file keeps working; its places slowly drift.
+- Opens from before the city lookup was turned on have no place, and cannot get one: their addresses were never kept.
