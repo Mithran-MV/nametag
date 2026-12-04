@@ -392,3 +392,27 @@ Every finished module gets an independent, fresh-context review of its diff agai
     - `//:99999` on the backend returned 400 for an upgrade and for a plain GET, and the pm2 restart count did not change;
     - `/`, `/play`, `/classic`, `/app` and `/api/status` return 200, and the game chunk is served.
   - Not checked in a browser: the account switch (no wallet extension here). It is covered by reading the provider's render order.
+
+### module-6: five maps for the town, and the demo script after a judge simulation (2026-12-04)
+
+- **Scope:** `5a3157e..8188f8f`. The town has five maps, picked on the title screen beside the character (ADR-0010): meadow, autumn, snow, night and crypt. Every map has the same cells, places and keepers; only the tiles, the palette, the light and the weather change. `docs/DEMO.md` was rewritten to 11 beats (3:46).
+- **Reviewer:** hostile-reviewer, fresh context, on the diff against SPEC.md, AGENTS.md and the rules table. It ran typecheck, `npm run test:ts` (114 of 114) and `web:build`. It read Tiny Town's pixels to find which frames hold each recoloured colour, and checked the script's spoken numbers against `/api/agent`, docs/PROOF.md and the README.
+- **Findings and fixes:**
+  - [MAJOR] Beat 9 said "every move in it is a chain event", but visitors walk over the presence socket, which the README says is not on chain. Fixed in `adf0ac2`: "every agent that walks through its gate is a chain event … Other visitors walk it with you, off chain."
+  - [MINOR] The new beat order left 1:10 between steady's swap and the MCP quote, and grading takes about two minutes, so in one take the quote could answer VERIFIED while the script says TRUSTED. Fixed in `adf0ac2`: beat 8 now starts with a cut pause until steady's card reads "0.00 waiting to be graded".
+  - [MINOR] "Thirty-nine" was credited to the README section "What the LP gets", which has only the ±2% half. Fixed in `adf0ac2`: the script cites the README's opening list for the total, and docs/PROOF.md's "±2% news" and "±1% news" tables for each half.
+  - [MINOR] Picking a map while an agent passed through the gate re-skinned the gate shut. Fixed in `945abd0`: the scene keeps the gate's state and re-applies it after a re-skin.
+  - [MINOR] Reduced motion was read only when a map was drawn, so turning it on later left the lights flickering and the weather falling. Fixed in `945abd0`: a change of the setting redraws the light and weather.
+  - [MINOR] Snow's dirt colours also appear in houses, doors, fences and tree trunks (frames 15, 16, 63, 68–75 and others), so snow greyed them too. Fixed in `799fb56`: grass and leaf colours change anywhere, and the dirt colours change only inside the nine path frames. A new test puts the same brown in a path frame and a trunk frame.
+  - [MINOR] Each pick of snow or autumn fast-forwarded 960 particle steps at once, which stutters when arrowing through the picker. Fixed in `945abd0`: steps of 100 ms, 160 in all.
+- **Checked and found sound by the reviewer:**
+  - no leaks across repeated map changes (old tilemap, light tweens, emitters, two recoloured textures at most);
+  - the maps never change `walkable`, presence validation, quests or the chain beats;
+  - the opaque dungeon tiles stand only on dungeon ground;
+  - the picker is one Tab stop with wrapping arrow keys and a live line;
+  - the script's other numbers match their sources: steady-2 live, sniper's −6/2, the VERIFIED tx, a third, −478 against −479, and the beat times sum to 3:46.
+- **Verified:**
+  - Typecheck clean, `npm run test:ts` 115 of 115, `web:build` passes, check-secrets and check-public 0 errors, `node scripts/check-proof.mjs` 41 of 41.
+  - In the browser on the dev server, the snow map draws snowy ground and trees while the bank's doors, the signs and the trunks keep their brown. No new console errors.
+  - Live, at `adf0ac2`: `/`, `/play`, `/classic`, `/app`, `/api/status` and `/api/feed` return 200. The served game chunk is the same file as the local build and contains the gate, motion and path-only recolour code. The other sites on the host answered as before the deploy.
+  - Not checked in a browser: turning reduced motion on while playing (it can't be toggled here), and a map change mid-swap. Both are covered by reading the code.
