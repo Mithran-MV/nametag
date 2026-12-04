@@ -10,12 +10,14 @@ import { explorerOf, useLive } from "../data.tsx";
 import { navigate } from "../router.tsx";
 import { useWallet, WalletProvider } from "../walletContext.tsx";
 import { Dialogue } from "./Dialogue.tsx";
-import { Crier, PlaceMenu, PlayerCard, Purse, QuestTracker, Toast, type LogItem } from "./Hud.tsx";
+import { Crier, People, PlaceMenu, PlayerCard, Purse, QuestTracker, Toast, type LogItem } from "./Hud.tsx";
 import { Panel, PANEL_TITLE } from "./Panels.tsx";
+import { EMOTES, type Emote } from "./presence-protocol.ts";
 import { currentQuest, type Quest } from "./quests.ts";
 import { Stick } from "./Stick.tsx";
 import { agentTalk, keeperTalk, PROMPT, promptOfWho, type Choice, type Me, type PanelId, type Talk } from "./talk.ts";
 import { keepLook, recallLook, Title } from "./Title.tsx";
+import { usePresence } from "./usePresence.ts";
 import { useQuests } from "./useQuests.ts";
 import { COLS, HOME, PLACES, ROWS, SPARE, SPOT, placeById, type Cell } from "./village/map.ts";
 import { Overlay } from "./village/overlay.ts";
@@ -94,6 +96,9 @@ function Game() {
   const explorer = explorerOf(status);
   const { quests, see } = useQuests({ status, feed, account, balances, myName }, setToast);
   const quest = currentQuest(quests);
+  const presence = usePresence(scene, look, entered);
+  const emoteRef = useRef(presence.emote);
+  emoteRef.current = presence.emote;
 
   const me = useMemo((): Me => {
     const a = account?.toLowerCase();
@@ -111,6 +116,8 @@ function Game() {
       see({ watched: b.tx });
     }
   };
+  const onMove = useRef<(c: Cell) => void>(() => {});
+  onMove.current = presence.move;
   const onOpen = useRef<(t: Target) => void>(() => {});
   onOpen.current = (t) => openTalk(t);
   const closeTalkRef = useRef<() => void>(() => {});
@@ -140,6 +147,7 @@ function Game() {
         onBeat: (b, skipped) => onBeat.current(b, skipped),
         onIdle: () => setReplaying(false),
         reduced: () => reducedRef.current,
+        onMove: (c) => onMove.current(c),
       });
       game = started.game;
       // On its host element, so tooling and tests can step the loop without reaching into React.
@@ -244,6 +252,9 @@ function Game() {
       } else if (e.code === "Enter" || e.code === "Space" || e.code === "KeyE") {
         e.preventDefault();
         scene.use();
+      } else if (/^Digit[1-6]$/.test(e.code)) {
+        e.preventDefault();
+        emoteRef.current((Object.keys(EMOTES) as Emote[])[Number(e.code.slice(5)) - 1]);
       }
     };
     const up = (e: KeyboardEvent) => {
@@ -402,6 +413,7 @@ function Game() {
           <div className="hud-tr">
             <Purse />
             <PlaceMenu near={near?.kind === "place" ? near.id : undefined} quest={quest?.place} onPick={(id) => openTalk({ kind: "place", id })} onChangeLook={() => setEntered(false)} />
+            <People state={presence.state} others={presence.others} onEmote={presence.emote} />
           </div>
           <div className="hud-bl">
             <Crier log={log} explorer={explorer} empty={empty} replaying={replaying} />

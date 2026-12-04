@@ -2878,6 +2878,10 @@ table.feed {
   overflow: hidden;
   pointer-events: none;
 }
+/* Behind the title screen the town plays without its labels, so they never cross the title's text. */
+.game:not(.is-in) .game-world-clip {
+  visibility: hidden;
+}
 .game-world {
   position: absolute;
   top: 0;
@@ -2926,6 +2930,15 @@ table.feed {
   color: oklch(1 0 0);
   box-shadow: 0 0 0 1.5px oklch(1 0 0);
 }
+/* Another visitor, live: no band, since their tier is not known to anyone but the chain. */
+.v-tag-peer {
+  border-top: 0;
+  padding: 1px 6px;
+  background: oklch(1 0 0 / 0.86);
+  color: var(--ink-2);
+  font-weight: 500;
+  box-shadow: 0 0 0 1.5px oklch(0.2 0.03 265 / 0.45);
+}
 .v-bubble {
   position: absolute;
   z-index: 2;
@@ -2952,6 +2965,12 @@ table.feed {
 .v-lp {
   background: var(--t-probation);
   color: var(--ink);
+}
+.v-emote {
+  padding: 2px 7px 3px;
+  background: oklch(1 0 0);
+  font-size: 20px;
+  line-height: 1.2;
 }
 /* The knight's stamp: the fee, in the tier's colour, set at an angle like the stamp on a name tag. */
 .v-stamp {
@@ -3532,6 +3551,67 @@ table.feed {
   }
 }
 
+.g-people {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px 10px;
+  max-width: 300px;
+  padding: 6px 6px 6px 12px;
+}
+.g-people-line {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.82rem;
+  font-weight: 650;
+}
+.g-people-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--t-anon);
+}
+.is-live .g-people-dot {
+  background: var(--t-trusted);
+  box-shadow: 0 0 0 3px oklch(0.52 0.13 152 / 0.2);
+}
+.is-off {
+  color: var(--ink-2);
+}
+.g-emotes {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 4px;
+  width: 260px;
+  padding: 6px;
+  border-radius: 12px;
+  background: var(--card);
+  box-shadow:
+    0 0 0 2px var(--ink),
+    0 4px 0 2px var(--ink);
+  animation: dialog-in 0.18s var(--ease-out) both;
+}
+.g-emote {
+  display: grid;
+  place-items: center;
+  height: 36px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--sunken);
+  font-size: 1.2rem;
+  cursor: pointer;
+}
+.g-emote:hover {
+  background: var(--line);
+  box-shadow: inset 0 0 0 1.5px var(--ink);
+}
+
 /* ---- the conversation box */
 
 .g-talk {
@@ -3916,7 +3996,17 @@ table.feed {
   .g-player,
   .g-purse .net-pill,
   .g-purse-coins,
-  .g-quest-hint {
+  .g-quest-hint,
+  .g-people-line {
+    display: none;
+  }
+  .g-people {
+    padding: 4px;
+  }
+  .g-menu-button {
+    padding: 0.5em 0.75em;
+  }
+  .g-wide {
     display: none;
   }
   .g-quest {

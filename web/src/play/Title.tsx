@@ -1,17 +1,12 @@
 import { useRef } from "react";
 
 import { Link } from "../router.tsx";
+import { LOOK_FRAMES } from "./presence-protocol.ts";
 import { Sprite } from "./Sprite.tsx";
 
+const LOOK_NAMES: Record<(typeof LOOK_FRAMES)[number], string> = { 85: "Adventurer", 108: "Slime", 109: "Cyclops", 110: "Crab", 121: "Ghost", 120: "Bat" };
 /** The characters a visitor can play: none of them is a keeper or a fleet agent, so nobody mistakes you for the clerk. */
-export const LOOKS = [
-  { frame: 85, name: "Adventurer" },
-  { frame: 108, name: "Slime" },
-  { frame: 109, name: "Cyclops" },
-  { frame: 110, name: "Crab" },
-  { frame: 121, name: "Ghost" },
-  { frame: 120, name: "Bat" },
-] as const;
+export const LOOKS = LOOK_FRAMES.map((frame) => ({ frame, name: LOOK_NAMES[frame] }));
 
 const LOOK_KEY = "nametag:look";
 

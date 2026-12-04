@@ -6,6 +6,7 @@ import { TierChip } from "../Badge.tsx";
 import { ago, short, units } from "../format.ts";
 import { Link } from "../router.tsx";
 import { useWallet } from "../walletContext.tsx";
+import { EMOTE_NAMES, EMOTES, type Emote } from "./presence-protocol.ts";
 import { currentQuest, type Quest } from "./quests.ts";
 import { Sprite } from "./Sprite.tsx";
 import { PROOF_URL } from "./Title.tsx";
@@ -192,7 +193,7 @@ export function Crier({ log, explorer, empty, replaying }: { log: LogItem[]; exp
         {/* A replay is labelled where it plays, so earlier swaps never pass for live ones. The lines say "Replayed" too. */}
         {replaying && (
           <span className="g-crier-replay" aria-hidden="true">
-            Replaying earlier swaps
+            Replay<span className="g-wide"> of earlier swaps</span>
           </span>
         )}
       </h2>
@@ -245,6 +246,34 @@ export function Toast({ quest, explorer, onDone }: { quest: Quest; explorer: str
         <a href={`${explorer}/tx/${quest.tx}`} target="_blank" rel="noreferrer">
           {short(quest.tx, 4)} on Etherscan
         </a>
+      )}
+    </div>
+  );
+}
+
+/** Who else is in town, live, and the emotes you can show them. Keys 1 to 6 on the map do the same. */
+export function People({ state, others, onEmote }: { state: "connecting" | "live" | "off"; others: number; onEmote: (e: Emote) => void }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  useDismiss(box, open, () => setOpen(false));
+  const line = state === "live" ? (others === 0 ? "Only you in town" : `${others} other visitor${others === 1 ? "" : "s"} here`) : state === "connecting" ? "Finding other visitors…" : "Other visitors are out of reach";
+  return (
+    <div ref={box} className="g-card g-people">
+      <p className={`g-people-line is-${state}`}>
+        <span className="g-people-dot" aria-hidden="true" />
+        <span aria-live="polite">{line}</span>
+      </p>
+      <button type="button" className="g-mini" aria-expanded={open} aria-controls="g-emotes" onClick={() => setOpen((o) => !o)}>
+        Emote
+      </button>
+      {open && (
+        <div id="g-emotes" className="g-emotes" role="group" aria-label="Emotes">
+          {(Object.keys(EMOTES) as Emote[]).map((e, i) => (
+            <button key={e} type="button" className="g-emote" title={`${EMOTE_NAMES[e]} (${i + 1})`} aria-label={EMOTE_NAMES[e]} onClick={() => onEmote(e)}>
+              {EMOTES[e]}
+            </button>
+          ))}
+        </div>
       )}
     </div>
   );

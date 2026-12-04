@@ -7,7 +7,7 @@ import { COLS, ROWS, TILE } from "./map.ts";
  * uses the page's fonts and tier colours, and a screen reader gets the same lines from the log beside it.
  * Positions are world pixels (16 per tile), placed as percentages of the map.
  */
-export type Tone = "good" | "bad" | "lp" | `tier-${Lowercase<Tier>}`;
+export type Tone = "good" | "bad" | "lp" | "emote" | `tier-${Lowercase<Tier>}`;
 
 const W = COLS * TILE;
 const H = ROWS * TILE;
@@ -31,7 +31,7 @@ export class Overlay {
       t = { el, x: -1, y: -1, shown: true };
       this.tags.set(key, t);
     }
-    t.el.className = `v-tag${key === "you" ? " v-tag-you" : ""}${tier ? ` tier-${tier.toLowerCase()}` : ""}`;
+    t.el.className = `v-tag${key === "you" ? " v-tag-you" : key.startsWith("peer:") ? " v-tag-peer" : ""}${tier ? ` tier-${tier.toLowerCase()}` : ""}`;
     t.el.textContent = text;
   }
 

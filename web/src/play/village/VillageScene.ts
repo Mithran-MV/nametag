@@ -23,6 +23,8 @@ export type Hooks = {
   onIdle: () => void;
   /** prefers-reduced-motion: the cast then moves without walking and no coins fly. */
   reduced: () => boolean;
+  /** The visitor's character steps onto a cell: the presence socket tells the other visitors. */
+  onMove?: (c: Cell) => void;
 };
 
 export type Dir = "up" | "down" | "left" | "right";
@@ -32,6 +34,8 @@ export const targetKey = (t: Target | null) => (!t ? "" : t.kind === "place" ? `
 const DIRS: Record<Dir, Cell> = { up: { x: 0, y: -1 }, down: { x: 0, y: 1 }, left: { x: -1, y: 0 }, right: { x: 1, y: 0 } };
 
 type Actor = { who: Who; sprite: Phaser.GameObjects.Sprite; cell: Cell; home?: Cell; tier?: Tier };
+/** Another visitor in town right now, from the presence socket. They are people, not chain events: nobody talks to them. */
+type Peer = { sprite: Phaser.GameObjects.Sprite; cell: Cell };
 
 const PLAYER_STEP = 150;
 const CAST_STEP = 190;
@@ -52,6 +56,7 @@ const depthOf = (row: number, layer: number) => row * 10 + layer;
 export class VillageScene extends Phaser.Scene {
   private hooks!: Hooks;
   private actors = new Map<string, Actor>();
+  private peers = new Map<string, Peer>();
   private player!: Actor;
   private gate: Phaser.GameObjects.Image[] = [];
   private knight?: Phaser.GameObjects.Image;
@@ -224,6 +229,7 @@ export class VillageScene extends Phaser.Scene {
       const shown = a.sprite.visible && a.sprite.alpha > 0.4;
       this.hooks.overlay.move(a.who.key, Math.round(a.sprite.x), Math.round(a.sprite.y - 9), shown);
     }
+    for (const [id, p] of this.peers) this.hooks.overlay.move(`peer:${id}`, Math.round(p.sprite.x), Math.round(p.sprite.y - 9), p.sprite.alpha > 0.4);
     if (this.moving || this.youBusy) return;
     // The cast walks past a visitor who stands still: who is beside them changes without them moving.
     if (this.time.now >= this.nextLook) {
@@ -441,6 +447,60 @@ export class VillageScene extends Phaser.Scene {
     this.hooks.overlay.remove(a.who.key);
   }
 
+  // ---------------------------------------------------------------- other visitors (presence)
+
+  /** Where the visitor's own character stands, for the hello the presence socket sends. */
+  playerCell(): Cell {
+    return { ...this.player.cell };
+  }
+
+  /** Another visitor arrives, or changes character. */
+  addPeer(id: string, look: number, c: Cell) {
+    const known = this.peers.get(id);
+    if (known) {
+      known.sprite.setFrame(look);
+      return this.movePeer(id, c);
+    }
+    const sprite = this.add.sprite(px(c.x), px(c.y), "dungeon", look).setDepth(depthOf(c.y, 6)).setAlpha(0);
+    this.peers.set(id, { sprite, cell: { ...c } });
+    this.hooks.overlay.tag(`peer:${id}`, "visitor");
+    if (this.hooks.reduced()) sprite.setAlpha(1);
+    else this.tweens.add({ targets: sprite, alpha: 1, duration: 300 });
+  }
+
+  movePeer(id: string, c: Cell) {
+    const p = this.peers.get(id);
+    if (!p) return;
+    const steps = Math.abs(c.x - p.cell.x) + Math.abs(c.y - p.cell.y);
+    if (c.x !== p.cell.x) p.sprite.setFlipX(c.x < p.cell.x);
+    p.cell = { ...c };
+    p.sprite.setDepth(depthOf(c.y, 6));
+    this.tweens.killTweensOf(p.sprite);
+    // One step walks; a jump (a page that was hidden, a reconnect) is a short glide, never a long walk.
+    if (this.hooks.reduced() || steps > 6) p.sprite.setPosition(px(c.x), px(c.y)).setAlpha(1);
+    else this.tweens.add({ targets: p.sprite, x: px(c.x), y: px(c.y), alpha: 1, duration: Math.min(450, PLAYER_STEP * steps) });
+  }
+
+  removePeer(id: string) {
+    const p = this.peers.get(id);
+    if (!p) return;
+    this.peers.delete(id);
+    this.hooks.overlay.remove(`peer:${id}`);
+    this.tweens.killTweensOf(p.sprite);
+    if (this.hooks.reduced()) return void p.sprite.destroy();
+    this.tweens.add({ targets: p.sprite, alpha: 0, duration: 250, onComplete: () => p.sprite.destroy() });
+  }
+
+  clearPeers() {
+    for (const id of [...this.peers.keys()]) this.removePeer(id);
+  }
+
+  /** An emote over the visitor's own character ("you") or another visitor's. */
+  emote(id: string, text: string) {
+    const s = id === "you" ? this.player.sprite : this.peers.get(id)?.sprite;
+    if (s) this.hooks.overlay.bubble(s.x, s.y - 20, text, "emote", 2200);
+  }
+
   // ---------------------------------------------------------------- moving and effects
 
   private async walk(a: Actor, to: Cell) {
@@ -451,6 +511,7 @@ export class VillageScene extends Phaser.Scene {
   private async step(a: Actor, c: Cell, ms: number, user = false) {
     a.sprite.setDepth(depthOf(Math.max(c.y, a.cell.y), 6));
     a.cell = { ...c };
+    if (a === this.player) this.hooks.onMove?.(a.cell);
     await this.glide(a, px(c.x), px(c.y), ms, user);
     a.sprite.setDepth(depthOf(c.y, 6));
   }
