@@ -1,249 +1,276 @@
-/* Nametag: a conference name badge is the page's one ornament; tier colour carries meaning everywhere. */
+/*
+ * Nametag. The landing page is a club door in sticker red; the app is a clean light tool. The name tag is the
+ * one ornament: its band is the swapper's tier, the name is written in marker, and the stamp is the fee.
+ */
+
 :root {
-  --paper: #edf0f4;
-  --sheet: #ffffff;
-  --ink: #15213b;
-  --ink-2: #4b5670;
-  --rule: #c8d0dc;
-  --anon: #737d90;
-  --probation: #e0a106;
-  --verified: #2f6fed;
-  --trusted: #1d8757;
-  --blocked: #cf3a40;
-  --focus: #15213b;
-  --radius-badge: 14px;
-  --radius-control: 8px;
-  --sans: "Atkinson Hyperlegible", system-ui, -apple-system, "Segoe UI", sans-serif;
-  --marker: "Permanent Marker", "Marker Felt", "Comic Sans MS", cursive;
   color-scheme: light;
+
+  --red: oklch(0.53 0.2 27);
+  --red-deep: oklch(0.46 0.18 27);
+  --red-bright: oklch(0.62 0.21 27);
+  --red-soft: oklch(0.94 0.035 27);
+  --red-text: oklch(0.47 0.18 27);
+
+  --ink: oklch(0.2 0.03 265);
+  --ink-2: oklch(0.4 0.025 265);
+  --ink-3: oklch(0.5 0.02 265);
+  --ink-bg-2: oklch(0.26 0.03 265);
+  --on-ink-2: oklch(0.83 0.015 265);
+  --line: oklch(0.91 0.006 265);
+  --line-2: oklch(0.84 0.01 265);
+  --bg: oklch(0.985 0 0);
+  --card: oklch(1 0 0);
+  --sunken: oklch(0.965 0.003 265);
+
+  --t-anon: oklch(0.52 0.012 265);
+  --t-probation: oklch(0.8 0.15 78);
+  --t-probation-text: oklch(0.5 0.12 65);
+  --t-verified: oklch(0.52 0.16 255);
+  --t-trusted: oklch(0.52 0.13 152);
+
+  --font: "Archivo Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --marker: "Permanent Marker", "Marker Felt", "Comic Sans MS", cursive;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+  --r: 14px;
+  --r-lg: 22px;
+  --shadow-card: 0 1px 2px oklch(0.2 0.03 265 / 0.06), 0 14px 34px -18px oklch(0.2 0.03 265 / 0.24);
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --gutter: clamp(16px, 4vw, 48px);
+
+  --z-sticky: 10;
+  --z-menu: 20;
 }
 
-* {
+/* Tier colours: --tier fills a band, --on-tier is text on it, --tier-text is the tier as text on white. */
+.tier-anon {
+  --tier: var(--t-anon);
+  --on-tier: oklch(1 0 0);
+  --tier-text: var(--t-anon);
+}
+.tier-probation {
+  --tier: var(--t-probation);
+  --on-tier: var(--ink);
+  --tier-text: var(--t-probation-text);
+}
+.tier-verified {
+  --tier: var(--t-verified);
+  --on-tier: oklch(1 0 0);
+  --tier-text: var(--t-verified);
+}
+.tier-trusted {
+  --tier: var(--t-trusted);
+  --on-tier: oklch(1 0 0);
+  --tier-text: var(--t-trusted);
+}
+.tier-blocked {
+  --tier: var(--ink);
+  --on-tier: oklch(1 0 0);
+  --tier-text: var(--red-text);
+}
+
+/* ---------------------------------------------------------------- base */
+
+*,
+*::before,
+*::after {
   box-sizing: border-box;
 }
-
 html {
-  background: var(--paper);
-  color: var(--ink);
-  font-family: var(--sans);
-  font-size: 106.25%; /* 17px */
-  line-height: 1.55;
   -webkit-text-size-adjust: 100%;
+  scroll-behavior: smooth;
 }
-
 body {
   margin: 0;
-  font-variant-numeric: tabular-nums;
-}
-
-a {
+  background: var(--bg);
   color: var(--ink);
+  font-family: var(--font);
+  font-size: 1rem;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+}
+h1,
+h2,
+h3,
+h4 {
+  margin: 0;
+  line-height: 1.1;
+  text-wrap: balance;
+}
+p {
+  margin: 0;
+  text-wrap: pretty;
+}
+a {
+  color: inherit;
   text-decoration-thickness: 1px;
   text-underline-offset: 3px;
 }
 a:hover {
   text-decoration-thickness: 2px;
 }
-
 :focus-visible {
-  outline: 3px solid var(--focus);
-  outline-offset: 3px;
-  border-radius: 4px;
+  outline: 3px solid oklch(0.58 0.19 255);
+  outline-offset: 2px;
 }
-
-h1,
-h2,
-h3 {
-  line-height: 1.1;
-  margin: 0;
-  font-weight: 700;
+::selection {
+  background: var(--red);
+  color: oklch(1 0 0);
 }
-
 code,
-.code,
-.mono-break {
-  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-  font-size: 0.86em;
+.mono {
+  font-family: var(--mono);
+  font-size: 0.9em;
+}
+img {
+  max-width: 100%;
+}
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 .mono-break {
+  font-family: var(--mono);
+  font-size: 0.86em;
   overflow-wrap: anywhere;
 }
 
-/* ---------------------------------------------------------------- frame */
-
-.topbar,
-main,
-.footer {
-  max-width: 1160px;
-  margin: 0 auto;
-  padding-left: clamp(18px, 4vw, 40px);
-  padding-right: clamp(18px, 4vw, 40px);
-}
-
-.topbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 18px;
-  padding-top: 22px;
-  padding-bottom: 8px;
-}
-.wordmark {
-  font-weight: 700;
-  font-size: 1.15rem;
-  letter-spacing: -0.01em;
-}
-.topbar-meta {
-  color: var(--ink-2);
-  font-size: 0.9rem;
-}
-
-.page-error {
-  max-width: 1080px;
-  margin: 12px auto;
-}
-
-/* ---------------------------------------------------------------- hero */
-
-.hero {
-  display: grid;
-  grid-template-columns: minmax(0, 1.25fr) minmax(300px, 0.75fr);
-  gap: clamp(28px, 5vw, 72px);
-  align-items: start;
-  padding: clamp(28px, 6vw, 72px) 0 clamp(40px, 6vw, 80px);
-}
-
-h1 {
-  font-size: clamp(2.5rem, 5.6vw, 4.4rem);
-  letter-spacing: -0.025em;
-  line-height: 1;
-  max-width: 12ch;
-}
-
-.lede {
-  font-size: 1.12rem;
-  max-width: 60ch;
-  margin: 22px 0 26px;
-}
-
-/* The fee ladder: the hook's tiers, a colour band each, fees read from chain. */
-.ladder {
-  border-collapse: collapse;
-  width: 100%;
-  max-width: 640px;
-  font-size: 0.95rem;
-}
-.ladder caption {
-  text-align: left;
-  color: var(--ink-2);
-  font-size: 0.88rem;
-  padding-bottom: 6px;
-}
-.ladder th,
-.ladder td {
-  padding: 7px 10px 7px 0;
-  border-top: 1px solid var(--rule);
-  text-align: left;
-  vertical-align: baseline;
-}
-.ladder th {
-  font-weight: 700;
-  white-space: nowrap;
-}
-.ladder-band {
-  display: inline-block;
-  width: 22px;
-  height: 12px;
-  border-radius: 3px;
-  margin-right: 10px;
-  background: var(--tier);
-  vertical-align: -1px;
-}
-.ladder-fee {
-  font-weight: 700;
-  white-space: nowrap;
-}
-.ladder-rule {
-  color: var(--ink-2);
-}
-
-.tier-anon {
-  --tier: var(--anon);
-  --on-tier: #fff;
-}
-.tier-probation {
-  --tier: var(--probation);
-  --on-tier: var(--ink);
-}
-.tier-verified {
-  --tier: var(--verified);
-  --on-tier: #fff;
-}
-.tier-trusted {
-  --tier: var(--trusted);
-  --on-tier: #fff;
-}
-.tier-blocked {
-  --tier: var(--blocked);
-  --on-tier: #fff;
-}
-
-.demo {
-  margin: 0 0 36px;
-}
-.demo-title {
-  font-size: 1.3rem;
-}
-.demo-note {
-  margin: 6px 0 14px;
-  max-width: 58ch;
-}
-.demo-buttons {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-}
-.demo-button-wrap {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  max-width: 340px;
-}
-.demo-off {
-  font-size: 0.85rem;
-  color: var(--ink-2);
-}
-.demo-limits {
-  font-size: 0.88rem;
-  color: var(--ink-2);
-  margin: 12px 0 0;
-}
-
-/* ---------------------------------------------------------------- buttons and fields */
+/* ---------------------------------------------------------------- buttons */
 
 .button {
-  font: inherit;
-  font-weight: 700;
-  color: #fff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.55rem;
+  min-height: 44px;
+  padding: 0.65rem 1.15rem;
+  border: 0;
+  border-radius: 12px;
   background: var(--ink);
-  border: 2px solid var(--ink);
-  border-radius: var(--radius-control);
-  padding: 11px 18px;
-  cursor: pointer;
+  color: oklch(1 0 0);
+  font: inherit;
+  font-size: 0.98rem;
+  font-weight: 650;
   line-height: 1.2;
-  transition: transform 120ms ease, background-color 120ms ease;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    background-color 0.15s,
+    color 0.15s,
+    box-shadow 0.15s,
+    transform 0.2s var(--ease-out);
 }
-.button:hover:not(:disabled) {
-  background: #22304f;
+.button:hover {
+  text-decoration: none;
 }
 .button:active:not(:disabled) {
-  transform: translateY(1px);
+  transform: translateY(1px) scale(0.985);
 }
 .button:disabled {
   cursor: not-allowed;
-  opacity: 0.45;
+  background: var(--sunken);
+  color: var(--ink-3);
+  box-shadow: inset 0 0 0 1px var(--line);
 }
-.button-demo {
+.button-red {
+  background: var(--red);
+}
+.button-red:hover:not(:disabled) {
+  background: var(--red-deep);
+}
+.button-ink:hover:not(:disabled) {
+  background: var(--ink-bg-2);
+}
+.button-on-red {
+  background: transparent;
+  box-shadow: inset 0 0 0 2px oklch(1 0 0);
+}
+.button-on-red:hover {
+  background: oklch(1 0 0);
+  color: var(--red-text);
+}
+.button-quiet {
+  background: var(--card);
+  color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--line-2);
+}
+.button-quiet:hover:not(:disabled) {
+  background: var(--sunken);
+}
+.button-small {
+  min-height: 36px;
+  padding: 0.4rem 0.8rem;
+  border-radius: 10px;
+  font-size: 0.88rem;
+}
+.button-lg {
+  min-height: 54px;
+  padding: 0.9rem 1.5rem;
+  border-radius: 14px;
+  font-size: 1.06rem;
+}
+.button-block {
+  width: 100%;
+}
+.link-button {
+  margin-left: 0.4rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--red-text);
+  font: inherit;
+  font-weight: 650;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.link-button:disabled {
+  color: var(--ink-3);
+  cursor: not-allowed;
+}
+.icon-button {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.icon-button:hover {
+  background: var(--sunken);
+  color: var(--ink);
+}
+
+.spinner {
+  display: inline-block;
+  flex: none;
+  width: 1em;
+  height: 1em;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+.live-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: oklch(0.65 0.17 150);
+  animation: pulse 2s ease-out infinite;
+}
+
   display: inline-flex;
   align-items: center;
   gap: 12px;
