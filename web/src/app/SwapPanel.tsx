@@ -5,7 +5,7 @@ import { api, type Tier } from "../api.ts";
 import { Badge } from "../Badge.tsx";
 import { explorerOf, useLive } from "../data.tsx";
 import { DemoSwap } from "../DemoSwap.tsx";
-import { label, pct, tierName, units } from "../format.ts";
+import { label, pct, short, tierName, units } from "../format.ts";
 import { Link } from "../router.tsx";
 import { MAX_SWAP, MIN_SWAP, parseUsd, swapFromWallet, type SwapResult } from "../swap.ts";
 import { errorText, useWallet } from "../walletContext.tsx";
@@ -27,6 +27,7 @@ export function SwapPanel() {
   const [useName, setUseName] = useState(true);
   const [quote, setQuote] = useState<{ key: string; tier: Tier; feePips: number }>();
   const [phase, setPhase] = useState<string>();
+  const [sent, setSent] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [done, setDone] = useState<{ r: SwapResult; name: string | null }>();
@@ -62,6 +63,7 @@ export function SwapPanel() {
     } finally {
       setBusy(false);
       setPhase(undefined);
+      setSent(undefined);
     }
   }
 
@@ -69,7 +71,7 @@ export function SwapPanel() {
     guard(async () => {
       if (!w.account || !status || !amount) return;
       setDone(undefined);
-      const r = await swapFromWallet({ account: w.account, clients: w.clients(), status, amount, identity: as ? namehash(as) : undefined, say: setPhase });
+      const r = await swapFromWallet({ account: w.account, clients: w.clients(), status, amount, identity: as ? namehash(as) : undefined, say: setPhase, onSent: setSent });
       setDone({ r, name: as });
       w.refreshBalances();
       refresh();
@@ -85,8 +87,15 @@ export function SwapPanel() {
     const lowTokens = w.balances.ntUSD < amount;
     const lowGas = w.balances.eth < GAS_FLOOR;
     const f = tokens.faucet;
-    if ((lowTokens || lowGas) && f?.enabled !== false) return { label: "Get free test tokens", run: tokens.run, off: tokens.busy, note: faucetLine(status, f) };
-    if (lowTokens) return { label: "Not enough ntUSD", off: true, note: f?.reason ?? "The faucet is not available right now." };
+    // Offer the faucet only while it can still serve this visitor today; past that, low gas is only a warning.
+    const usedToday = f?.yourLeftToday === 0;
+    if ((lowTokens || lowGas) && f?.enabled !== false && !usedToday) return { label: "Get free test tokens", run: tokens.run, off: tokens.busy, note: faucetLine(status, f) };
+    if (lowTokens)
+      return {
+        label: "Not enough ntUSD",
+        off: true,
+        note: usedToday ? "You have had today's free test tokens. The faucet serves you again 24 hours after your last claim." : (f?.reason ?? "The faucet is not available right now."),
+      };
     if (tier === "BLOCKED") return { label: `${label(as!)} is blocked`, off: true };
     if (fee === undefined) return { label: "Pricing your name…", off: true };
     const note = lowGas ? "Your wallet is low on Sepolia ETH, so the swap may not cover its gas." : undefined;
@@ -212,6 +221,11 @@ export function SwapPanel() {
           {busy && phase ? phase : primary.label}
         </button>
         {primary.note && !busy && <p className="swap-note">{primary.note}</p>}
+        {busy && sent && (
+          <p className="swap-note">
+            Sent: <a href={`${explorer}/tx/${sent}`}>{short(sent, 6)} on Etherscan</a>. This page waits for it, however long Sepolia takes.
+          </p>
+        )}
         {tokens.job && <JobSteps job={tokens.job} />}
         {(error || tokens.error) && (
           <p className="notice notice-error" role="alert">

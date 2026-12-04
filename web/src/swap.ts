@@ -3,7 +3,7 @@ import { sepolia } from "viem/chains";
 
 import { hookAbi, managerAbi, swapTestAbi, tokenAbi } from "../../agents/src/abi.ts";
 import { api, type Status, type Tier } from "./api.ts";
-import { withMargin, type Clients } from "./wallet.ts";
+import { waitMined, withMargin, type Clients } from "./wallet.ts";
 
 export type SwapResult = { hash: Hash; tier: Tier; fee: number; amountIn: bigint; amountOut: bigint; lpFee: bigint };
 
@@ -22,20 +22,24 @@ export async function swapFromWallet(opts: {
   amount: bigint;
   identity?: Hex;
   say: (phase?: string) => void;
+  /** Each transaction's hash as soon as the wallet sends it, so the page can link it while it waits. */
+  onSent?: (hash: Hash) => void;
 }): Promise<SwapResult> {
-  const { account, clients, status, amount, identity, say } = opts;
+  const { account, clients, status, amount, identity, say, onSent } = opts;
   const { wallet, pub } = clients;
   if ((await wallet.getChainId()) !== sepolia.id) await wallet.switchChain({ id: sepolia.id });
   const { poolKey, contracts } = status;
   const have = await pub.readContract({ address: contracts.ntUSD, abi: tokenAbi, functionName: "balanceOf", args: [account] });
   if (have < amount) throw new Error("This wallet holds less ntUSD than that. Get free test tokens first.");
+  let approved = false;
   const allowance = await pub.readContract({ address: contracts.ntUSD, abi: tokenAbi, functionName: "allowance", args: [account, contracts.poolSwapTest] });
   if (allowance < amount) {
     say("Approve the ntUSD for the swap router in your wallet.");
     const hash = await wallet.writeContract({ account, address: contracts.ntUSD, abi: tokenAbi, functionName: "approve", args: [contracts.poolSwapTest, amount] });
+    onSent?.(hash);
     say("Waiting for the approval to land on Sepolia.");
-    const r = await pub.waitForTransactionReceipt({ hash });
-    if (r.status !== "success") throw new Error(`The approval reverted: ${hash}`);
+    await waitMined(pub, hash, "approval");
+    approved = true;
   }
   const sqrtPriceX96 = BigInt((await api.status()).pool.sqrtPriceX96);
   const hookData = identity ? encodeAbiParameters([{ type: "bytes32" }], [identity]) : "0x";
@@ -50,10 +54,19 @@ export async function swapFromWallet(opts: {
   // estimate on the latest block does not see: the same margin the fleet uses (agents/src/pool.ts).
   const estimate = await pub.estimateContractGas({ account, address: contracts.poolSwapTest, abi: swapTestAbi, functionName: "swap", args });
   say("Confirm the swap in your wallet.");
-  const hash = await wallet.writeContract({ account, address: contracts.poolSwapTest, abi: swapTestAbi, functionName: "swap", args, gas: withMargin(estimate) });
+  let sent: Hash;
+  try {
+    sent = await wallet.writeContract({ account, address: contracts.poolSwapTest, abi: swapTestAbi, functionName: "swap", args, gas: withMargin(estimate) });
+  } catch (e) {
+    // The approval is on chain by now, so "nothing was sent" would be wrong.
+    if (approved && /user (rejected|denied)|rejected the request/i.test(e instanceof Error ? e.message : String(e)))
+      throw new Error("You cancelled the swap in your wallet. Your approval landed, so the next try asks only for the swap.");
+    throw e;
+  }
+  onSent?.(sent);
   say("Sent. Waiting for Sepolia to include it, usually about 12 seconds.");
-  const r = await pub.waitForTransactionReceipt({ hash });
-  if (r.status !== "success") throw new Error(`The swap reverted: ${hash}`);
+  const r = await waitMined(pub, sent, "swap");
+  const hash = r.transactionHash;
   const [priced] = parseEventLogs({ abi: hookAbi, eventName: "SwapPriced", logs: r.logs });
   const [sw] = parseEventLogs({ abi: managerAbi, eventName: "Swap", logs: r.logs });
   if (!priced || !sw) throw new Error(`No priced swap in ${hash}`);

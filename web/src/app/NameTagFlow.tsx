@@ -12,7 +12,7 @@ import { label, pct, short, tierName, units } from "../format.ts";
 import { Link, usePath } from "../router.tsx";
 import { swapFromWallet, type SwapResult } from "../swap.ts";
 import { errorText, useWallet, type MyName } from "../walletContext.tsx";
-import { onSepolia, withMargin } from "../wallet.ts";
+import { onSepolia, waitMined, withMargin } from "../wallet.ts";
 import { faucetLine, JobSteps, useFaucet } from "./parts.tsx";
 import { useConnect } from "./WalletButton.tsx";
 
@@ -50,6 +50,7 @@ export function NameTagFlow() {
   const [checkError, setCheckError] = useState<string>();
   const [job, setJob] = useState<Job>();
   const [phase, setPhase] = useState<string>();
+  const [sent, setSent] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [result, setResult] = useState<SwapResult>();
@@ -91,14 +92,15 @@ export function NameTagFlow() {
     } finally {
       setBusy(false);
       setPhase(undefined);
+      setSent(undefined);
     }
   }
 
+  /** Waits for the step's transaction however long it takes, so a slow block never invites a second one. */
   async function mined(hash: Hash, what: string) {
+    setSent(hash);
     setPhase(`Waiting for the ${what} to land on Sepolia, usually about 12 seconds.`);
-    const r = await w.clients().pub.waitForTransactionReceipt({ hash });
-    if (r.status !== "success") throw new Error(`The ${what} reverted: ${hash}`);
-    return r;
+    return waitMined(w.clients().pub, hash, what);
   }
 
   const save = (n: MyName) => w.saveMyName(n);
@@ -150,8 +152,8 @@ export function NameTagFlow() {
       });
       const r = await mined(hash, "registration");
       const [ev] = parseEventLogs({ abi: identityAbi, eventName: "Registered", logs: r.logs });
-      if (!ev) throw new Error(`No Registered event in ${hash}`);
-      save({ ...saved, agentId: ev.args.agentId.toString(), tx: { ...saved.tx, register: hash } });
+      if (!ev) throw new Error(`No Registered event in ${r.transactionHash}`);
+      save({ ...saved, agentId: ev.args.agentId.toString(), tx: { ...saved.tx, register: r.transactionHash } });
     });
 
   const link = () =>
@@ -162,8 +164,8 @@ export function NameTagFlow() {
       await onSepolia(wallet);
       setPhase("Confirm the link in your wallet. It writes one text record on your name.");
       const hash = await wallet.writeContract({ account: w.account, address: saved.resolver, abi: resolverAbi, functionName: "setText", args: [dnsEncode(saved.name), key, "1"] });
-      await mined(hash, "link");
-      save({ ...saved, linked: true, tx: { ...saved.tx, link: hash } });
+      const r = await mined(hash, "link");
+      save({ ...saved, linked: true, tx: { ...saved.tx, link: r.transactionHash } });
     });
 
   const enroll = () =>
@@ -177,15 +179,15 @@ export function NameTagFlow() {
       const estimate = await pub.estimateContractGas({ account: w.account, address: status.contracts.hook, abi: hookAbi, functionName: "enroll", args });
       setPhase("Confirm the enrollment in your wallet.");
       const hash = await wallet.writeContract({ account: w.account, address: status.contracts.hook, abi: hookAbi, functionName: "enroll", args, gas: withMargin(estimate) });
-      await mined(hash, "enrollment");
-      save({ ...saved, linked: true, enrolled: true, tx: { ...saved.tx, enroll: hash } });
+      const r = await mined(hash, "enrollment");
+      save({ ...saved, linked: true, enrolled: true, tx: { ...saved.tx, enroll: r.transactionHash } });
       refresh();
     });
 
   const swapNamed = () =>
     guard(async () => {
       if (!w.account || !saved || !status) return;
-      setResult(await swapFromWallet({ account: w.account, clients: w.clients(), status, amount: FIRST_SWAP, identity: namehash(saved.name), say: setPhase }));
+      setResult(await swapFromWallet({ account: w.account, clients: w.clients(), status, amount: FIRST_SWAP, identity: namehash(saved.name), say: setPhase, onSent: setSent }));
       w.refreshBalances();
       refresh();
     });
@@ -196,7 +198,7 @@ export function NameTagFlow() {
   const needs = (): { label: string; run: () => void; note?: string } | null => {
     if (!w.account) return { label: "Connect wallet", run: connectAny };
     if (!w.onSepolia) return { label: "Switch to Sepolia", run: () => void guard(w.switchToSepolia) };
-    if (now !== "claim" && (lowGas || (now === "swap" && lowUsd)) && tokens.faucet?.enabled !== false)
+    if (now !== "claim" && (lowGas || (now === "swap" && lowUsd)) && tokens.faucet?.enabled !== false && tokens.faucet?.yourLeftToday !== 0)
       return { label: "Get free test tokens", run: () => void tokens.run(), note: faucetLine(status, tokens.faucet) };
     return null;
   };
@@ -446,6 +448,11 @@ export function NameTagFlow() {
           <p className="phase" aria-live="polite">
             <span className="spinner" aria-hidden="true" />
             {phase}
+          </p>
+        )}
+        {busy && sent && (
+          <p className="step-hint">
+            Sent: <a href={`${explorer}/tx/${sent}`}>{short(sent, 6)} on Etherscan</a>. This page waits for it, however long Sepolia takes.
           </p>
         )}
         {tokens.job && <JobSteps job={tokens.job} />}
