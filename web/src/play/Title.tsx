@@ -31,7 +31,7 @@ export const PROOF_URL = "https://github.com/Mithran-MV/nametag/blob/main/docs/P
 
 /**
  * The title screen, over the live town. You pick a character and walk in; nobody types a name. Other visitors
- * see you as "visitor", or by your ENS name once the hook has enrolled it.
+ * see you as "visitor": presence carries no names (ADR-0009, as built).
  */
 export function Title({ look, onLook, onEnter }: { look: number; onLook: (frame: number) => void; onEnter: () => void }) {
   const group = useRef<HTMLDivElement>(null);

@@ -10,7 +10,7 @@ Nametag opens as a game. `/` is a walkable pixel town whose every move is a real
   - `/classic` keeps the landing page exactly as it was (tag `classic-ui`).
   - `/app` keeps the classic app.
   - If the game cannot start in a browser (no canvas or WebGL), `/` shows the classic landing page instead.
-- **A title screen, as Workverse's login dialog.** You pick one of six characters. A line says what Nametag is, with links to the classic site and to the proof. The live town plays behind it. Nobody types a name: other visitors see you as "visitor", or by your ENS name once the hook has enrolled it.
+- **A title screen, as Workverse's login dialog.** You pick one of six characters. A line says what Nametag is, with links to the classic site and to the proof. The live town plays behind it. Nobody types a name: other visitors see you as "visitor", or by your ENS name once the hook has enrolled it. (As built, everyone shows as "visitor"; see "Presence carries no names" below.)
 - **A bigger world with a following camera.**
   - The ADR-0008 village becomes the town centre of a 36 × 24 map.
   - A road from the south edge leads in past a bank, the faucet's home, and a forest frames the map.

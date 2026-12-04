@@ -84,6 +84,8 @@ export function usePresence(scene: VillageScene | undefined, look: number, on: b
     return () => {
       stopped = true;
       clearTimeout(timer);
+      // The old socket's late events must not touch the scene a new connection is already drawing.
+      if (sock.current) sock.current.onclose = sock.current.onmessage = sock.current.onopen = null;
       sock.current?.close();
       sock.current = null;
       scene.clearPeers();
