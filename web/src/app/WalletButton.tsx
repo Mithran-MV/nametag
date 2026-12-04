@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 
 import { explorerOf, useLive } from "../data.tsx";
 import { label, short, units } from "../format.ts";
-import { errorText, useWallet, type FoundWallet } from "../walletContext.tsx";
+import { errorText, injectedWallet, useWallet, type FoundWallet } from "../walletContext.tsx";
 
 type Picker = { connectAny: () => void };
 const PickerContext = createContext<Picker>({ connectAny: () => undefined });
@@ -36,7 +36,10 @@ export function WalletPickerProvider({ children }: { children: ReactNode }) {
 
   const connectAny = useCallback(() => {
     setError(undefined);
-    if (w.wallets.length === 1) void use(w.wallets[0], false);
+    // In the first frame after the app mounts, the list may not be published yet: fall back to window.ethereum.
+    const injected = injectedWallet();
+    const list = w.wallets.length > 0 ? w.wallets : injected ? [injected] : [];
+    if (list.length === 1) void use(list[0], false);
     else dialog.current?.showModal();
   }, [w.wallets, use]);
 

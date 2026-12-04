@@ -59,6 +59,12 @@ function injectedName(p: NonNullable<Window["ethereum"]>): string {
   return "Browser wallet";
 }
 
+/** The plain injected wallet, for a wallet that does not announce itself through EIP-6963. */
+export function injectedWallet(): FoundWallet | undefined {
+  const p = window.ethereum;
+  return p ? { id: "injected", name: injectedName(p), provider: p } : undefined;
+}
+
 function store(key: string, value?: string) {
   try {
     if (value === undefined) localStorage.removeItem(key);
@@ -88,24 +94,29 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   const looked = useRef(new Set<string>());
 
   // EIP-6963: every installed wallet announces itself with a name and an icon. A wallet that does not is
-  // still reachable as window.ethereum.
+  // still reachable as window.ethereum: listed at once, so a click right after the page loads finds it, and
+  // dropped as soon as any wallet announces itself (that wallet is usually the same one, by its own name).
   useEffect(() => {
     const found = new Map<string, FoundWallet>();
     const publish = () => setWallets([...found.values()]);
+    const addInjected = () => {
+      const injected = injectedWallet();
+      if (found.size > 0 || !injected) return;
+      found.set(injected.id, injected);
+      publish();
+    };
     const onAnnounce = (e: Event) => {
       const d = (e as CustomEvent<{ info: { uuid: string; name: string; icon: string; rdns: string }; provider: EIP1193Provider }>).detail;
       if (!d?.info || !d.provider) return;
+      found.delete("injected");
       found.set(d.info.rdns || d.info.uuid, { id: d.info.rdns || d.info.uuid, name: d.info.name, icon: d.info.icon, provider: d.provider });
       publish();
     };
     window.addEventListener("eip6963:announceProvider", onAnnounce);
     window.dispatchEvent(new Event("eip6963:requestProvider"));
-    const t = setTimeout(() => {
-      if (found.size === 0 && window.ethereum) {
-        found.set("injected", { id: "injected", name: injectedName(window.ethereum), provider: window.ethereum });
-        publish();
-      }
-    }, 250);
+    addInjected();
+    // A wallet that injects window.ethereum a moment after the page starts.
+    const t = setTimeout(addInjected, 250);
     return () => {
       window.removeEventListener("eip6963:announceProvider", onAnnounce);
       clearTimeout(t);
