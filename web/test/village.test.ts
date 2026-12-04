@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import type { FeedRow, Status } from "../src/api.ts";
-import { castWalkable, COLS, findPath, groundFrame, HOME, PLACES, placeNear, ROWS, SPOT, standFor, walkable } from "../src/play/village/map.ts";
+import { castWalkable, COLS, findPath, groundFrame, HOME, PIECES, PLACES, placeNear, ROWS, SPARE, SPOT, standFor, walkable } from "../src/play/village/map.ts";
 import { accountsOf, beatOf, blockedNames, lastTiers, lineOf, replayOf, rowId, unseen, whoOf, type Cast } from "../src/play/village/story.ts";
 
 const STEADY = "0xb836A89623f2EddA61d5a29Ed1A51B3620DE3583";
@@ -43,23 +43,39 @@ test("standing next to a place is standing at it, and the regulars' spots are op
   const gate = standFor(PLACES.find((p) => p.id === "gate")!, SPOT.playerStart)!;
   assert.equal(placeNear(gate.cell)?.id, "gate");
   for (const [who, c] of Object.entries(HOME)) assert.ok(walkable(c), `${who}'s spot is blocked`);
-  assert.ok(walkable(SPOT.gateFront) && walkable(SPOT.shopDoor) && walkable(SPOT.playerStart));
+  for (const c of SPARE) assert.ok(walkable(c), `spare spot ${c.x},${c.y} is blocked`);
+  assert.ok(walkable(SPOT.gateFront) && walkable(SPOT.shopDoor) && walkable(SPOT.playerStart) && walkable(SPOT.roadIn) && walkable(SPOT.roadEnd));
+  // the visitor starts at the signpost, with the bank one step away
+  assert.equal(placeNear(SPOT.playerStart)?.id, "sign");
 });
 
-test("the knight, the buildings and the lock-up's cell are not walkable for the visitor", () => {
+test("the keepers, the buildings and the lock-up's cell are not walkable for the visitor", () => {
   assert.equal(walkable(SPOT.knight), false);
-  assert.equal(walkable({ x: 3, y: 7 }), false);
+  assert.equal(walkable({ x: 10, y: 11 }), false); // inside the shop
+  assert.equal(walkable({ x: 15, y: 20 }), false); // the banker
   assert.equal(walkable(SPOT.lockupCell), false);
   assert.equal(walkable({ x: -1, y: 0 }), false);
   assert.equal(walkable({ x: COLS, y: ROWS - 1 }), false);
 });
 
+test("no tree or prop stands on a path, and no two pieces share a tile at the same depth", () => {
+  const seen = new Set<string>();
+  for (const p of PIECES) {
+    if (p.stack !== undefined && !p.solid) continue; // a potion on the table, drawn over it
+    const key = `${p.sheet}:${p.x},${p.y}:${p.stack ?? "-"}`;
+    assert.ok(!seen.has(key), `two pieces at ${key}`);
+    seen.add(key);
+  }
+  for (let y = 12; y < ROWS; y++) for (const x of [17, 18]) assert.ok(walkable({ x, y }), `the road is blocked at ${x},${y}`);
+  for (let x = 8; x <= 27; x++) for (const y of [13, 14]) assert.ok(walkable({ x, y }), `the street is blocked at ${x},${y}`);
+});
+
 test("paths are shortest and four-way, and the cast can walk a blocked agent into the lock-up", () => {
-  const p = findPath({ x: 11, y: 12 }, { x: 11, y: 9 });
+  const p = findPath({ x: 18, y: 16 }, { x: 18, y: 13 });
   assert.deepEqual(p, [
-    { x: 11, y: 11 },
-    { x: 11, y: 10 },
-    { x: 11, y: 9 },
+    { x: 18, y: 15 },
+    { x: 18, y: 14 },
+    { x: 18, y: 13 },
   ]);
   assert.deepEqual(findPath(SPOT.playerStart, SPOT.lockupCell), []);
   const escort = findPath(SPOT.gateFront, SPOT.lockupCell, castWalkable);
@@ -68,11 +84,12 @@ test("paths are shortest and four-way, and the cast can walk a blocked agent int
 });
 
 test("the dirt paths pick their edge tiles from their neighbours", () => {
-  assert.equal(groundFrame(7, 6), 12); // the plaza's top-left corner
-  assert.equal(groundFrame(10, 6), 25); // open to the gate above it
-  assert.equal(groundFrame(1, 9), 12); // the street's left end
-  assert.equal(groundFrame(11, 12), 26); // the road's right edge runs off the map
-  assert.equal(groundFrame(8, 1), 109); // the courtyard floor
+  assert.equal(groundFrame(14, 10), 12); // the plaza's top-left corner
+  assert.equal(groundFrame(17, 10), 25); // open to the gate above it
+  assert.equal(groundFrame(8, 13), 12); // the street's left end
+  assert.equal(groundFrame(18, 16), 26); // the road's right edge
+  assert.equal(groundFrame(18, ROWS - 1), 26); // the road runs off the map's south edge
+  assert.equal(groundFrame(15, 5), 109); // the courtyard floor
 });
 
 // ------------------------------------------------------------------ the events

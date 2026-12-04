@@ -1,7 +1,7 @@
 import * as Phaser from "phaser";
 
 import type { Tier } from "../../api.ts";
-import { COLS, GATE_TOP, PIECES, ROWS, SPOT, TILE, castWalkable, findPath, groundFrame, inside, placeAt, placeById, placeNear, standFor, walkable, type Cell, type PlaceId } from "./map.ts";
+import { COLS, GATE_TOP, PIECES, ROWS, SPOT, TILE, castWalkable, findPath, groundFrame, inside, placeAt, placeById, placeNear, standBeside, standFor, walkable, type Cell, type PlaceId } from "./map.ts";
 import type { Overlay, Tone } from "./overlay.ts";
 import { FRAME, lpEarned, stampOf, type Beat, type Who } from "./story.ts";
 
@@ -11,10 +11,12 @@ import { FRAME, lpEarned, stampOf, type Beat, type Who } from "./story.ts";
  */
 export type Hooks = {
   overlay: Overlay;
-  /** The place the visitor now stands at, or null. */
-  onNear: (id: PlaceId | null) => void;
-  /** The visitor walked into a place, or pressed to use the one they stand at. */
-  onOpen: (id: PlaceId) => void;
+  /** The HTML layer over the canvas that holds the name tags, bubbles and labels: the scene moves it with the camera. */
+  layer: HTMLElement;
+  /** What the visitor now stands next to: a place or a townsperson, or null. */
+  onNear: (t: Target | null) => void;
+  /** The visitor walked into a place or up to someone, or pressed E beside them: React opens the conversation. */
+  onOpen: (t: Target) => void;
   /** A beat starts playing, or was skipped in a burst: React adds its line to the log either way. */
   onBeat: (b: Beat, skipped?: boolean) => void;
   /** Every queued beat has played. */
@@ -24,6 +26,9 @@ export type Hooks = {
 };
 
 export type Dir = "up" | "down" | "left" | "right";
+/** Something the visitor can talk to: a place's keeper, or one of the townspeople. */
+export type Target = { kind: "place"; id: PlaceId } | { kind: "who"; who: Who };
+export const targetKey = (t: Target | null) => (!t ? "" : t.kind === "place" ? `place:${t.id}` : `who:${t.who.key}`);
 const DIRS: Record<Dir, Cell> = { up: { x: 0, y: -1 }, down: { x: 0, y: 1 }, left: { x: -1, y: 0 }, right: { x: 1, y: 0 } };
 
 type Actor = { who: Who; sprite: Phaser.GameObjects.Sprite; cell: Cell; home?: Cell; tier?: Tier };
@@ -35,8 +40,10 @@ const QUEUE_MAX = 6;
 const COINS: Record<Tier, number> = { ANON: 4, PROBATION: 3, VERIFIED: 2, TRUSTED: 1, BLOCKED: 0 };
 
 const px = (c: number) => c * TILE + TILE / 2;
-/** The gate's arch spans two tiles; its opening is the line between them. */
+/** The gate's arch spans two tiles; its opening is the line between them. Its top row holds the gate, its bottom row the way through. */
 const ARCH_X = GATE_TOP.x * TILE + TILE;
+const ARCH_TOP = GATE_TOP.y;
+const ARCH_ROW = GATE_TOP.y + 1;
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 /** Characters draw over anything on their row, and under anything on the rows in front of them. */
 const depthOf = (row: number, layer: number) => row * 10 + layer;
@@ -52,15 +59,20 @@ export class VillageScene extends Phaser.Scene {
   /** The last direction pressed: a tap shorter than a frame still takes one step. */
   private tap: Dir | null = null;
   private route: Cell[] = [];
-  private openOnArrival: PlaceId | null = null;
+  private openOnArrival: Target | null = null;
   private moving = false;
-  private near: PlaceId | null = null;
+  private near: Target | null = null;
+  /** When the cast last moved past the standing visitor: who is beside them is checked a few times a second. */
+  private nextLook = 0;
   private queue: Beat[] = [];
   private playing = false;
   /** The visitor's own swap is playing: their character is the one walking, so input waits. */
   private youBusy = false;
   /** A panel is open over the village: beats wait, so none plays unseen. */
   private paused = false;
+  private dpr = 1;
+  /** Where the HTML layer was last put: the camera's top-left in world pixels, and CSS pixels per world pixel. */
+  private view = { x: NaN, y: NaN, s: NaN };
 
   constructor() {
     super("village");
@@ -80,7 +92,11 @@ export class VillageScene extends Phaser.Scene {
   }
 
   create() {
-    for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) this.add.image(px(x), px(y), "town", groundFrame(x, y)).setDepth(0);
+    // The ground is one tilemap layer; everything standing on it is a sprite sorted by row.
+    const data = Array.from({ length: ROWS }, (_, y) => Array.from({ length: COLS }, (_, x) => groundFrame(x, y)));
+    const map = this.make.tilemap({ data, tileWidth: TILE, tileHeight: TILE });
+    const tiles = map.addTilesetImage("town", "town", TILE, TILE, 0, 0);
+    if (tiles) map.createLayer(0, tiles, 0, 0)?.setDepth(0);
     for (const p of PIECES) {
       const img = this.add
         .image(px(p.x), px(p.y), p.sheet, p.frame)
@@ -91,19 +107,54 @@ export class VillageScene extends Phaser.Scene {
     }
     this.player = this.spawn({ key: "you", role: "you", label: "You", name: null, frame: FRAME.you }, SPOT.playerStart);
     this.input.on("pointerdown", (p: Phaser.Input.Pointer) => this.onPointer(p));
-    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.hooks.overlay.clear());
+    // The camera follows the visitor and stops at the edge of the map.
+    const cam = this.cameras.main;
+    cam.setBounds(0, 0, COLS * TILE, ROWS * TILE);
+    cam.setRoundPixels(true);
+    cam.startFollow(this.player.sprite, true, 0.14, 0.14);
+    // The HTML layer moves after the camera has, so tags and labels never trail the sprites by a frame.
+    this.game.events.on("postrender", this.syncLayer);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      this.game.events.off("postrender", this.syncLayer);
+      this.hooks.overlay.clear();
+    });
     this.onReady?.(this);
   }
 
-  /** Fits the map to the host: the canvas holds device pixels, the camera scales 16 px tiles up to fill it. */
+  /**
+   * Fits the canvas to the host. The canvas holds device pixels; the camera shows about 16 tiles across the
+   * shorter side, between 32 and 48 CSS pixels a tile, at a whole number of device pixels per art pixel so the
+   * art stays sharp, and never less than fills the screen.
+   */
   fit(cssWidth: number, cssHeight: number, dpr: number) {
     const w = Math.max(1, Math.round(cssWidth * dpr));
     const h = Math.max(1, Math.round(cssHeight * dpr));
+    this.dpr = dpr;
     this.scale.setZoom(1 / dpr);
     this.scale.resize(w, h);
+    const cssTile = Math.min(48, Math.max(32, Math.min(cssWidth, cssHeight) / 16));
+    const fill = Math.max(w / (COLS * TILE), h / (ROWS * TILE));
+    this.cameras.main.setZoom(Math.max(1, Math.round((cssTile * dpr) / TILE), Math.ceil(fill)));
+  }
+
+  private syncLayer = () => {
     const cam = this.cameras.main;
-    cam.setZoom(Math.min(w / (COLS * TILE), h / (ROWS * TILE)));
-    cam.centerOn((COLS * TILE) / 2, (ROWS * TILE) / 2);
+    const s = cam.zoom / this.dpr;
+    const { x, y } = cam.worldView;
+    if (x === this.view.x && y === this.view.y && s === this.view.s) return;
+    const el = this.hooks.layer;
+    if (s !== this.view.s) {
+      el.style.width = `${COLS * TILE * s}px`;
+      el.style.height = `${ROWS * TILE * s}px`;
+    }
+    el.style.transform = `translate3d(${-x * s}px, ${-y * s}px, 0)`;
+    this.view = { x, y, s };
+  };
+
+  /** The visitor's own character, as picked on the title screen. */
+  setLook(frame: number) {
+    this.player.who = { ...this.player.who, frame };
+    this.player.sprite.setFrame(frame);
   }
 
   // ---------------------------------------------------------------- the visitor's own character
@@ -123,11 +174,20 @@ export class VillageScene extends Phaser.Scene {
     const s = standFor(placeById(id), this.player.cell);
     if (!s) return;
     this.route = s.path;
-    this.openOnArrival = id;
+    this.openOnArrival = { kind: "place", id };
     if (s.path.length === 0 && !this.moving) this.arrive();
   }
 
-  /** Enter, E or Space: opens the place the visitor stands at. */
+  /** Walks the visitor up to one of the townspeople and talks to them when they arrive. */
+  private goToWho(a: Actor) {
+    const s = standBeside([a.cell], this.player.cell, false);
+    if (!s) return;
+    this.route = s.path;
+    this.openOnArrival = { kind: "who", who: a.who };
+    if (s.path.length === 0 && !this.moving) this.arrive();
+  }
+
+  /** Enter, E or Space: talks to whoever the visitor stands next to. */
   use() {
     if (this.near && !this.paused) this.hooks.onOpen(this.near);
   }
@@ -153,6 +213,8 @@ export class VillageScene extends Phaser.Scene {
     if (!inside(c)) return;
     const place = placeAt(c);
     if (place) return this.goTo(place.id);
+    const someone = this.someoneAt(c);
+    if (someone) return this.goToWho(someone);
     this.openOnArrival = null;
     this.route = findPath(this.player.cell, c);
   }
@@ -163,6 +225,11 @@ export class VillageScene extends Phaser.Scene {
       this.hooks.overlay.move(a.who.key, Math.round(a.sprite.x), Math.round(a.sprite.y - 9), shown);
     }
     if (this.moving || this.youBusy) return;
+    // The cast walks past a visitor who stands still: who is beside them changes without them moving.
+    if (this.time.now >= this.nextLook) {
+      this.nextLook = this.time.now + 250;
+      this.look();
+    }
     let next = this.route.shift();
     const dir = this.held ?? this.tap;
     if (!next && dir) {
@@ -180,17 +247,47 @@ export class VillageScene extends Phaser.Scene {
     });
   }
 
+  /** A townsperson standing at a cell, if any: the regulars and passing visitors, never the visitor's own character. */
+  private someoneAt(c: Cell): Actor | undefined {
+    for (const a of this.actors.values()) if (a.who.key !== "you" && a.sprite.visible && a.sprite.alpha > 0.4 && a.cell.x === c.x && a.cell.y === c.y) return a;
+    return undefined;
+  }
+
+  /** The place beside the visitor wins; otherwise the nearest townsperson one step away, diagonals included. */
+  private targetNear(): Target | null {
+    const place = placeNear(this.player.cell);
+    if (place) return { kind: "place", id: place.id };
+    const { x, y } = this.player.cell;
+    for (const [dx, dy] of [[0, -1], [1, 0], [-1, 0], [0, 1], [1, -1], [-1, -1], [1, 1], [-1, 1]]) {
+      const a = this.someoneAt({ x: x + dx, y: y + dy });
+      if (a) return { kind: "who", who: a.who };
+    }
+    return null;
+  }
+
+  private look() {
+    const t = this.targetNear();
+    if (targetKey(t) !== targetKey(this.near)) {
+      this.near = t;
+      this.hooks.onNear(t);
+    }
+    return t;
+  }
+
   private arrive() {
-    const at = placeNear(this.player.cell)?.id ?? null;
-    if (at !== this.near) {
-      this.near = at;
-      this.hooks.onNear(at);
-    }
+    const at = this.look();
     if (this.route.length === 0 && this.openOnArrival) {
-      const id = this.openOnArrival;
+      const want = this.openOnArrival;
       this.openOnArrival = null;
-      if (at === id && !this.paused) this.hooks.onOpen(id);
+      // Someone walked off while the visitor was on the way: talk to them only if they are still beside the visitor.
+      const reached = want.kind === "place" ? targetKey(at) === targetKey(want) : this.isBeside(want.who.key);
+      if (reached && !this.paused) this.hooks.onOpen(want);
     }
+  }
+
+  private isBeside(key: string): boolean {
+    const a = this.actors.get(key);
+    return Boolean(a && Math.abs(a.cell.x - this.player.cell.x) <= 1 && Math.abs(a.cell.y - this.player.cell.y) <= 1);
   }
 
   // ---------------------------------------------------------------- the cast
@@ -293,14 +390,14 @@ export class VillageScene extends Phaser.Scene {
     this.setGate(true);
     this.coins(COINS[b.tier]);
     // through the arch, to the pool, and back out
-    await this.glide(a, ARCH_X, px(5), CAST_STEP);
-    a.sprite.setDepth(depthOf(4, 4));
+    await this.glide(a, ARCH_X, px(ARCH_ROW), CAST_STEP);
+    a.sprite.setDepth(depthOf(ARCH_TOP, 4));
     this.fade(a, 0);
-    await this.glide(a, ARCH_X, px(4), CAST_STEP);
+    await this.glide(a, ARCH_X, px(ARCH_TOP), CAST_STEP);
     this.hooks.overlay.bubble(px(SPOT.well.x), px(SPOT.well.y) - 12, `+${lpEarned(b)} to LPs`, "lp", 2400);
     await this.wait(1100);
     this.fade(a, 1);
-    await this.glide(a, ARCH_X, px(5), CAST_STEP);
+    await this.glide(a, ARCH_X, px(ARCH_ROW), CAST_STEP);
     a.sprite.setDepth(depthOf(SPOT.gateFront.y, 6));
     await this.glide(a, ARCH_X, px(SPOT.gateFront.y), CAST_STEP);
     this.setGate(false);
@@ -429,7 +526,7 @@ export class VillageScene extends Phaser.Scene {
   /** The LP fee, as coins arcing from the gate into the well. More coins for a higher fee. */
   private coins(n: number) {
     if (this.hooks.reduced()) return;
-    const from = { x: ARCH_X, y: px(5) };
+    const from = { x: ARCH_X, y: px(ARCH_ROW) };
     for (let i = 0; i < n; i++) {
       const to = { x: px(SPOT.well.x) + (i % 2 ? -3 : 3), y: px(SPOT.well.y) - 6 };
       const coin = this.add.image(from.x, from.y, "town", 93).setDepth(900).setAlpha(0);

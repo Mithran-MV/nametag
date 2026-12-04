@@ -15,7 +15,11 @@ const H = ROWS * TILE;
 export class Overlay {
   private tags = new Map<string, { el: HTMLElement; x: number; y: number; shown: boolean }>();
 
-  constructor(private root: HTMLElement) {}
+  /** `anchor`, if given, gets --you-x and --you-y: the point just under the visitor's feet, for the talk prompt. */
+  constructor(
+    private root: HTMLElement,
+    private anchor?: HTMLElement,
+  ) {}
 
   /** Adds or updates a character's name tag. */
   tag(key: string, text: string, tier?: Tier) {
@@ -37,6 +41,11 @@ export class Overlay {
     if (t.x !== x || t.y !== y) {
       t.el.style.left = `${(x / W) * 100}%`;
       t.el.style.top = `${(y / H) * 100}%`;
+      // The tag sits 9 world pixels over the sprite's centre; its feet are 8 under it.
+      if (key === "you" && this.anchor) {
+        this.anchor.style.setProperty("--you-x", `${(x / W) * 100}%`);
+        this.anchor.style.setProperty("--you-y", `${((y + 18) / H) * 100}%`);
+      }
       t.x = x;
       t.y = y;
     }
