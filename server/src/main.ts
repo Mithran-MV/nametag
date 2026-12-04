@@ -1,8 +1,10 @@
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { startApp } from "./app.ts";
 import { Limits } from "./limits.ts";
 import { Runner } from "./runner.ts";
+import { Visits } from "./visits.ts";
 
 /** Entry point: `npm run server`. Binds to 127.0.0.1 only; the reverse proxy is the public side. */
 // The server holds only the fleet, faucet and keeper keys (ADR-0005), never the deployer key. A local run
@@ -21,5 +23,9 @@ if (!Number.isInteger(port) || port <= 0) throw new Error("PORT must be a port n
 const limits = new Limits(fileURLToPath(new URL("../.state/limits.json", import.meta.url)));
 const runner = new Runner(limits);
 runner.startRegrowth();
-startApp({ host: "127.0.0.1", port, routes: [runner.routes()] });
+// The founder's private visit count (ADR-0011): its page's path and PIN live only in the server's env file.
+const visits = new Visits({ dir: fileURLToPath(new URL("../.state", import.meta.url)), pin: process.env.NAMETAG_VISITS_PIN, path: process.env.NAMETAG_VISITS_PATH });
+const visitsPage = readFileSync(new URL("./visits-page.html", import.meta.url), "utf8");
+startApp({ host: "127.0.0.1", port, routes: [visits.routes(() => visitsPage), runner.routes()] });
 console.log(`nametag server on http://127.0.0.1:${port}`);
+console.log(visits.enabled ? "visit count on" : `visit count off: ${visits.problem}`);

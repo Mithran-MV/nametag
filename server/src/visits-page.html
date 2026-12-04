@@ -1,0 +1,433 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Nametag visitors</title>
+    <!-- The private visit count (ADR-0011). Served only at the path in NAMETAG_VISITS_PATH; the numbers come from ./stats after the PIN. -->
+    <style nonce="__NONCE__">
+      :root {
+        color-scheme: light dark;
+        --bg: oklch(0.985 0 0);
+        --card: oklch(1 0 0);
+        --sunken: oklch(0.965 0.003 265);
+        --ink: oklch(0.2 0.03 265);
+        --ink-2: oklch(0.4 0.025 265);
+        --ink-3: oklch(0.47 0.02 265);
+        --line: oklch(0.91 0.006 265);
+        --line-2: oklch(0.84 0.01 265);
+        --red: oklch(0.53 0.2 27);
+        --red-text: oklch(0.47 0.18 27);
+        --red-soft: oklch(0.94 0.035 27);
+        --bar-2: oklch(0.86 0.06 27);
+        --live: oklch(0.55 0.14 152);
+        --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+        --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: oklch(0.17 0.02 265);
+          --card: oklch(0.21 0.022 265);
+          --sunken: oklch(0.24 0.022 265);
+          --ink: oklch(0.95 0.008 265);
+          --ink-2: oklch(0.8 0.015 265);
+          --ink-3: oklch(0.72 0.015 265);
+          --line: oklch(0.3 0.02 265);
+          --line-2: oklch(0.38 0.02 265);
+          --red: oklch(0.64 0.19 27);
+          --red-text: oklch(0.74 0.15 27);
+          --red-soft: oklch(0.3 0.06 27);
+          --bar-2: oklch(0.42 0.08 27);
+          --live: oklch(0.72 0.15 152);
+        }
+      }
+      * { box-sizing: border-box; }
+      html, body { margin: 0; }
+      body {
+        background: var(--bg);
+        color: var(--ink);
+        font: 15px/1.5 var(--font);
+        font-variant-numeric: tabular-nums;
+        -webkit-font-smoothing: antialiased;
+      }
+      [hidden] { display: none !important; }
+      .top {
+        position: sticky;
+        top: 0;
+        z-index: 10;
+        display: flex;
+        align-items: center;
+        gap: 16px;
+        padding: 12px clamp(16px, 4vw, 40px);
+        background: color-mix(in oklch, var(--bg) 92%, transparent);
+        backdrop-filter: blur(8px);
+        border-bottom: 1px solid var(--line);
+      }
+      .brand { display: flex; align-items: baseline; gap: 10px; margin-right: auto; }
+      .mark { font-weight: 800; font-size: 18px; letter-spacing: -0.01em; color: var(--red-text); }
+      .sub { color: var(--ink-2); font-weight: 600; }
+      .now { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; color: var(--ink); }
+      .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--live); box-shadow: 0 0 0 0 var(--live); }
+      .now.on .dot { animation: pulse 2s ease-out infinite; }
+      @keyframes pulse {
+        0% { box-shadow: 0 0 0 0 color-mix(in oklch, var(--live) 60%, transparent); }
+        100% { box-shadow: 0 0 0 10px transparent; }
+      }
+      button {
+        font: inherit;
+        font-weight: 650;
+        border-radius: 10px;
+        border: 1px solid var(--red);
+        background: var(--red);
+        color: oklch(0.99 0 0);
+        padding: 9px 16px;
+        cursor: pointer;
+        transition: background 160ms cubic-bezier(0.22, 1, 0.36, 1);
+      }
+      button:hover { background: var(--red-text); }
+      button:focus-visible, input:focus-visible { outline: 3px solid color-mix(in oklch, var(--red) 45%, transparent); outline-offset: 2px; }
+      button.ghost { background: transparent; color: var(--ink-2); border-color: var(--line-2); padding: 6px 12px; }
+      button.ghost:hover { background: var(--sunken); color: var(--ink); }
+      main { max-width: 1180px; margin: 0 auto; padding: 24px clamp(16px, 4vw, 40px) 56px; }
+
+      .gate { min-height: 70vh; display: grid; place-items: center; }
+      .gate form {
+        width: min(360px, 100%);
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 18px;
+        padding: 28px;
+        display: grid;
+        gap: 10px;
+      }
+      .gate h1 { margin: 0; font-size: 26px; letter-spacing: -0.02em; }
+      .gate p { margin: 0 0 8px; color: var(--ink-2); }
+      .gate label { font-weight: 650; font-size: 13px; color: var(--ink-2); }
+      .gate input {
+        font: 600 22px/1 var(--mono);
+        letter-spacing: 0.3em;
+        padding: 12px 14px;
+        border-radius: 10px;
+        border: 1px solid var(--line-2);
+        background: var(--bg);
+        color: var(--ink);
+        width: 100%;
+      }
+      .msg { min-height: 1.5em; color: var(--red-text); font-weight: 600; margin: 0 !important; }
+
+      .figures {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        background: var(--card);
+        overflow: hidden;
+      }
+      .fig { padding: 18px 20px; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); margin: 0 -1px -1px 0; }
+      .fig h2 { margin: 0 0 6px; font-size: 13px; font-weight: 650; color: var(--ink-2); }
+      .fig .big { margin: 0; font-size: 30px; font-weight: 750; letter-spacing: -0.02em; line-height: 1.1; }
+      .fig .big small { font-size: 14px; font-weight: 600; color: var(--ink-2); letter-spacing: 0; margin-left: 4px; }
+      .fig .small { margin: 4px 0 0; color: var(--ink-3); font-size: 13px; }
+
+      .panel { margin-top: 20px; background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 18px 20px; }
+      .panel h2 { margin: 0 0 12px; font-size: 15px; font-weight: 700; }
+      .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 0 20px; }
+      .grid .panel { margin-top: 20px; }
+      .empty { color: var(--ink-3); margin: 0; }
+
+      .chart svg { display: block; width: 100%; height: auto; }
+      .chart .o { fill: var(--bar-2); }
+      .chart .v { fill: var(--red); }
+      .chart .grid-line { stroke: var(--line); stroke-width: 1; }
+      .axis { display: flex; justify-content: space-between; margin-top: 6px; font-size: 12px; color: var(--ink-3); }
+      .now, button { white-space: nowrap; }
+      @media (max-width: 860px) { .figures { grid-template-columns: repeat(2, 1fr); } }
+      @media (max-width: 440px) {
+        .top { gap: 10px; }
+        .sub { display: none; }
+        .fig { padding: 14px 14px; }
+        .fig .big { font-size: 26px; }
+      }
+      @media (max-width: 330px) { .figures { grid-template-columns: 1fr; } }
+      .legend { display: flex; gap: 16px; margin: 10px 0 0; font-size: 13px; color: var(--ink-2); }
+      .key { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+      .key.v { background: var(--red); }
+      .key.o { background: var(--bar-2); }
+
+      .rows { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+      .rows li { position: relative; display: flex; justify-content: space-between; gap: 12px; padding: 5px 8px; border-radius: 8px; overflow: hidden; }
+      .rows li .fill { position: absolute; inset: 0 auto 0 0; background: var(--red-soft); border-radius: 8px; z-index: 0; }
+      .rows li span { position: relative; z-index: 1; min-width: 0; overflow-wrap: anywhere; }
+      .rows li .n { font-weight: 700; flex: none; }
+
+      .scroll { overflow-x: auto; }
+      table { width: 100%; border-collapse: collapse; font-size: 14px; }
+      th { text-align: left; font-size: 12px; font-weight: 650; color: var(--ink-2); padding: 0 10px 8px 0; border-bottom: 1px solid var(--line); white-space: nowrap; }
+      td { padding: 8px 10px 8px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+      tr:last-child td { border-bottom: 0; }
+      td.when { white-space: nowrap; color: var(--ink-2); }
+      td.path { font-family: var(--mono); font-size: 13px; overflow-wrap: anywhere; }
+      .tag { display: inline-block; font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 999px; background: var(--red-soft); color: var(--red-text); margin-left: 6px; }
+      .id { font-family: var(--mono); font-size: 12px; color: var(--ink-3); }
+      .foot { margin: 24px 0 0; color: var(--ink-3); font-size: 13px; max-width: 75ch; }
+      .updated { color: var(--ink-3); font-size: 13px; margin: 0 0 14px; }
+      @media (prefers-reduced-motion: reduce) {
+        .now.on .dot { animation: none; }
+        button { transition: none; }
+      }
+    </style>
+  </head>
+  <body>
+    <header class="top">
+      <div class="brand"><span class="mark">Nametag</span><span class="sub">Visitors</span></div>
+      <div class="now" id="now" hidden aria-live="polite"><span class="dot" aria-hidden="true"></span><span id="now-text">0 here now</span></div>
+      <button type="button" id="out" class="ghost" hidden title="Signs out every browser signed in here">Sign out</button>
+    </header>
+    <main>
+      <section id="gate" class="gate" hidden>
+        <form id="pin-form" novalidate>
+          <h1>Visitors</h1>
+          <p>Who has opened nametag.hacklabs.in, and from where. Enter the PIN to see it.</p>
+          <label for="pin">PIN</label>
+          <input id="pin" name="pin" type="password" inputmode="numeric" autocomplete="current-password" maxlength="64" required />
+          <button type="submit">Open</button>
+          <p id="pin-msg" class="msg" role="alert"></p>
+        </form>
+      </section>
+
+      <section id="stats" hidden>
+        <p class="updated" id="updated"></p>
+        <div class="figures">
+          <div class="fig"><h2>Today</h2><p class="big" id="f-today"></p><p class="small" id="f-today-o"></p></div>
+          <div class="fig"><h2>Last 7 days</h2><p class="big" id="f-week"></p><p class="small" id="f-week-o"></p></div>
+          <div class="fig"><h2>All time</h2><p class="big" id="f-all"></p><p class="small" id="f-all-o"></p></div>
+          <div class="fig"><h2>Came back another day</h2><p class="big" id="f-ret"></p><p class="small" id="f-ret-o"></p></div>
+        </div>
+
+        <section class="panel">
+          <h2>Last 30 days</h2>
+          <div class="chart" id="chart"></div>
+          <div class="axis" aria-hidden="true"><span id="ax-0"></span><span id="ax-1"></span><span id="ax-2"></span></div>
+          <p class="legend"><span><i class="key v"></i>Visitors</span><span><i class="key o"></i>Opens</span></p>
+        </section>
+
+        <div class="grid">
+          <section class="panel"><h2>Pages</h2><ul class="rows" id="l-paths"></ul></section>
+          <section class="panel"><h2>Came from</h2><ul class="rows" id="l-refs"></ul></section>
+          <section class="panel"><h2>Time zones</h2><ul class="rows" id="l-zones"></ul></section>
+          <section class="panel"><h2>Devices</h2><ul class="rows" id="l-devices"></ul></section>
+          <section class="panel"><h2>Browsers</h2><ul class="rows" id="l-browsers"></ul></section>
+          <section class="panel"><h2>Systems</h2><ul class="rows" id="l-systems"></ul></section>
+          <section class="panel"><h2>Languages</h2><ul class="rows" id="l-langs"></ul></section>
+          <section class="panel"><h2>Here now, by page</h2><ul class="rows" id="l-here"></ul></section>
+        </div>
+
+        <section class="panel">
+          <h2>Latest opens</h2>
+          <div class="scroll">
+            <table>
+              <thead><tr><th>When</th><th>Page</th><th>Device</th><th>Time zone</th><th>Came from</th><th>Visitor</th></tr></thead>
+              <tbody id="recent"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <p class="foot">
+          An open is one page view; a visitor is one browser on one network. No IP address or cookie is kept for visitors. Each
+          visitor is a keyed hash of their network and browser: a pseudonym that stays the same while they keep both, so one
+          person on a phone and a laptop counts twice. Bots, automated browsers and signed-in browsers are not counted. Times
+          are India time. Opens are kept for <span id="keep">120</span> days.<span id="capped"></span>
+        </p>
+      </section>
+    </main>
+
+    <script nonce="__NONCE__">
+      "use strict";
+      const base = location.pathname.replace(/\/+$/, "");
+      const $ = (id) => document.getElementById(id);
+      const nf = new Intl.NumberFormat("en-IN");
+      const when = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+      const dayLabel = new Intl.DateTimeFormat("en-IN", { timeZone: "UTC", day: "numeric", month: "short" });
+      const since = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", year: "numeric" });
+
+      function el(tag, props, ...kids) {
+        const n = document.createElement(tag);
+        if (props) for (const [k, v] of Object.entries(props)) n[k] = v;
+        for (const k of kids) n.append(k);
+        return n;
+      }
+      function plural(n, one, many) {
+        return `${nf.format(n)} ${n === 1 ? one : many}`;
+      }
+      function big(target, n, unit) {
+        target.replaceChildren(nf.format(n), el("small", { textContent: unit }));
+      }
+      function zoneName(z) {
+        if (!z || z === "Unknown") return "Unknown";
+        const parts = z.split("/");
+        return parts.length > 1 ? `${parts.at(-1).replaceAll("_", " ")}, ${parts[0]}` : z;
+      }
+      function ago(t, now) {
+        const s = Math.max(0, Math.round((now - t) / 1000));
+        if (s < 60) return "just now";
+        if (s < 3600) return `${Math.round(s / 60)} min ago`;
+        return when.format(t);
+      }
+
+      function rows(id, items, label = (k) => k) {
+        const list = $(id);
+        if (!items.length) return list.replaceChildren(el("li", { className: "empty", textContent: "Nothing yet" }));
+        const max = Math.max(...items.map((i) => i.n));
+        list.replaceChildren(
+          ...items.map((i) => {
+            const fill = el("i", { className: "fill" });
+            fill.style.width = `${Math.max(4, (i.n / max) * 100)}%`;
+            return el("li", null, fill, el("span", { textContent: label(i.key) }), el("span", { className: "n", textContent: nf.format(i.n) }));
+          }),
+        );
+      }
+
+      function chart(series) {
+        const NS = "http://www.w3.org/2000/svg";
+        const W = 24, GAP = 6, H = 150, TOP = 8, n = series.length;
+        const width = n * (W + GAP);
+        const max = Math.max(1, ...series.map((s) => s.opens));
+        const svg = document.createElementNS(NS, "svg");
+        svg.setAttribute("viewBox", `0 0 ${width} ${H + TOP}`);
+        const total = series.reduce((a, s) => a + s.visitors, 0);
+        svg.setAttribute("role", "img");
+        svg.setAttribute("aria-label", `Visitors and opens per day for the last ${n} days; ${total} visitor-days in all.`);
+        const line = document.createElementNS(NS, "line");
+        Object.entries({ x1: 0, x2: width, y1: TOP + H - 0.5, y2: TOP + H - 0.5, class: "grid-line" }).forEach(([k, v]) => line.setAttribute(k, v));
+        svg.append(line);
+        series.forEach((s, i) => {
+          const x = i * (W + GAP) + GAP / 2;
+          const g = document.createElementNS(NS, "g");
+          const title = document.createElementNS(NS, "title");
+          const date = new Date(`${s.date}T00:00:00Z`);
+          title.textContent = `${dayLabel.format(date)}: ${plural(s.visitors, "visitor", "visitors")}, ${plural(s.opens, "open", "opens")}`;
+          g.append(title);
+          for (const [cls, val, inset] of [["o", s.opens, 0], ["v", s.visitors, 5]]) {
+            if (!val) continue;
+            const h = Math.max(2, (val / max) * H);
+            const r = document.createElementNS(NS, "rect");
+            Object.entries({ x: x + inset, y: TOP + H - h, width: W - inset * 2, height: h, rx: 3, class: cls }).forEach(([k, v]) => r.setAttribute(k, v));
+            g.append(r);
+          }
+          svg.append(g);
+        });
+        $("chart").replaceChildren(svg);
+        const label = (s) => (s ? dayLabel.format(new Date(`${s.date}T00:00:00Z`)) : "");
+        $("ax-0").textContent = label(series[0]);
+        $("ax-1").textContent = label(series[Math.floor(n / 2)]);
+        $("ax-2").textContent = label(series[n - 1]);
+      }
+
+      function render(s) {
+        $("gate").hidden = true;
+        $("stats").hidden = false;
+        $("out").hidden = false;
+        const here = s.liveNow.visitors;
+        $("now").hidden = false;
+        $("now").classList.toggle("on", here > 0);
+        $("now-text").textContent = `${nf.format(here)} here now`;
+        $("updated").textContent = `Updated ${when.format(s.now)} India time. Refreshes every 30 seconds.`;
+        big($("f-today"), s.today.visitors, s.today.visitors === 1 ? "visitor" : "visitors");
+        $("f-today-o").textContent = plural(s.today.opens, "open", "opens");
+        big($("f-week"), s.week.visitors, s.week.visitors === 1 ? "visitor" : "visitors");
+        $("f-week-o").textContent = plural(s.week.opens, "open", "opens");
+        big($("f-all"), s.all.visitors, s.all.visitors === 1 ? "visitor" : "visitors");
+        $("f-all-o").textContent = s.since ? `${plural(s.all.opens, "open", "opens")} since ${since.format(s.since)}` : "No opens yet";
+        big($("f-ret"), s.all.returning, s.all.returning === 1 ? "visitor" : "visitors");
+        $("f-ret-o").textContent = s.all.visitors ? `${Math.round((s.all.returning / s.all.visitors) * 100)}% of all visitors` : "—";
+        $("keep").textContent = s.keptDays;
+        $("capped").textContent = s.capped ? ` ${nf.format(s.capped)} opens were not stored since the server started, because a daily cap was full: someone may be flooding the count.` : "";
+        chart(s.series);
+        rows("l-paths", s.paths);
+        rows("l-refs", s.referrers);
+        rows("l-zones", s.zones, zoneName);
+        rows("l-devices", s.devices, (k) => k[0].toUpperCase() + k.slice(1));
+        rows("l-browsers", s.browsers);
+        rows("l-systems", s.systems);
+        rows("l-langs", s.languages);
+        rows("l-here", s.liveNow.paths);
+        const body = $("recent");
+        if (!s.recent.length) {
+          body.replaceChildren(el("tr", null, el("td", { colSpan: 6, className: "empty", textContent: "Nothing yet. Opens appear here within seconds." })));
+        } else {
+          body.replaceChildren(
+            ...s.recent.map((v) => {
+              const who = el("td", null, el("span", { className: "id", textContent: v.id }));
+              if (v.first) who.append(el("span", { className: "tag", textContent: "new" }));
+              return el(
+                "tr",
+                null,
+                el("td", { className: "when", textContent: ago(v.t, s.now), title: when.format(v.t) }),
+                el("td", { className: "path", textContent: v.p }),
+                el("td", { textContent: `${v.d[0].toUpperCase() + v.d.slice(1)} · ${v.b} · ${v.o}` }),
+                el("td", { textContent: zoneName(v.z) }),
+                el("td", { textContent: v.r ?? "—" }),
+                who,
+              );
+            }),
+          );
+        }
+      }
+
+      function showGate(message = "") {
+        $("stats").hidden = true;
+        $("out").hidden = true;
+        $("now").hidden = true;
+        $("gate").hidden = false;
+        $("pin-msg").textContent = message;
+        $("pin").focus();
+      }
+
+      async function load() {
+        try {
+          const r = await fetch(`${base}/stats`, { credentials: "same-origin", cache: "no-store" });
+          if (r.status === 401) return showGate();
+          if (!r.ok) throw new Error(`the server answered ${r.status}`);
+          render(await r.json());
+        } catch (e) {
+          if ($("stats").hidden) showGate(`Could not load the numbers: ${e.message}`);
+          else $("updated").textContent = `Could not refresh (${e.message}); showing the last numbers.`;
+        }
+      }
+
+      $("pin-form").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const pin = $("pin").value.trim();
+        if (!pin) return showGate("Enter the PIN.");
+        $("pin-msg").textContent = "";
+        try {
+          const r = await fetch(`${base}/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ pin }), credentials: "same-origin" });
+          if (r.ok) {
+            $("pin").value = "";
+            return load();
+          }
+          const body = await r.json().catch(() => ({}));
+          showGate(body.error ?? `The server answered ${r.status}.`);
+          $("pin").select();
+        } catch (err) {
+          showGate(`Could not reach the server: ${err.message}`);
+        }
+      });
+
+      $("out").addEventListener("click", async () => {
+        await fetch(`${base}/logout`, { method: "POST", credentials: "same-origin" }).catch(() => {});
+        showGate();
+      });
+
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "visible" && !$("stats").hidden) load();
+      });
+      setInterval(() => {
+        if (document.visibilityState === "visible" && !$("stats").hidden) load();
+      }, 30000);
+      load();
+    </script>
+  </body>
+</html>
