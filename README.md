@@ -158,7 +158,8 @@ What the Solidity tests cover, by file: `PoolBinding` (one pool, `WrongPool`), `
 
 ## Live on Sepolia
 
-- The hook, its pool, ntUSD and ntETH: addresses and verification links in [docs/PROOF.md](docs/PROOF.md#deployed).
+- The hook, `NametagHook`: [0x6c41cEF8c9a281898dea8a890d94E3B6C3c3E0C0](https://sepolia.etherscan.io/address/0x6c41cEF8c9a281898dea8a890d94E3B6C3c3E0C0#code), source verified. Its one pool, id `0x58c81bf9a8fe586f0835c8e03781d35dd618817ab6d78e016c91ce8b5c2f62d1`, lives in Uniswap's Sepolia PoolManager, [0xE03A1074c86CFeDd5C142C4F04F1a1536e203543](https://sepolia.etherscan.io/address/0xE03A1074c86CFeDd5C142C4F04F1a1536e203543).
+- ntUSD, ntETH and every other address, with verification links: [docs/PROOF.md](docs/PROOF.md#deployed).
 - `nametag.eth`: the parent name, registered through the ENSv2 ETHRegistrar.
 - The page: [nametag.hacklabs.in](https://nametag.hacklabs.in), which is the town. The classic landing page is at [/classic](https://nametag.hacklabs.in/classic), and the app at [/app](https://nametag.hacklabs.in/app). Its MCP endpoint is `https://nametag.hacklabs.in/mcp`, a stateless Streamable HTTP server with two tools: `get_agent` and `quote_fee`.
 - `steady.nametag.eth` (ERC-8004 agent 11532), `sniper.nametag.eth` (agent 11550) and `steady-2.nametag.eth` (agent 11557): the fleet agents with identities. Their records carry the account, the ENSIP-25 link, `agent-context` with the pool and hook, `agent-endpoint[mcp]`, `payment-preference` (ntUSD) and `nametag.score`. `sniper` is blocked, and its name has been pruned: its ENSIP-25 link, `agent-context` and `agent-endpoint[mcp]` are cleared, and it is no longer enrolled. Its `addr` and last score stay.
@@ -202,6 +203,22 @@ Test-only code, never deployed:
   - only pages from the site itself.
   - Moves and emotes go out in one message per 200 ms tick for the whole town, so a burst of steps costs the server one cell per visitor.
 - Quest progress lives in the browser (localStorage). The proof is the transaction each quest links.
+
+## Built here, and what is reused
+
+The code in `src/`, `test/`, `script/`, `scripts/`, `agents/`, `ens/`, `keeper/`, `server/`, `web/`, `sim/` and `e2e/` was written during ETHGlobal Agentic Markets, except the files listed below. The first commit is from 3 December 2026 at 17:48 UTC, after hacking opened at 17:00 UTC. Everything reused is open source or our own generic tooling, used as published:
+
+- **Solidity libraries**, as git submodules at the commits Uniswap's v4-template pins (no template files were copied):
+  - OpenZeppelin [uniswap-hooks](https://github.com/OpenZeppelin/uniswap-hooks) v1.1.0 (`e59fe72`). `NametagHook` inherits its `BaseHook`. It also brings Uniswap v4-core, v4-periphery (including `HookMiner`, which mined the hook's address), Permit2 and OpenZeppelin Contracts.
+  - [hookmate](https://github.com/akshatmittal/hookmate) (`33408fb`), for a local PoolManager in the tests and the simulation.
+  - forge-std v1.10.0.
+- **npm packages**, at the versions in `package.json`: viem, @ensdomains/ensjs, @modelcontextprotocol/sdk, zod, ws, React, Vite, Phaser 4.2.1 and Playwright.
+- **Art and fonts:**
+  - Kenney's Tiny Town and Tiny Dungeon tile sheets, CC0 ([licences](web/public/assets/kenney)). The town's five maps recolour them in code (ADR-0010).
+  - Pixelify Sans, Archivo and Permanent Marker, through Fontsource, under the SIL Open Font License.
+- **Our own hackathon kit, written before the event**, with no project code in it:
+  - `scripts/check-secrets.mjs` and `scripts/lib/secret-shapes.mjs`, unchanged. They block a commit that contains a key.
+  - The empty headings that SPEC.md and the files in `docs/` started from. Their content was written here.
 
 ## License
 
