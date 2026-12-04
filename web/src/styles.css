@@ -3899,15 +3899,67 @@ table.feed {
   font-size: 0.9rem;
 }
 
-@media (max-width: 980px) {
-  .village-main {
-    grid-template-columns: minmax(0, 1fr);
+/* ---- phones: the wallet and the map on top, the quest under them, the crier beside the stick */
+
+@media (max-width: 640px) {
+  .game {
+    --hud-pad: max(10px, env(safe-area-inset-top));
+  }
+  .hud-tr {
+    flex-direction: row-reverse;
+    align-items: flex-start;
+  }
+  .hud-tl {
+    top: calc(var(--hud-pad) + 56px);
+    width: min(300px, calc(100vw - 24px));
+  }
+  .g-player,
+  .g-purse .net-pill,
+  .g-purse-coins,
+  .g-quest-hint {
+    display: none;
+  }
+  .g-quest {
+    padding: 8px 12px 10px;
+  }
+  .g-quest-title {
+    font-size: 1.02rem;
+  }
+  .hud-bl {
+    width: calc(100vw - 24px - 140px);
+  }
+  .g-crier-line {
+    -webkit-line-clamp: 2;
+    font-size: 0.82rem;
+  }
+  .g-talk {
+    gap: 12px;
+    padding: 12px 40px 12px 12px;
+  }
+  .g-talk-face {
+    width: 56px;
+    height: 56px;
+  }
+  .g-talk-face .g-sprite {
+    transform: scale(0.75);
+  }
+  .g-talk-line {
+    font-size: 1.06rem;
   }
 }
+@media (pointer: fine) and (max-width: 640px) {
+  .hud-bl {
+    width: calc(100vw - 24px);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   /* The bubbles stay put for their life instead of rising; the page removes them. */
   .v-bubble,
-  .v-stamp {
+  .v-stamp,
+  .g-marker,
+  .g-prompt,
+  .g-talk-caret {
     animation: none !important;
   }
 }
