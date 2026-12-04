@@ -380,17 +380,17 @@ Real, not stand-ins:
 
 ## 7. Demo
 
-The script lives in docs/DEMO.md. Every shot is the live page or Etherscan. The fee ladder is on screen from the first frame; a real no-name swap pays the LPs 1.00% by 0:24, and the refusal follows by 0:46.
+The script lives in docs/DEMO.md, which wins if the two disagree. Every shot is the live page, Etherscan or the public README. The fee ladder is on screen from the first frame; a real no-name swap pays the LPs 1.00% by 0:24, the live refusal and the blocked agent's score in ENS follow by 0:50, and the video ends on a live refusal.
 
-**Video rules (the event's, plus ours):** 3:30–3:50 long, inside the event's 2:00–4:00 window. Recorded at 1080p; the event minimum is 720p. Real time, no speed-up. The founder's own voice, recorded live, with no music bed and no synthetic voiceover. Uploaded to ETHGlobal with the submission.
+**Video rules (the event's, plus ours):** 3:30–3:50 long (aim 3:38), inside the event's 2:00–4:00 window. Recorded at 1080p; the event minimum is 720p. Real time, no speed-up. The founder's own voice, recorded live, with no music bed and no synthetic voiceover. Uploaded to ETHGlobal with the submission.
 
 | Time | Beat | On screen |
 |---|---|---|
-| 0:00–0:46 | A 100 ntUSD swap with no name pays 1.00% to the LPs, beside the fee ladder; `sniper` is blocked, and its swap reverts `AgentBlocked`, both as a live dry run and as the recorded transaction | Live page, Etherscan |
-| 0:46–1:20 | The same swap as `steady` pays 0.05%; the hook's `SwapPriced` event records the tier and fee | Live page, Etherscan |
-| 1:20–2:16 | How `sniper` was blocked: two trades one block before `mover`'s scripted moves, graded toxic, score −6, blocked; `steady-2` regrown from its own key | Live page feed and fleet |
-| 2:16–2:58 | The keeper's `nametag.score` in ENS for `sniper` and `steady-2`, and the allowance that sets `steady-2`'s tier; the MCP fee quote | Live page name lookup and MCP |
-| 2:58–3:24 | The simulation's result: ahead of a static 0.30% pool in 39 of 40 runs; once blocked, the informed agent pays 1.00%, which wins the LP back a third of its loss to it, unless it rotates names; behind a flat 1.00% pool, which charges named agents 1.00% too | Live page |
-| 3:24–3:46 | The labelled stand-ins and the limits | Live page footer |
+| 0:00–0:50 | A 100 ntUSD swap with no name pays 1.00% to the LPs, beside the fee ladder; `sniper`'s swap reverts `AgentBlocked` as a live dry run, and its `nametag.score` reads −6 in ENS | Live page, name lookup |
+| 0:50–1:24 | The same swap as `steady` pays 0.05%; the hook's `SwapPriced` event records the tier and fee | Live page, Etherscan |
+| 1:24–2:08 | How `sniper` was blocked: two trades one block before `mover`'s scripted moves, graded toxic, score −6, blocked; `steady-2` regrown from its own key, its score in ENS and the allowance that sets its tier | Live page feed, fleet and name lookup |
+| 2:08–2:36 | The VERIFIED tier from a recorded swap; the MCP fee quote | Etherscan, MCP tab |
+| 2:36–2:58 | The simulation's result (ahead of a static 0.30% pool in 39 of 40 runs, behind a flat 1.00% pool, rotation escapes the block) and the measured gas | README on GitHub |
+| 2:58–3:38 | The town: a no-name swap reaches the gate and pays 1.00%; the lock-up's live `AgentBlocked`; the labelled stand-ins | Town at `/`, page footer |
 
 The parent `.eth` name is chosen in module 2, after an availability check on Sepolia ENSv2.
