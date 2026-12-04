@@ -187,11 +187,15 @@ Hook parameters, the live hook's (`node scripts/check-proof.mjs` compares them):
 <!-- sim:end -->
 
 ### Gas per swap
-`npm run gas` measures it with no keys, in about three minutes. It forks Sepolia with anvil 1.9.0, whose default hardfork charges Sepolia's live gas schedule (docs/FACTS.md), and sends each swap below as its own transaction:
-- 100 ntUSD sold through the live Nametag pool, from each agent's own account;
-- the same sell through a plain 0.30% v4 pool with no hook, which the script creates on the fork with the same tokens, price and liquidity.
+`npm run gas` measures it with no keys, in about four minutes. It forks Sepolia with anvil 1.9.0 and sends each case below as its own transaction. On the checks in docs/FACTS.md, anvil's default hardfork matched Sepolia's gas (an `approve`: 128k on the fork, 129k on Sepolia).
+- **The swaps:** ntUSD sold through the live Nametag pool from each agent's own account, and the same sell through a plain 0.30% v4 pool with no hook. The script creates the plain pool on the fork with the same tokens, price and liquidity.
+- **Each number:** the receipt's `gasUsed` for the whole transaction (the 21k base, calldata, `PoolSwapTest`, `PoolManager`, the hook and both tokens). Storage writes are counted from the fork's opcode trace.
+- **Which swaps open a block:** every case except the second row is the first swap in its block.
+- **Two records are set on the fork,** to exactly what the hook itself leaves, and read back through `agentOf`, because no live name is in that state today:
+  - the new name's record, with no allowance and nothing pending, as `enroll` leaves it;
+  - for the blocking grade, a score one toxic grade above the floor.
 
-Each number is the receipt's `gasUsed`, the whole transaction: the 21k base, calldata, `PoolSwapTest`, `PoolManager`, the hook and both tokens. Every case except the second row is the first swap in its block. Storage writes are counted from the fork's opcode trace. Fork of block 12267996, 2026-12-04.
+Fork of block 12268071, 2026-12-04.
 
 | Swap | Tier · fee | Gas | The hook adds | Storage writes |
 |---|---|---|---|---|
@@ -201,23 +205,37 @@ Each number is the receipt's `gasUsed`, the whole transaction: the 21k base, cal
 | Name tag `e2e-d2605597`, queued for grading | PROBATION · 0.30% | 470,443 | +313,050 (+199%) | 13, 2 of them to empty slots |
 | Name tag `steady-2`, inside its allowance, queued | TRUSTED · 0.05% | 490,506 | +333,113 (+212%) | 13, 2 to empty slots |
 | Name tag `steady`, 300 ntUSD, queued | VERIFIED · 0.30% | 492,159 | +334,730 (+213%; the plain pool's 300 ntUSD sell used 157,429) | 13, 2 to empty slots |
-| No name, grading the three trades above | ANON · 1.00% | 351,186 | +193,793 (+123%) | 24 |
+| A new name's first trade (`e2e-aeb15b35`, its record as `enroll` leaves it) | PROBATION · 0.30% | 593,220 | +435,827 (+277%) | 13, 3 to empty slots |
+| No name, grading three trades in a busy pool (each over 6 block prices) | ANON · 1.00% | 365,499 | +208,106 (+132%) | 24 |
+| No name, grading one trade that blocks its agent | ANON · 1.00% | 575,091 | +417,698 (+265%) | 17, 3 to empty slots |
 | Blocked name `sniper`: reverts `AgentBlocked` | n/a | 101,181 | n/a | 2 |
 
 - **No name:** 13% to 29% more than a plain swap. The block's first swap records the block's open price; later ones only read it.
-- **A name tag costs about three times a plain swap.** 216,040 gas of the extra is two writes to empty storage slots, 108,020 each on Sepolia's schedule: the trade is queued for grading, and the queue never reuses a slot (`tail` only grows, and grading deletes the entry).
-- **Grading costs about 50k gas a trade:** (351,186 − 202,528) / 3 = 49,553. Whoever touches the pool after a trade's window closes pays it: a later swapper, or the keeper's `checkpoint`.
-- **The cost does not grow with use.** A swap reads one agent record and grades at most K = 3 trades, each over at most W + 1 price snapshots, however many agents or queued trades there are.
+- **A name tag costs about three times a plain swap.**
+  - 216,040 gas of the extra is two writes to empty storage slots, 108,020 each on Sepolia's schedule.
+  - The trade is queued for grading, and the queue never reuses a slot: `tail` only grows, and grading deletes the entry.
+- **A name's first trades cost one more empty slot,** 593,220 in all. The record's allowance and pending amount share a slot, which `enroll` leaves empty. It fills once a good grade gives the name an allowance, and empties again if toxic grades take the allowance back to zero.
+- **Grading costs about 54k gas a trade in a busy pool:** (365,499 − 202,528) / 3 = 54,324. Whoever touches the pool after a trade's window closes pays it: a later swapper, or the keeper's `checkpoint`.
+- **A grade that blocks its agent costs about 373k:** 575,091 − 202,528 = 372,563. The block writes three empty slots (the name, the account and the agentId), so the agent can never come back under any of them.
+  - The worst swap would grade K = 3 such trades at once: about 1.3M gas by the same arithmetic, not measured. It needs three agents whose blocking trades close in the same block.
+- **The cost does not grow with use.** A swap reads one agent record and grades at most K = 3 trades, each over at most W + 1 block prices, however many agents or queued trades there are.
+- **A pool's first 64 blocks cost one more empty slot.** Read from source: until the hook has R = 64 price snapshots, each block's first swap writes its snapshot to an empty slot. The live pool is past that: `snapCount()` read 175 at block 12268090.
 - **A blocked name stops early:** its revert uses 101,181 gas and moves nothing.
-- **On Ethereum's `cancun` schedule** (Foundry, `forge test --match-contract GasTest -vv`), the hook adds:
+- **On Foundry's `cancun` EVM schedule** (`forge test --match-contract GasTest -vv`), the hook adds:
   - +16k to +43k with no name;
   - +128k with a name tag;
   - +140k for a swap that grades three trades.
 
   That test measures every swap inside one test transaction, so it leaves out the 21k base and later swaps find some storage warm. Its plain swap uses 126,958.
-- **What would cut the name-tag cost:** a fixed ring of queue slots that grading leaves in place, so a queued trade overwrites a used slot. The two empty-slot writes (216,040) would become two ordinary writes (about 10,100 each in this trace). That is arithmetic, not built or measured: the deployed, verified hook stays as it is.
+- **A queue that reuses its slots would remove most of the name-tag cost.** The two empty-slot writes would become ordinary writes, about 10,100 each in this trace. Not built or measured, and not free:
+  - grading would lose the refunds it now gets for deleting entries;
+  - a full ring must refuse or wait, never overwrite a trade that is not graded yet, or a trader could push its trade out before it is graded.
+
+  The deployed, verified hook stays as it is.
 - **The fork's swappers approve the router without limit,** so the token transfer writes no allowance, the same in both pools. The agents' bounded approvals add one ordinary write to every swap, with or without the hook.
-- **The receipts recorded on Sepolia on the first day are higher.** Not traced: the public RPC serves no archive state. Quote the fork's table. `npm run gas` measures it again at the latest block, and with an archive endpoint in `RPC_URL`, `npm run gas -- --block 12267996` replays this one.
+- **The receipts recorded on Sepolia on the first day are higher.** Not traced: the public RPC serves no archive state.
+  - The ANON and PROBATION receipts are 108,310 and 108,230 above the fork's, close to one empty-slot write (108,020). The two one-time cases above would explain that.
+  - Quote the fork's table. `npm run gas` measures it again at the latest block. With an archive endpoint in `RPC_URL`, `npm run gas -- --block 12268071` replays this run.
 
   | Recorded swap | Gas |
   |---|---|
@@ -236,7 +254,7 @@ These are the hook's known limits after the module 1 review. SPEC.md section 5 h
 - **Expiry.** An entry left ungraded for more than `R` touched blocks expires. It loses the agent its allowance but does not move its score.
 - **Strict grading.** Any price in the window beyond the threshold marks a trade toxic, so noise can mark an honest trade toxic. The simulation measures how often (Numbers: the false-toxic rate).
 - **The simulation's LP gain is fee income from anonymous flow.** In the simulation, the Nametag pool's advantage over the static pool comes from the arbitrageur and the anonymous trader paying 1.00%, not from smaller losses to price moves. On the named flow alone the LP earns less, because honest agents pay less with the same volume. With flow held fixed, a flat 1.00% pool earns the LP more than the Nametag pool in every run, because the honest agents pay it 1.00%; whether they would move to Nametag's lower fee is not simulated. An informed agent that comes back under a new identity each time it is blocked costs the LP about what it costs in the static pool (Numbers).
-- **Gas.** On Sepolia's gas schedule, a swap with a name tag costs about three times a plain v4 swap: 470k to 492k gas against 157k. Most of the extra is two writes to empty storage slots that queue the trade for grading. A swap with no name costs 13% to 29% more, and grading costs about 50k gas a trade (Numbers, "Gas per swap"). `enroll` costs 1.1M to 1.2M and a `checkpoint` that records a price about 176k (ADR-0004).
+- **Gas.** On Sepolia's gas schedule, a swap with a name tag costs about three times a plain v4 swap (470k to 492k gas against 157k), and a name's first trades about 3.8 times (593k). Most of the extra is writes to empty storage slots that queue the trade for grading. A swap with no name costs 13% to 29% more. Grading costs about 54k gas a trade, and a grade that blocks its agent about 373k; one swap grades at most three (Numbers, "Gas per swap"). `enroll` costs 1.1M to 1.2M, and a `checkpoint` that records a price about 176k (ADR-0004).
 - **The keeper's roles cover every name under `nametag.eth`.** ENSv2 grants a record setter per key, across all names on a resolver, not per name. The keeper key can write `nametag.score`, `agent-context`, `agent-endpoint[mcp]` and the fleet's ENSIP-25 keys on any name on our resolver, `nametag.eth` itself included. So a leaked keeper key could point a fleet agent's `agent-endpoint[mcp]` at a hostile MCP server that reports false tiers. It could write a false `nametag.score` on a fleet name, or put the ENSIP-25 link back on the pruned `sniper` so that it looks linked again; `enroll` would still refuse it (`PreviouslyBlocked`). The key also holds root `setText` on each visitor's resolver, which covers every text key of that name (SPEC section 5). The fee a swap pays and the real score come only from the hook, so an agent should check that endpoint against the page's address in the README, or read `agentOf` and `quote` from the hook directly. The key cannot change a score or lift a block in the hook (SPEC section 5). By clearing a fleet agent's ENSIP-25 link it could get that agent unenrolled by anyone's `refresh`, until the deployer sets the link again and the agent re-enrolls. The deployer can take a grant back with `revokeRoles` (read from the ENS docs, not tried here).
 - **The deploy approvals stay open.** `script/Deploy.s.sol` approved Permit2 and the PositionManager without limit, for the deployer's own test tokens, and that approval remains. The script ran once and refuses to run again, so it stays as it ran.
 - **A blocked agent can still trade anonymously.** The block refuses swaps that name the blocked agent. Its account can still send a swap with empty `hookData`, which the hook prices like any stranger's: ANON, 1.00%, with no record kept (SPEC section 4: no name means anonymous). The block takes away the identity's cheaper fees and its standing, not access to a permissionless pool.

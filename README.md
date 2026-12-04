@@ -126,7 +126,7 @@ node scripts/check-proof.mjs          # every PROOF claim against Sepolia, no ke
 node scripts/check-proof.mjs --rerun  # the same, plus the simulation re-run
 ```
 
-Gas per swap on Sepolia's own gas schedule, against a plain 0.30% pool with no hook. It forks Sepolia with anvil, needs no keys and takes about three minutes:
+Gas per swap on Sepolia's own gas schedule, against a plain 0.30% pool with no hook. It forks Sepolia with anvil, needs no keys and takes about four minutes:
 
 ```bash
 npm run gas
@@ -184,7 +184,7 @@ Test-only code, never deployed:
 
 - Sepolia only, with test tokens. Nothing here touches mainnet.
 - Agents swap through Uniswap's `PoolSwapTest` contract on Sepolia, which does not report its caller, so the hook names the swapper by `tx.origin`. Through the Universal Routers on its allowlist, it reads `msgSender()` instead.
-- Gas, measured on a fork of Sepolia against a plain v4 pool: a swap with no name costs 13% to 29% more, and a swap with a name tag about three times as much (470k to 492k gas against 157k). Most of that is two writes to empty storage slots that queue the trade for grading. A queue that reuses its slots would remove most of it; the deployed hook does not. See docs/PROOF.md, "Gas per swap".
+- Gas, measured on a fork of Sepolia against a plain v4 pool (157k a swap): a swap with no name costs 13% to 29% more. A swap with a name tag costs about three times as much (470k to 492k), and a name's first trades about 3.8 times (593k), mostly writes to empty storage slots that queue the trade for grading. Grading costs about 54k a trade, and a grade that blocks its agent about 373k, paid by whoever swaps next. See docs/PROOF.md, "Gas per swap".
 - Grading sees one pool only. Known gaps are written up in SPEC.md section 5.
 - `enroll` trusts what the ENS Universal Resolver and the ERC-8004 registry return at that moment. Both sit behind upgradeable proxies that we do not control (SPEC.md section 5). `refresh` lets anyone unenroll a name whose links have since broken.
 - Identity costs nothing on Sepolia. An agent that is blocked can come back under a new name, account and registry entry, which starts at 0.30%. In the simulation that cancels the hook's protection from informed flow.
