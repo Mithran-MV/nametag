@@ -155,7 +155,7 @@ export function PlaceMenu({ near, quest, onPick, onChangeLook }: { near?: PlaceI
                 onChangeLook();
               }}
             >
-              Change character
+              Change character or map
             </button>
             <Link to="/classic">Classic site</Link>
             <a href={PROOF_URL} target="_blank" rel="noreferrer">

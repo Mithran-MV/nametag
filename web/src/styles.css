@@ -3789,7 +3789,8 @@ table.feed {
   place-items: center;
   padding: 24px 16px;
   overflow: auto;
-  background: radial-gradient(ellipse at 50% 45%, oklch(0.2 0.03 265 / 0.5), oklch(0.2 0.03 265 / 0.88) 75%);
+  /* Light enough in the middle that the map being picked shows through: the town behind is the preview. */
+  background: radial-gradient(ellipse at 50% 45%, oklch(0.2 0.03 265 / 0.42), oklch(0.2 0.03 265 / 0.86) 75%);
   color: oklch(1 0 0);
   text-align: center;
 }
@@ -3797,7 +3798,7 @@ table.feed {
   display: grid;
   justify-items: center;
   gap: 14px;
-  max-width: 640px;
+  max-width: 680px;
   animation: g-toast 0.6s var(--ease-out) both;
 }
 .g-title-name {
@@ -3859,6 +3860,46 @@ table.feed {
     0 0 0 3px var(--red-bright),
     0 5px 0 3px var(--red-deep);
 }
+.g-maps {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+.g-map {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px 6px 8px;
+  border: 0;
+  border-radius: 12px;
+  background: oklch(1 0 0 / 0.08);
+  color: oklch(1 0 0);
+  font-family: var(--pixel);
+  font-size: 0.95rem;
+  box-shadow: inset 0 0 0 2px oklch(1 0 0 / 0.25);
+  cursor: pointer;
+  transition:
+    background 0.15s,
+    transform 0.15s var(--ease-out);
+}
+.g-map:hover {
+  background: oklch(1 0 0 / 0.16);
+  transform: translateY(-2px);
+}
+.g-map[aria-checked="true"] {
+  background: oklch(1 0 0);
+  color: var(--ink);
+  box-shadow:
+    0 0 0 3px var(--red-bright),
+    0 5px 0 3px var(--red-deep);
+}
+.g-map-line {
+  min-height: 1.4em;
+  color: oklch(0.9 0.01 265);
+  font-size: 0.92rem;
+}
+.g-map:focus-visible,
 .g-look:focus-visible,
 .g-enter:focus-visible {
   outline: 3px solid var(--t-probation);

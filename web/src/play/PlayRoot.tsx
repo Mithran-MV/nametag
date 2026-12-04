@@ -16,7 +16,7 @@ import { EMOTES, type Emote } from "./presence-protocol.ts";
 import { currentQuest, type Quest } from "./quests.ts";
 import { Stick } from "./Stick.tsx";
 import { agentTalk, keeperTalk, PROMPT, promptOfWho, type Choice, type Me, type PanelId, type Talk } from "./talk.ts";
-import { keepLook, recallLook, Title } from "./Title.tsx";
+import { keepLook, keepMap, recallLook, recallMap, Title } from "./Title.tsx";
 import { usePresence } from "./usePresence.ts";
 import { useQuests } from "./useQuests.ts";
 import { COLS, HOME, PLACES, ROWS, SPARE, SPOT, placeById, type Cell } from "./village/map.ts";
@@ -82,6 +82,9 @@ function Game() {
   const [replaying, setReplaying] = useState(false);
   const [entered, setEntered] = useState(false);
   const [look, setLook] = useState(recallLook);
+  const [map, setMap] = useState(recallMap);
+  const mapRef = useRef(map);
+  mapRef.current = map;
   const [questsOpen, setQuestsOpen] = useState(false);
   const [toast, setToast] = useState<Quest | null>(null);
   const seen = useRef<Set<string> | null>(null);
@@ -148,7 +151,7 @@ function Game() {
         onIdle: () => setReplaying(false),
         reduced: () => reducedRef.current,
         onMove: (c) => onMove.current(c),
-      });
+      }, mapRef.current);
       game = started.game;
       // On its host element, so tooling and tests can step the loop without reaching into React.
       (host as HTMLElement & { __game?: Phaser.Game }).__game = game;
@@ -343,8 +346,14 @@ function Game() {
     hostRef.current?.focus({ preventScroll: true });
   }
 
+  // The town behind the title turns into the map as it is picked.
+  useEffect(() => {
+    scene?.setTheme(map);
+  }, [scene, map]);
+
   function enter() {
     keepLook(look);
+    keepMap(map);
     setEntered(true);
   }
 
@@ -423,7 +432,7 @@ function Game() {
       )}
 
       {talk && <Dialogue key={talk.key} talk={talk} reduced={reduced} onChoose={choose} onClose={closeTalk} />}
-      {!entered && <Title look={look} onLook={setLook} onEnter={enter} />}
+      {!entered && <Title look={look} onLook={setLook} map={map} onMap={setMap} onEnter={enter} />}
 
       <p className="visually-hidden" aria-live="polite">
         {prompt ? `${prompt}: press E.` : ""}
