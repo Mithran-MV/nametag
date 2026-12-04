@@ -5,7 +5,7 @@ import type { Duplex } from "node:stream";
 import { WebSocketServer, type RawData, type WebSocket } from "ws";
 
 import { EMOTE_GAP_MS, MAX_MESSAGE, parseToServer, type Peer, type ToClient } from "../../web/src/play/presence-protocol.ts";
-import { clientIp } from "./http.ts";
+import { clientIp, requestUrl } from "./http.ts";
 
 /**
  * Other visitors, live (ADR-0009): a WebSocket at /ws on the page's own server. It relays where each
@@ -67,8 +67,9 @@ export function attachPresence(server: Server, opts: PresenceOptions = {}) {
   server.on("upgrade", (req: IncomingMessage, socket: Duplex, head: Buffer) => {
     // A reset from the visitor's side must never reach the process as an unhandled error.
     socket.on("error", () => socket.destroy());
-    const path = new URL(req.url ?? "/", "http://localhost").pathname;
-    if (path !== "/ws") return refuse(socket, 404);
+    const url = requestUrl(req);
+    if (!url) return refuse(socket, 400);
+    if (url.pathname !== "/ws") return refuse(socket, 404);
     if (!originAllowed(req.headers.origin, req.headers.host, req.headers["x-forwarded-host"])) return refuse(socket, 403);
     const ip = clientIp(req.socket.remoteAddress, req.headers["x-forwarded-for"]);
     if (conns.size >= maxTotal || (perIp.get(ip) ?? 0) >= maxPerIp) return refuse(socket, 429);

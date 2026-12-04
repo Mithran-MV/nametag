@@ -38,6 +38,15 @@ export function limitKey(ip: string): string {
   return `${groups.slice(0, 4).map((g) => g.replace(/^0+(?=.)/, "") || "0").join(":")}::/64`;
 }
 
+/** The request's URL, or null when it does not parse (`//:99999` throws in `new URL`): the caller answers 400. */
+export function requestUrl(req: IncomingMessage): URL | null {
+  try {
+    return new URL(req.url ?? "/", "http://localhost");
+  } catch {
+    return null;
+  }
+}
+
 /** POST bodies must be JSON: a cross-site form cannot send that content type without a preflight. */
 export function requireJson(req: IncomingMessage): void {
   const type = (req.headers["content-type"] ?? "").split(";")[0].trim().toLowerCase();

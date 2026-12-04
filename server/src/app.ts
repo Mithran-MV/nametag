@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 
 import { redact } from "../../ens/src/env.ts";
 import { d, pool } from "../../agents/src/pool.ts";
-import { clientIp, HttpError, ReadLimiter, readJson, sendJson, serveStatic } from "./http.ts";
+import { clientIp, HttpError, ReadLimiter, readJson, requestUrl, sendJson, serveStatic } from "./http.ts";
 import { handleMcp } from "./mcp.ts";
 import { attachPresence } from "./presence.ts";
 import { fixedFacts, Indexer, InputError, lookup, poolStats, quoteFee, refusalCheck } from "./reads.ts";
@@ -67,7 +67,8 @@ export function startApp(opts: { host: string; port: number; routes?: Route[] })
   const fleet = Object.entries(d.nametag?.agents ?? {}).map(([label, a]) => ({ label, name: a.name, account: a.account, agentId: a.agentId }));
 
   const server = createServer(async (req, res) => {
-    const url = new URL(req.url ?? "/", "http://localhost");
+    const url = requestUrl(req);
+    if (!url) return sendJson(res, 400, { error: "bad request URL" });
     const ip = clientIp(req.socket.remoteAddress, req.headers["x-forwarded-for"]);
     try {
       for (const route of opts.routes ?? []) if (await route(req, res, url, ip)) return;

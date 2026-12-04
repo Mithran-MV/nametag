@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
-import type { ServerResponse } from "node:http";
+import type { IncomingMessage, ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { clientIp, HttpError, ReadLimiter, serveStatic } from "../src/http.ts";
+import { clientIp, HttpError, ReadLimiter, requestUrl, serveStatic } from "../src/http.ts";
 
 test("behind the local proxy the visitor is the right-most forwarded address; a spoofed left entry is ignored", () => {
   assert.equal(clientIp("127.0.0.1", "6.6.6.6, 203.0.113.9"), "203.0.113.9");
@@ -82,4 +82,10 @@ test("POST bodies must be declared as JSON", async () => {
   assert.doesNotThrow(() => requireJson(req("application/json; charset=utf-8")));
   assert.throws(() => requireJson(req("text/plain")), (e) => e instanceof HttpError && e.status === 415);
   assert.throws(() => requireJson(req()), (e) => e instanceof HttpError && e.status === 415);
+});
+
+test("a request URL that does not parse gives null, not a throw", () => {
+  const req = (url: string) => ({ url }) as IncomingMessage;
+  assert.equal(requestUrl(req("/api/status?x=1"))?.pathname, "/api/status");
+  assert.equal(requestUrl(req("//:99999")), null);
 });

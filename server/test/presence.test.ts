@@ -144,3 +144,20 @@ test("only /ws upgrades, and a foreign page is refused", async () => {
   assert.equal(await refusedWith(`ws://127.0.0.1:${port}/other`), 404);
   assert.equal(await refusedWith(`ws://127.0.0.1:${port}/ws`, { origin: "https://evil.example" }), 403);
 });
+
+test("an upgrade with a URL that does not parse is refused, and the server stays up", async () => {
+  const { port } = await town();
+  const { connect } = await import("node:net");
+  const reply = await new Promise<string>((done, fail) => {
+    const s = connect(port, "127.0.0.1", () =>
+      s.write("GET //:99999 HTTP/1.1\r\nHost: 127.0.0.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n"),
+    );
+    let got = "";
+    s.on("data", (d) => (got += d.toString()));
+    s.on("close", () => done(got));
+    s.on("error", fail);
+  });
+  assert.match(reply, /^HTTP\/1\.1 400 /);
+  const after = await visitor(`ws://127.0.0.1:${port}/ws`);
+  after.ws.close();
+});
