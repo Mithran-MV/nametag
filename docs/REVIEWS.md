@@ -495,3 +495,14 @@ On 4 Dec 2026 three large web commits (the new stylesheet, the app at /app, and 
   - The reader was not run side by side with a reference reader on the real file; installing one on the shared server was not allowed. Instead, known addresses were checked on the real file (ADR-0011), and the tests build files from the published format.
   - The city data is refreshed by hand (`scripts/geo-update.sh`, then a restart). An old file keeps working.
 - **Verified:** `npm run test:ts` 143 of 143 (8 for the reader, 2 more for the count); `npm run typecheck`; check-secrets and check-public 0 errors. The page was checked in a local harness with made-up places: India and World views, a tooltip, pulsing rings for "here now", the empty and lookup-off states, desktop and phone widths, light and dark, and no CSP errors in the console. On the live server: "city lookup on" in the log, the new CSP on the private page, and its stats still refused without the PIN.
+
+### module-6: what the page says about ENS names (2026-12-05)
+- **Reviewed:** `eeb7c05`. A fresh-context hostile review of the wording about ENS names, checked against what the ENS app shows for `nametag.eth` on Sepolia ENSv2. The parent's subregistry holds five subnames: `steady`, `sniper` and `steady-2`, plus two `e2e-…` names claimed by the browser test. Each name's `nametag.score` record matched the hook's score and graded count. Result: 1 major, 2 minor.
+- **Why:** the town said a pruned name was gone ("Name pruned", "the name was pruned"). The ENS app still shows `sniper.nametag.eth`, with its `addr` and its last score.
+- **Findings:**
+  - [MAJOR] The town's unenroll line and bubble said the name's ENS records were cleared. They run for every `Unenrolled` event, and most of the hook's unenroll paths (`refresh`, or enrolling another name or agentId) leave ENS untouched. Only the keeper's prune of a blocked fleet name clears records. Fixed in `781c24c`: they now say the name is no longer enrolled and gets no tier, which is true in every case.
+  - [MINOR] The README said the page shows no name that is not under `nametag.eth`. The page names agents other than the fleet by the name they enrolled with, and `enroll` has no parent check. Fixed in `781c24c`: the README says so.
+  - [MINOR] With no name, the unenroll line contradicted itself ("did not resolve … the name stays"). Fixed in `781c24c`.
+- **Checked and true:** `sniper`'s own dialogue (the keeper cleared its agent records; the name stays with its last score). README lines 33 and 165, and the five-name list. Fleet.tsx, the classic landing, DEMO.md and PROOF.md.
+- **Not fixed, and why:** `enroll` accepts names outside `nametag.eth`. That is by design: any ENS name that links both ways can enroll (SPEC section 4).
+- **Verified:** `npm run test:ts` 143 of 143; `npm run typecheck`; `npm run web:build`; check-secrets 0 errors. Deployed `eeb7c05`, and the live site answers 200 on `/`, `/play`, `/classic` and `/api/status`.
