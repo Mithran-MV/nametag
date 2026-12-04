@@ -56,3 +56,18 @@ Nametag opens as a game. `/` is a walkable pixel town whose every move is a real
 - No video, voice or free-text chat. No new partner (Workverse's chat used Push Protocol).
 - No new contract or chain feature: every action is one the app already had.
 - The classic pages stay as they are, for anyone who prefers them, and as the backup.
+
+## As built (2026-12-04)
+These are the differences from the decision above, each taken on autopilot during the build:
+- **Six quests, in this order:**
+  1. Watch the gate: the merchant's demo swap, seen at the gate.
+  2. See a refusal: the lock-up's live dry run.
+  3. Coins for the road.
+  4. Trade as a stranger.
+  5. Get a name tag.
+  6. Trade with your name.
+
+  The two that need no wallet come first, so every visitor can finish something.
+- **The six characters** are creatures from the Tiny Dungeon sheet: the adventurer, slime, cyclops, crab, ghost and bat. Every human frame on the sheet is already a keeper or a fleet agent.
+- **Presence carries no names.** Every other visitor shows as "visitor". A name would need a signature to prove, and presence asks for none.
+- **The talk prompt** sits under the visitor's feet. The replay label sits on the town crier, not on the map.

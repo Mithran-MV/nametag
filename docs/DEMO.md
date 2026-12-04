@@ -1,6 +1,6 @@
 # Demo script
 
-Target length **3:46** (allowed window 3:30–3:50; the event accepts 2:00–4:00). Every shot is the live page, [nametag.hacklabs.in](https://nametag.hacklabs.in), or Etherscan: no slides, no title card. The landing page's door, which stamps each tier's fee, is on screen from the first frame. A real no-name swap pays the LPs 1.00% by 0:24, and the refusal follows by 0:46.
+Target length **3:46** (allowed window 3:30–3:50; the event accepts 2:00–4:00). Every shot is the live page or Etherscan: no slides, no title card. The landing page these beats use is now at [nametag.hacklabs.in/classic](https://nametag.hacklabs.in/classic); the site's front door, [nametag.hacklabs.in](https://nametag.hacklabs.in), is the town (ADR-0009), and the logo on the classic pages leads there. The landing page's door, which stamps each tier's fee, is on screen from the first frame. A real no-name swap pays the LPs 1.00% by 0:24, and the refusal follows by 0:46.
 
 ## Recording rules
 
@@ -25,7 +25,8 @@ Check these within five minutes of recording, and again before each retake:
 - `curl -s "https://nametag.hacklabs.in/api/agent?name=steady-2.nametag.eth"` gives `steady-2`'s tier and allowance for beats 6 and 7. If it is TRUSTED, say "it has already earned TRUSTED on its own record" instead of the allowance clause.
 - Before beat 8, steady's earlier swap must be graded: its card in "Look up a name" (the app's Agents tab) must read "0.00 waiting to be graded". The MCP quote is for 100 ntUSD, so it answers VERIFIED while that swap is pending.
 - Open the refused transaction, linked under "Turned away, on chain" ("The same swap, sent and refused"), in a second tab before recording. Beat 4 opens steady's swap from its receipt.
-- Beats 1 to 4 stay on the landing page. Beats 5 to 8 use the app's tabs ("Launch app"): Live, Agents (the fleet and the lookup) and MCP. Beat 9 goes back to the landing page through the logo, and beat 10 to the footer with End.
+- Beats 1 to 4 stay on the landing page at `/classic`. Beats 5 to 8 use the app's tabs ("Launch app"): Live, Agents (the fleet and the lookup) and MCP. Beat 9 goes back to the landing page by its address, `/classic` (the logo now leads to the town), and beat 10 to the footer with End.
+- Optional, if a take has time to spare: the same first two beats can be shot in the town at `/`. Talk to the merchant at the trading cart and send the no-name swap, then go back to the town and watch the agent reach the gate. Then talk to the blocked agent in the lock-up. Both finish quests on screen.
 
 ## Beats
 
@@ -41,7 +42,7 @@ The spoken lines are the script; say them in your own words if a line runs long,
 | 1:56–2:16 | App, Agents tab: "The fleet" | "When sniper was blocked, the fleet regrew: `steady-2` enrolled from its own key, inheriting nothing, and is *VERIFIED* now on its own record. Visitors can do the same from their own wallet, in the app's Name tag tab, as our browser test did: the `e2e` names in the feed." | Each tier on chain: ANON, TRUSTED, VERIFIED, and the refusal; names enrolled from their own wallets |
 | 2:16–2:42 | Agents tab: "Look up a name", sniper's card, then steady-2's | "The score is in ENS too: a keeper writes it into each agent's text record. Sniper: minus six after two graded trades, and its agent records pruned. Steady-2: score *seven* from *nine* trades of its own, but an allowance of *forty-five* ntUSD, under this hundred, so it pays point three. Any app or agent can read this before trading." | `nametag.score` read back through the ENS Universal Resolver, and the allowance that sets the tier |
 | 2:42–2:58 | App, MCP tab: "Ask before you trade", press "Ask for steady.nametag.eth's fee" | "Agents can ask directly. Each live fleet agent's ENS record points to this MCP endpoint. A fee quote for steady: *TRUSTED*, *five hundred*, read from the hook just now." | The MCP answer, live |
-| 2:58–3:24 | Landing page top (click the logo): the door and its three rules | "Simulated, over forty runs: Nametag's LP beat a plain point-three pool in thirty-nine, because strangers pay one percent. Once blocked, an informed trader pays one percent: LPs win back a third of their loss to it, unless it rotates names. And a flat one-percent pool earns LPs more, by charging named agents one percent too. It's all in the README." | The simulation's numbers, from the README section "What the LP gets" |
+| 2:58–3:24 | Landing page top (go to `/classic`): the door and its three rules | "Simulated, over forty runs: Nametag's LP beat a plain point-three pool in thirty-nine, because strangers pay one percent. Once blocked, an informed trader pays one percent: LPs win back a third of their loss to it, unless it rotates names. And a flat one-percent pool earns LPs more, by charging named agents one percent too. It's all in the README." | The simulation's numbers, from the README section "What the LP gets" |
 | 3:24–3:46 | The door, then the footer (End key): "What is a stand-in" | "One percent for strangers, an earned discount for proven agents, a revert for agents that hurt LPs. The tokens, our liquidity, the mover and the fleet are labelled stand-ins, and identity is free on Sepolia, so a blocked agent can return under a new name. The rest is live." | The stand-ins, named on the page |
 
 Where the spoken numbers come from:
