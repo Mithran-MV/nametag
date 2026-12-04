@@ -61,7 +61,7 @@ Where the spoken numbers come from:
 - steady-2's score, grades, allowance and tier: `/api/agent`, read on the day (see "Before recording")
 - the VERIFIED swap: docs/PROOF.md's tier table, `steady` selling 300 ntUSD at 3,000 (0.30%)
 - the simulation: the README section "What the LP gets", written by `scripts/sim-report.mjs` from `sim/results.jsonl`
-  - "thirty-nine" of forty is 20 of 20 runs with ±2% news plus 19 of 20 with ±1% news, against the static pool: the total is in the README's opening list, and each half in docs/PROOF.md, "The LP simulation" ("±2% news" and "±1% news").
+  - "thirty-nine" of forty is 20 of 20 runs with ±2% news plus 19 of 20 with ±1% news, against the static pool: the total and each half are in the README's "What the LP gets" section, and each half in docs/PROOF.md, "The LP simulation" ("±2% news" and "±1% news").
   - "because strangers pay one percent": the gain is the arbitrageur's and the anonymous trader's rows, which pay 1.00% instead of 0.30%.
   - "a blocked agent that rotates names escapes": in `nametag-rotate`, where the informed agent takes a new name after each block, the LPs lose −478 ntUSD a run, the same as the static pool's −479. Without rotation the block wins back about a third of that loss (−479 to −303 with ±2% news; 47% with ±1% news), all of it in fees: the agent paid 86 ntUSD a run in the static pool and 260 in the Nametag pool, where it pays 1.00% once blocked. Not spoken; ready for Q&A.
   - "earns more" is the flat pool, ahead of Nametag in 20 of 20 runs in both settings, because it charges the honest agents 1.00% where Nametag charges them 0.30% or 0.05%.
