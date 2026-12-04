@@ -1,18 +1,40 @@
-import "@fontsource/atkinson-hyperlegible/400.css";
-import "@fontsource/atkinson-hyperlegible/700.css";
+import "@fontsource-variable/archivo/wdth.css";
 import "@fontsource/permanent-marker/400.css";
 import "./styles.css";
 
-import { StrictMode } from "react";
+import { lazy, StrictMode, Suspense, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 
 import { LiveProvider } from "./data.tsx";
 import { Landing } from "./landing/Landing.tsx";
+import { usePath } from "./router.tsx";
+
+const loadApp = () => import("./app/AppRoot.tsx");
+const AppRoot = lazy(loadApp);
+
+/** "/" is the landing page; "/app/..." the app. Any other path shows the landing page. */
+function Root() {
+  const { path } = usePath();
+  const inApp = path === "/app" || path.startsWith("/app/");
+  useEffect(() => {
+    if (inApp) return;
+    document.title = "Nametag: every swap wears a name tag";
+    // Fetch the app's code while the visitor reads, so "Launch app" opens at once.
+    const idle = window.requestIdleCallback ?? ((f: () => void) => setTimeout(f, 1500));
+    idle(() => void loadApp());
+  }, [inApp]);
+  if (!inApp) return <Landing />;
+  return (
+    <Suspense fallback={<div className="app-loading" aria-busy="true" />}>
+      <AppRoot path={path} />
+    </Suspense>
+  );
+}
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <LiveProvider>
-      <Landing />
+      <Root />
     </LiveProvider>
   </StrictMode>,
 );
