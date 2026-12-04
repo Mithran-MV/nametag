@@ -5,12 +5,14 @@ import { Link } from "../router.tsx";
 import { Logo, SiteFooter } from "../Shell.tsx";
 import { WalletProvider } from "../walletContext.tsx";
 import { LiveView } from "./LiveView.tsx";
+import { NameTagFlow } from "./NameTagFlow.tsx";
 import { SwapPanel } from "./SwapPanel.tsx";
 import { AgentsView, McpView } from "./Views.tsx";
 import { NetworkPill, WalletButton, WalletPickerProvider } from "./WalletButton.tsx";
 
 const VIEWS: { to: string; label: string; title: string; view: () => ReactNode }[] = [
   { to: "/app", label: "Swap", title: "Swap", view: () => <SwapPanel /> },
+  { to: "/app/name", label: "Name tag", title: "Get a name tag", view: () => <NameTagFlow /> },
   { to: "/app/live", label: "Live", title: "Live", view: () => <LiveView /> },
   { to: "/app/agents", label: "Agents", title: "Agents", view: () => <AgentsView /> },
   { to: "/app/mcp", label: "MCP", title: "For agents", view: () => <McpView /> },
