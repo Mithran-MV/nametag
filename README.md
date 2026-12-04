@@ -15,7 +15,18 @@ What that buys an LP, measured on one simulated order flow ([below](#what-the-lp
 
 Nametag bets that those agents will choose the cheaper pool. The simulation holds flow fixed, so it does not test that bet.
 
-**Live: [nametag.hacklabs.in](https://nametag.hacklabs.in).** On the landing page you need no wallet to make a demo agent swap on Sepolia, see the live events, and check that a blocked agent's swap reverts. The app, at [/app](https://nametag.hacklabs.in/app), takes any browser wallet (MetaMask, Rabby, Coinbase Wallet and others that announce themselves through EIP-6963). There you can claim free test tokens and swap yourself, then claim a name like `you.nametag.eth` in the Name tag tab, enroll it and swap under it. The Live, Agents and MCP tabs show every event, look up any agent's record and answer the questions agents ask over MCP at `https://nametag.hacklabs.in/mcp`. The same pool is also a walkable pixel village at [/play](https://nametag.hacklabs.in/play), built with Phaser 4 and Kenney's CC0 tiles: each agent walks up to the gate only when the hook emitted an event for it, the knight stamps the fee the hook charged, and every place opens the app's own panel.
+**Live: [nametag.hacklabs.in](https://nametag.hacklabs.in).** The page opens as a pixel town on Sepolia, built with Phaser 4, Kenney's CC0 tiles and the Pixelify Sans font (SIL OFL). Pick a character and walk in.
+- The knight at the gate is the hook. An agent walks up to him only when the hook emitted an event for it, and he stamps the fee the hook charged.
+- The people in town talk with real data. The banker hands out free test tokens. The clerk sells name tags: an ENS name plus an ERC-8004 entry. The merchant sends a demo agent to swap, with no wallet needed. The blocked agent in the lock-up runs its refused swap live. Each fleet agent tells you its own record.
+- Six quests walk you through the core loop, and a transaction finishes each one, never a click. Without a wallet you can finish two: watch your demo swap reach the gate, and watch the refusal. The last quest shows the fee your own name tag saved on your own swap.
+- Other visitors walk the same town live and can wave.
+
+The classic landing page is at [/classic](https://nametag.hacklabs.in/classic), and the app at [/app](https://nametag.hacklabs.in/app). The app takes any browser wallet that announces itself through EIP-6963, such as MetaMask, Rabby or Coinbase Wallet. In the app you can:
+- claim free test tokens and swap yourself;
+- claim a name like `you.nametag.eth` in the Name tag tab, enroll it and swap under it;
+- see every event (Live), look up any agent's record (Agents), and ask what agents ask over MCP at `https://nametag.hacklabs.in/mcp` (MCP).
+
+Every place in the town opens one of the app's own panels, with the same transactions.
 
 Built during ETHGlobal Agentic Markets (December 2026), on Sepolia only. On chain so far:
 - a swap at each fee tier
@@ -143,7 +154,7 @@ What the Solidity tests cover, by file: `PoolBinding` (one pool, `WrongPool`), `
 
 - The hook, its pool, ntUSD and ntETH: addresses and verification links in [docs/PROOF.md](docs/PROOF.md#deployed).
 - `nametag.eth`: the parent name, registered through the ENSv2 ETHRegistrar.
-- The page: [nametag.hacklabs.in](https://nametag.hacklabs.in), and the app at [/app](https://nametag.hacklabs.in/app). Its MCP endpoint is `https://nametag.hacklabs.in/mcp`, a stateless Streamable HTTP server with two tools: `get_agent` and `quote_fee`.
+- The page: [nametag.hacklabs.in](https://nametag.hacklabs.in), which is the town. The classic landing page is at [/classic](https://nametag.hacklabs.in/classic), and the app at [/app](https://nametag.hacklabs.in/app). Its MCP endpoint is `https://nametag.hacklabs.in/mcp`, a stateless Streamable HTTP server with two tools: `get_agent` and `quote_fee`.
 - `steady.nametag.eth` (ERC-8004 agent 11532), `sniper.nametag.eth` (agent 11550) and `steady-2.nametag.eth` (agent 11557): the fleet agents with identities. Their records carry the account, the ENSIP-25 link, `agent-context` with the pool and hook, `agent-endpoint[mcp]`, `payment-preference` (ntUSD) and `nametag.score`. `sniper` is blocked, and its name has been pruned: its ENSIP-25 link, `agent-context` and `agent-endpoint[mcp]` are cleared, and it is no longer enrolled. Its `addr` and last score stay.
 - Everything is in [deployments/sepolia.json](deployments/sepolia.json). The demo run is in [deployments/sepolia-demo.json](deployments/sepolia-demo.json).
 
@@ -177,6 +188,12 @@ Test-only code, never deployed:
   - Names: the visitor's wallet signs each claim. 1 per address per 30 days, 2 per IP and 30 in all per day, and our own labels are reserved.
   - Each wallet stops serving below a gas floor, and the page shows why.
 - Every number on the page about the pool, the agents and their fees is read from Sepolia through the server's JSON API. Only the usage-limit counters are the server's own.
+- The town's presence socket (`/ws`) relays two things: where each visitor stands, and an emote from a fixed list of six. It carries no names and no text, and none of it is on chain. Its limits, in `server/src/presence.ts`:
+  - 4 connections per IP and 150 in all;
+  - 40 messages per 5 seconds per connection;
+  - 200 characters per message;
+  - only pages from the site itself.
+- Quest progress lives in the browser (localStorage). The proof is the transaction each quest links.
 
 ## License
 
