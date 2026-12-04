@@ -207,6 +207,6 @@ export function lineOf(b: Beat): string {
     case "enrolled":
       return `${b.name ?? "An agent whose name did not resolve"} enrolled with its name tag.`;
     case "unenrolled":
-      return `${b.name ?? "An agent whose name did not resolve"} lost its name tag: its agent link in ENS was cleared. The name stays.`;
+      return `${b.name ?? "An agent whose name did not resolve"} lost its name tag: it is no longer enrolled, so the name gets no tier.`;
   }
 }
