@@ -50,6 +50,15 @@ type WalletState = {
 const WalletContext = createContext<WalletState | null>(null);
 const LAST_WALLET = "nametag:wallet";
 const nameKey = (a: Address) => `nametag:name:${a.toLowerCase()}`;
+/** Names the visitor chose to forget ("Start over"): never rediscovered from the feed for this account. */
+const forgotKey = (a: Address) => `nametag:forgot:${a.toLowerCase()}`;
+function forgotten(a: Address): string[] {
+  try {
+    return JSON.parse(recall(forgotKey(a)) ?? "[]") as string[];
+  } catch {
+    return [];
+  }
+}
 
 function injectedName(p: NonNullable<Window["ethereum"]>): string {
   if (p.isRabby) return "Rabby";
@@ -91,6 +100,11 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   const [connecting, setConnecting] = useState(false);
   const [myName, setMyName] = useState<MyName>();
   const tried = useRef(false);
+  // The account right now: a read that finishes after the visitor switched accounts must not land on the new one.
+  const current = useRef<Address | undefined>(undefined);
+  useEffect(() => {
+    current.current = account;
+  }, [account]);
   const looked = useRef(new Set<string>());
 
   // EIP-6963: every installed wallet announces itself with a name and an icon. A wallet that does not is
@@ -207,7 +221,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     const { pub } = makeClients(active.provider);
     const read = (address: Address) => pub.readContract({ address, abi: tokenAbi, functionName: "balanceOf", args: [account] });
     Promise.all([pub.getBalance({ address: account }), read(status.contracts.ntUSD), read(status.contracts.ntETH)]).then(
-      ([eth, ntUSD, ntETH]) => setBalances({ eth, ntUSD, ntETH }),
+      ([eth, ntUSD, ntETH]) => current.current === account && setBalances({ eth, ntUSD, ntETH }),
       () => undefined,
     );
   }, [active, account, onSepolia, status]);
@@ -235,7 +249,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       const s = saved;
       api.agent(s.name).then(
         (a) => {
-          if (a.hook.enrolled && a.hook.account.toLowerCase() === account.toLowerCase()) {
+          if (current.current === account && a.hook.enrolled && a.hook.account.toLowerCase() === account.toLowerCase()) {
             const next = { ...s, agentId: a.hook.agentId, linked: true, enrolled: true };
             store(nameKey(account), JSON.stringify(next));
             setMyName(next);
@@ -251,13 +265,13 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!account || myName || !feed?.rows) return;
     const row = feed.rows.find((r) => r.kind === "enrolled" && r.account.toLowerCase() === account.toLowerCase());
-    if (row?.kind !== "enrolled" || !row.name || looked.current.has(row.name)) return;
+    if (row?.kind !== "enrolled" || !row.name || looked.current.has(row.name) || forgotten(account).includes(row.name)) return;
     const name = row.name;
     const label = name.split(".")[0];
     looked.current.add(name);
     api.agent(name).then(
       (a) => {
-        if (!a.hook.enrolled || a.hook.blocked || a.hook.account.toLowerCase() !== account.toLowerCase()) return;
+        if (current.current !== account || !a.hook.enrolled || a.hook.blocked || a.hook.account.toLowerCase() !== account.toLowerCase()) return;
         const found: MyName = { label, name, agentId: a.hook.agentId, linked: true, enrolled: true };
         store(nameKey(account), JSON.stringify(found));
         setMyName((current) => current ?? found);
@@ -269,8 +283,12 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   const saveMyName = useCallback(
     (n: MyName | undefined) => {
       if (account) store(nameKey(account), n ? JSON.stringify(n) : undefined);
-      setMyName((current) => {
-        if (!n && current) looked.current.add(current.name); // forgotten on purpose: do not find it again
+      setMyName((was) => {
+        // Forgotten on purpose: do not find it again, in this tab or after a reload.
+        if (!n && was) {
+          looked.current.add(was.name);
+          if (account) store(forgotKey(account), JSON.stringify([...new Set([...forgotten(account), was.name])]));
+        }
         return n;
       });
     },
