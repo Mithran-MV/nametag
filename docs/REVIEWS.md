@@ -476,3 +476,22 @@ On 4 Dec 2026 three large web commits (the new stylesheet, the app at /app, and 
   - Visitors behind one shared address with the same browser count as one. The ADR says so.
   - Anyone who learns the private path can turn sign-in off by spending the 50 wrong PINs. Changing the PIN on the server turns it back on; the ADR says so.
 - **Verified:** `npm run test:ts` 132 of 132 (17 for the count); `npm run typecheck`; `npm run web:build` (the beacon is in the bundle); check-secrets and check-public 0 errors. The private page was checked in a local harness with made-up opens: a wrong and a right PIN, desktop and phone widths, light and dark, sign-out. The CSP nonce is checked in a test.
+
+### module-6: the visit count's city map (2026-12-04)
+
+- **Scope:** `2500f6c..5f08095` (ADR-0011, "Where visitors are"). A fresh-context hostile review read the change before it was committed; its findings were fixed in these commits.
+- **Findings and fixes:**
+  - [MAJOR] A visitor more than 50 km from any big city kept DB-IP's own name for their village. Beside the pseudonym and the minute, that could single them out, and the page and the ADR said places snap to big cities. Fixed in `2500f6c`: a place is a city of a million or more within 50 km, else the nearest city of 100,000 or more at any distance, else the country alone.
+  - [MINOR] An open past a daily cap was still looked up, so a flood paid for lookups it would throw away. Fixed in `578d2d5`: only stored opens are looked up, and a heartbeat reuses its visitor's place, even when there is none.
+  - [MINOR] Two cities with one name (Aurora, Colorado and Aurora, Illinois) were one dot. Fixed in `578d2d5`: a place's key includes its centre.
+  - [MINOR] A broken or hostile database file could make one lookup do unbounded work (a pointer bomb) or allocate 16 MB strings. Fixed in `2500f6c`: at most 5,000 values per lookup and 64 KB per string; tests cover a pointer past the end, a pointer to itself, a long string and a 30 x 30 pointer bomb.
+  - [MINOR] The CSP let in any stylesheet from cdnjs. Fixed in `578d2d5`: it names the one Leaflet file, which the page also pins by hash.
+  - [MINOR] A failed map load added another script and stylesheet on every 30-second refresh. Fixed in `da3cc1c`: a failed load removes them.
+  - [MINOR] Tests left their 17 MB files in the temp folder, and the 4-byte pointer form was untested. Fixed in `2500f6c`.
+  - [MINOR] Two runs of `scripts/geo-update.sh` at once would overwrite each other's files. Fixed in `28f490c`: a lock.
+  - [MINOR] The ADR's snapping rule did not match the code. Fixed: it states the rule above.
+- **Found while installing:** the install check expected Google's IPv6 DNS in the US, and DB-IP places it in Canada. Fixed in `5f08095`: it checks a Jio IPv6 range in India.
+- **Not fixed, and why:**
+  - The reader was not run side by side with a reference reader on the real file; installing one on the shared server was not allowed. Instead, known addresses were checked on the real file (ADR-0011), and the tests build files from the published format.
+  - The city data is refreshed by hand (`scripts/geo-update.sh`, then a restart). An old file keeps working.
+- **Verified:** `npm run test:ts` 143 of 143 (8 for the reader, 2 more for the count); `npm run typecheck`; check-secrets and check-public 0 errors. The page was checked in a local harness with made-up places: India and World views, a tooltip, pulsing rings for "here now", the empty and lookup-off states, desktop and phone widths, light and dark, and no CSP errors in the console. On the live server: "city lookup on" in the log, the new CSP on the private page, and its stats still refused without the PIN.
