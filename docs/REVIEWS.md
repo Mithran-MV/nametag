@@ -267,3 +267,46 @@ Every finished module gets an independent, fresh-context review of its diff agai
   | R6 scope | BUILD_PLAN module 5 (the simulation, PROOF, check-proof) plus the two gate items (README permalinks, full prune); nothing outside SPEC |
 
   Tests at `2731143`: 121 local Solidity (5 in `test/sim`), 77 TypeScript, typecheck clean.
+
+### module-6: README, feedback, demo script, submission prep (2026-12-04)
+- Commits reviewed: `9ef0281`..`6a3a626`. They cover the flat 1.00% pool, FEEDBACK.md, the README pitch, the demo script and the fixes below. Three fresh-context reviews ran: two passes of a judge-style review of the demo script, a prize-rules audit, and a hostile review of `def3fca`..`203e214` against SPEC.md and the project rules. No money path changed in this module (docs, the report script and test-only simulation code), so no money review ran.
+- **The flat 1.00% pool, measured.** The ADR-0007 addendum fixed its settings in `9ef0281` (05:04). The run landed in `6d3f738` (05:19) and the report in `5585a19`. It was added after the fixed-flow result, and the addendum says so.
+  - With flow held fixed, the flat pool's LP earned more than the Nametag pool's in all 40 runs: 1,147 against −1,084 ntUSD a run with ±2% news, and 3,108 against 803 with ±1%.
+  - The honest agents' row is 98.7% and 97.7% of that gap. They paid 88.1% and 90.1% less in fees in the Nametag pool.
+  - Pools 0–2 are unchanged from `def3fca` in all 40 runs: the hostile review compared both results files as parsed JSON.
+- **Demo script review, pass 1** (8 edits, applied in `073cc8d` and `203e214`). Fixed:
+  - "every run" against the static pool, where ±1% news gives 19 of 20;
+  - a pool-income line that was mostly `mover`'s scripted fees;
+  - steady-2's tier and allowance, now read off the screen;
+  - the MCP endpoint said for `sniper`, which was pruned;
+  - Etherscan's missing revert reason, now said on camera;
+  - the retake timing for the MCP quote;
+  - the block wording;
+  - pacing. Every beat is now 100–136 words a minute, and the fee ladder fits the first frame at 67% zoom.
+- **Demo script review, pass 2** (5 edits, applied in `773b179`):
+  - the block line says the account can still trade, as a stranger, at 1.00%;
+  - steady-2's allowance is shown on its lookup card;
+  - the MCP quote waits until steady's swap is graded;
+  - the simulation beat names identity rotation.
+- **Prize-rules audit.** Each agent's name records one account, and no record lists the accounts an agent operates with each one's signed consent. Not built; stated as a limit in PROOF in `e720fb2`. The audit's other gaps are founder-only steps (HANDOFF).
+- **Hostile review of `def3fca`..`203e214`** (2 major, 6 minor):
+  - [MAJOR] README:13 said the Nametag pool's LP beat the static pool's "in every run"; with ±1% news it was 19 of 20. Fixed in `27c9a4e`: "39 of 40 runs", and "all 40" against the flat pool.
+  - [MAJOR] FEEDBACK section 2 said the template's three-argument `initializePool` call "fails against the pinned" periphery. It does not.
+    - `abi.encodeWithSelector` is not type-checked, and the decoder ignores the extra `hookData`, both at `eeb3eff` and on v4-periphery `main`.
+    - Line 3 also said every point was hit in this repo.
+    - Fixed in `30fcc7a`: the point now says the argument is silently dropped, and section 1 and section 2's first bullet say they were found while reading the source.
+    - Verified: `PoolInitializer_v4.sol:13` takes `(PoolKey, uint160)` at the pin and on `main`. The template's `01_CreatePoolAndAddLiquidity.s.sol:69` passes `hookData`.
+  - [MINOR] SPEC section 7 lagged DEMO.md after `203e214`. Synced in `773b179`; the simulation row followed in `6a3a626`.
+  - [MINOR] The report's flat-pool paragraph had three wordings the data did not choose. None was false on the current data. Fixed in `68ba2b7`; README:14 had the same wording, fixed in `27c9a4e`. The regenerated text changes only in wording, and check-proof passes 41 of 41.
+    - It hard-coded "their named tier's 0.30% or 0.05%", which would be false once an honest agent is blocked.
+    - It credited the gap to "named agents with good records", though about a fifth of the discount goes to enrolled agents at 0.30%.
+    - It tested the net gap before making a claim about fees.
+  - [MINOR] DEMO's "Grading cut the loss to an informed trader by a third" named the wrong cause. The markout loss is unchanged: 565 against 563 ntUSD a run. The gain is fees: the agent paid 86 ntUSD a run in the static pool and 260 in the Nametag pool, at 1.00% once blocked. Fixed in `6a3a626`, with the source line.
+  - [MINOR] DEMO said the beats follow the page from top to bottom, but beats 3 and 9 jump back up. Its fallback also pointed beat 3 at the no-name row, which is beat 1. Fixed in `6a3a626`.
+  - [MINOR] The message of `213d5d5` says "eight" frictions; FEEDBACK.md has seven. Not fixed, since commits are never amended.
+  - [MINOR] The report printed "better by 0 … better in 0" on a zero difference. Fixed in `68ba2b7`.
+- **Verified:**
+  - **README Quickstart from a fresh public clone at `073cc8d`, with no `.env`:** 121 Solidity tests, 77 TypeScript tests, typecheck clean and the web build. The server answered `/`, `/api/status` and `/mcp` (`get_agent`, `quote_fee`). The whole run took 174 s.
+  - **The live page in a fresh browser profile with no wallet:** the feed loads, and "Swap with no name" landed as [0xdf03585e…](https://sepolia.etherscan.io/tx/0xdf03585eb5b43e51b9efc0f3e27c715931f8c7abbaaddcd02f579fbd0e4c3a55).
+  - **Simulation re-run:** `node scripts/check-proof.mjs --rerun` reproduced the four-pool `sim/results.jsonl` byte for byte.
+  - **At `6a3a626`:** check-proof 41 of 41; check-secrets and check-public 0 errors on 145 tracked files.
