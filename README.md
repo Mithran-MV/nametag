@@ -1,227 +1,216 @@
 # Nametag
 
-A Uniswap v4 hook that sets each swap's fee from who is swapping, and refuses swaps from agents whose trades have hurt the pool's LPs.
+**A Uniswap v4 hook that prices each swap by who is swapping.** An AI agent names itself with its ENS name. The pool grades the agent's trades, and its fee follows its record. When an agent's trades keep hurting the pool's LPs, the hook refuses every swap under that name, on chain. The account can still trade without a name, at the stranger's 1.00%.
 
-- A swap that names no agent pays **1.00%**.
-- An agent that swaps under its ENS name, linked both ways to its ERC-8004 registry entry and enrolled from its own account, pays **0.30%**.
-- The hook grades each of that agent's trades over the five blocks that follow it. A trade is toxic if the pool's price moved past its execution price, in its favour, by more than 0.30%: the move an informed trader profits from at the LPs' expense. A good record earns **0.05%**, within an allowance that benign volume earns.
-- Toxic trades lower the score. At the floor, the hook blocks the name, the account and the registry entry for good, and their next swap under that name **reverts with `AgentBlocked`**.
+**Live:** [nametag.hacklabs.in](https://nametag.hacklabs.in) (Sepolia, no wallet needed) · **Proof:** every on-chain claim below links its Sepolia transaction, and [docs/PROOF.md](docs/PROOF.md) has the rest · **Uniswap feedback:** [FEEDBACK.md](FEEDBACK.md)
 
-Every fee goes to the pool's LPs. A keeper writes each agent's score into its ENS record (`nametag.score`), where any app or agent can read it before trading with it.
+| Who swaps | Fee, paid to the pool's LPs |
+|---|---|
+| Anyone without a name | **1.00%** |
+| An enrolled agent: an ENS name linked both ways to its ERC-8004 registry entry, enrolled from the agent's own account | **0.30%** |
+| An enrolled agent with a good record, inside an allowance its clean volume earned | **0.05%** |
+| A blocked agent, under its name | **reverts `AgentBlocked`** |
 
-What that buys an LP, measured on one simulated order flow ([below](#what-the-lp-gets-the-simulation)):
-- The Nametag pool's LP did better than a static 0.30% pool's in 39 of 40 runs, because unnamed flow and the arbitrageur pay 1.00%.
-- It did worse than a flat 1.00% pool's in all 40, because Nametag charges enrolled agents 0.30%, or 0.05% with a good record, where the flat pool charges them 1.00%.
+The hook grades each agent trade over the next five blocks. It counts a trade as toxic when the pool's price moved past the trade's price, in the trader's favour, by more than 0.30%: the move an informed trader profits from at the LPs' expense. Toxic trades cut the score. At the floor, the hook blocks the name, the account and the registry entry for good. A keeper copies the scores of names under `nametag.eth` into their ENS record, `nametag.score` (a visitor's name at most 12 times a day), so any app or agent can check a counterparty before trading with it. On Sepolia there is no informed flow on demand, so the demo stages it: `sniper` knows a scripted bot's price moves and trades one block ahead of them.
 
-Nametag bets that those agents will choose the cheaper pool. The simulation holds flow fixed, so it does not test that bet.
+## Try it in two minutes, with no wallet
 
-**Live: [nametag.hacklabs.in](https://nametag.hacklabs.in).** The page opens as a pixel town on Sepolia, built with Phaser 4, Kenney's CC0 tiles and the Pixelify Sans font (SIL OFL). Pick a character and one of five maps (meadow, autumn, snow, night or crypt), and walk in. The maps are the same town in another light, so everything below works in each.
-- The knight at the gate is the hook. An agent walks up to him only when the hook emitted an event for it, and he stamps the fee the hook charged.
-- The people in town talk with real data. The banker hands out free test tokens. The clerk sells name tags: an ENS name plus an ERC-8004 entry. The merchant sends a demo agent to swap, with no wallet needed. The blocked agent in the lock-up runs its refused swap live. Each fleet agent tells you its own record.
-- Six quests walk you through the core loop, and a transaction finishes each one, never a click. Without a wallet you can finish two: watch your demo swap reach the gate, and watch the refusal. The last quest shows the fee your own name tag saved on your own swap.
-- Other visitors walk the same town live and can wave.
+1. Open [nametag.hacklabs.in/classic](https://nametag.hacklabs.in/classic) and press **Swap with no name**. A demo agent sends a real Sepolia swap, the hook charges it 1.00% for the LPs, and the receipt links Etherscan. **Swap as steady.nametag.eth** sends a named agent's swap instead.
+2. Scroll to **Turned away, on chain**. The page dry-runs the blocked agent `sniper`'s swap and shows the hook's `AgentBlocked` revert, checked live.
+3. Open [sniper.nametag.eth](https://sepolia.app.ens.domains/sniper.nametag.eth) in the ENS app. It shows `nametag.score` `-6/2`, its address and its `payment-preference`, and nothing else: when the hook blocked it, the keeper cleared its ENSIP-25 link, `agent-context` and MCP endpoint.
+4. For the same actions as a game, open [nametag.hacklabs.in](https://nametag.hacklabs.in), the front page: pick a character and walk in. The merchant at the trading cart sends the demo swap to the knight at the gate (the hook), and the lock-up runs `sniper`'s refusal.
 
-The classic landing page is at [/classic](https://nametag.hacklabs.in/classic), and the app at [/app](https://nametag.hacklabs.in/app). The app takes any browser wallet that announces itself through EIP-6963, such as MetaMask, Rabby or Coinbase Wallet. In the app you can:
-- claim free test tokens and swap yourself;
-- claim a name like `you.nametag.eth` in the Name tag tab, enroll it and swap under it;
-- see every event (Live), look up any agent's record (Agents), and ask what agents ask over MCP at `https://nametag.hacklabs.in/mcp` (MCP).
+With a browser wallet, open [/app](https://nametag.hacklabs.in/app). Claim free test tokens, swap with no name, then claim `<you>.nametag.eth` in the Name tag tab, enroll it and swap under it at 0.30%. Agents can ask the same questions over MCP at `https://nametag.hacklabs.in/mcp` (`get_agent`, `quote_fee`).
 
-Every place in the town opens one of the app's own panels, with the same transactions.
+## What happened on Sepolia
 
-Built during ETHGlobal Agentic Markets (December 2026), on Sepolia only. On chain so far:
-- a swap at each fee tier
-- an agent blocked after two toxic trades, then refused on chain, its ENS agent records pruned; the name stays, showing its last score
-- a clone enrolled from its own key, trading at the enrolled fee
-- the visitor path, run end to end by the browser test from a fresh wallet: test tokens, a swap, then a name of its own, enrolled and swapping under it
+| What | Transaction |
+|---|---|
+| A swap with no name paid 1.00% to the LPs | [0xe866babd…](https://sepolia.etherscan.io/tx/0xe866babd9c785010d5b36fcfb61b89aa42df86f0af50ec5b762842ab101bdf0b) |
+| `steady.nametag.eth`, enrolled, paid 0.30% | [0xfeb46267…](https://sepolia.etherscan.io/tx/0xfeb4626799dd760ce8d224d55bf37d4930bcbbea5c9f9929a9766c456484bee4) |
+| `steady`, with a good record, paid 0.05% | [0x57b675a2…](https://sepolia.etherscan.io/tx/0x57b675a253e09522aca0476543d7f5ab7dc1288fb8df3a7fb760f3c1540e8487) |
+| `sniper` traded one block ahead of two price moves a scripted bot made (staged informed flow); both trades graded toxic, and the hook blocked it | [0xc0057726…](https://sepolia.etherscan.io/tx/0xc005772627cdf6fe310f454f38d2438fbc744837288baa632683c6c88d721d4e) (`AgentBlocked`) |
+| `sniper` swapped under its name again, and the hook reverted it | [0x361afef5…](https://sepolia.etherscan.io/tx/0x361afef51c87f3ea04bb49e842b4114d50706de093a135f52518e1e28b7a9aa8) (status 0) |
+| The keeper wrote `sniper`'s score, `-6/2`, into its ENS record | [0x38deb10d…](https://sepolia.etherscan.io/tx/0x38deb10d6fb1b929015170ba8b356f0eb9059e35dff6c9d7b57be96288f8e453) |
+| The keeper cleared `sniper`'s ENSIP-25 link, then `refresh` unenrolled it | [0xdffe311b…](https://sepolia.etherscan.io/tx/0xdffe311b8ce1d416a3456026a2f097e3c99cf0878491a1307767611b7c43924c), [0x1396772f…](https://sepolia.etherscan.io/tx/0x1396772f7f33c5be99fb32d2093af79de3f897754cd5fe4b1fd2ee180e3920ae) |
+| `steady.nametag.eth` created as a subname of `nametag.eth`, then its records set | [0xcc359a4f…](https://sepolia.etherscan.io/tx/0xcc359a4f4e0d5b8f3232c674409224e358874ef405edd538058d4004e41344ac), [0x0deac5f8…](https://sepolia.etherscan.io/tx/0x0deac5f870cb5a6f6bc2e0176db816505bc6d741e1283e452bb5ee6adf2e846f) |
+| The clone `steady-2.nametag.eth` enrolled from its own account | [0x7c09cb71…](https://sepolia.etherscan.io/tx/0x7c09cb7152b420c2640313676402eacb7f87b6f07308dc184d2e1d71c4902770) |
+| The visitor path, run by our browser test from a fresh wallet: it claimed `e2e-aeb15b35.nametag.eth`, enrolled it, and swapped under it at 0.30% | [0x212394f0…](https://sepolia.etherscan.io/tx/0x212394f085a86d6067b194f649c9e84d85e1d1a074bf81fb15081112f0de4d08), [0xcc90f56e…](https://sepolia.etherscan.io/tx/0xcc90f56edae34473382549e2fb5337a84d46fb538d7311d06524875c6157fb12) |
 
-Every transaction is linked in [docs/PROOF.md](docs/PROOF.md), and `node scripts/check-proof.mjs` re-checks it against Sepolia with no keys.
+`node scripts/check-proof.mjs` checks against Sepolia, with no keys, that each of these transactions and the rest in PROOF.md has the status PROOF.md gives. For the tier swaps, the refusals and the prune it also checks the events and the records they left (41 checks).
 
 ## How it works
 
-Every swap through the Nametag pool:
+```mermaid
+flowchart LR
+  A["Agent swaps, its ENS name in hookData"] --> H{"NametagHook.beforeSwap"}
+  H -- "blocked" --> R["revert AgentBlocked"]
+  H -- "no name, or not the enrolled account" --> F1["fee 1.00%"]
+  H -- "enrolled" --> F2["fee 0.30%"]
+  H -- "good record, inside allowance" --> F3["fee 0.05%"]
+  F1 --> LP["fee goes to the pool's LPs"]
+  F2 --> LP
+  F3 --> LP
+  H --> G["grade earlier trades over 5 blocks"]
+  G -- "score at the floor" --> B["block name, account and agentId"]
+  G --> S["keeper writes nametag.score to ENS"]
+  B --> K["keeper clears the name's agent link, context and endpoint"]
+  K --> C["a clone enrolls from its own key"]
+```
 
-1. names an ENS node in `hookData`, or nothing (anonymous);
-2. counts as that agent only if the account submitting the swap is the one the name was enrolled to;
-3. reverts `AgentBlocked(node)` if that agent is blocked;
-4. grades a few earlier agent trades whose window has closed, by comparing each trade's execution price with the pool's block-open prices over the following blocks;
-5. pays a fee by tier: anonymous 1.00%, enrolled 0.30%, a good record 0.05% (within an allowance earned by benign volume);
-6. sends that fee to the pool's LPs.
+Every swap through the pool runs this. Where each step lives (permalinks to one commit):
 
-Where each step is in the code (permalinks to one commit):
-- Who is swapping: [`_identify`](https://github.com/Mithran-MV/nametag/blob/9de49e66bd2a9012a28e8485ba9a8999f6261a99/src/NametagHook.sol#L368-L377) reads the node from `hookData` and applies it only if the submitter is the enrolled account.
-- The refusal: [`AgentBlocked`](https://github.com/Mithran-MV/nametag/blob/9de49e66bd2a9012a28e8485ba9a8999f6261a99/src/NametagHook.sol#L317) reverts before any grading, in [`_beforeSwap`](https://github.com/Mithran-MV/nametag/blob/9de49e66bd2a9012a28e8485ba9a8999f6261a99/src/NametagHook.sol#L307-L333).
-- The price: [`_tierFor`](https://github.com/Mithran-MV/nametag/blob/9de49e66bd2a9012a28e8485ba9a8999f6261a99/src/NametagHook.sol#L382-L390) picks the tier and [`_feeOf`](https://github.com/Mithran-MV/nametag/blob/9de49e66bd2a9012a28e8485ba9a8999f6261a99/src/NametagHook.sol#L409-L413) its fee, which the pool charges through [`OVERRIDE_FEE_FLAG`](https://github.com/Mithran-MV/nametag/blob/9de49e66bd2a9012a28e8485ba9a8999f6261a99/src/NametagHook.sol#L332), so it accrues to the LPs.
-- The grade: [`_markout`](https://github.com/Mithran-MV/nametag/blob/9de49e66bd2a9012a28e8485ba9a8999f6261a99/src/NametagHook.sol#L463-L475) compares the execution price with the window's block-open prices, recorded by [`_snapshot`](https://github.com/Mithran-MV/nametag/blob/9de49e66bd2a9012a28e8485ba9a8999f6261a99/src/NametagHook.sol#L536-L547); [`_applyGrade`](https://github.com/Mithran-MV/nametag/blob/9de49e66bd2a9012a28e8485ba9a8999f6261a99/src/NametagHook.sol#L479-L499) moves the score and the allowance, and [`_block`](https://github.com/Mithran-MV/nametag/blob/9de49e66bd2a9012a28e8485ba9a8999f6261a99/src/NametagHook.sol#L502-L507) blocks the node, the account and the agentId for good.
-- Enrolment: [`enroll`](https://github.com/Mithran-MV/nametag/blob/9de49e66bd2a9012a28e8485ba9a8999f6261a99/src/NametagHook.sol#L559-L569) checks the ENS name and the ERC-8004 entry both ways; [`refresh`](https://github.com/Mithran-MV/nametag/blob/9de49e66bd2a9012a28e8485ba9a8999f6261a99/src/NametagHook.sol#L588-L597) unenrolls a name whose links broke.
-- The keeper: [`writeScore`](https://github.com/Mithran-MV/nametag/blob/9de49e66bd2a9012a28e8485ba9a8999f6261a99/keeper/src/keeper.ts#L163-L180) mirrors the score into ENS; [`prune`](https://github.com/Mithran-MV/nametag/blob/9de49e66bd2a9012a28e8485ba9a8999f6261a99/keeper/src/keeper.ts#L182-L199) clears a blocked fleet name's records and unenrolls it.
-- The regrowth: [`nextMove`](https://github.com/Mithran-MV/nametag/blob/9de49e66bd2a9012a28e8485ba9a8999f6261a99/server/src/regrow.ts#L33-L45) decides when the clone enrolls and trades; [`couldReachFloor`](https://github.com/Mithran-MV/nametag/blob/9de49e66bd2a9012a28e8485ba9a8999f6261a99/server/src/swaps.ts#L42-L45) stops the page's demo swaps before they could get `steady` blocked.
-- Visitor names: [`claimName`](https://github.com/Mithran-MV/nametag/blob/9de49e66bd2a9012a28e8485ba9a8999f6261a99/server/src/runner.ts#L406-L491) checks the visitor's signature and the caps before the page's wallet creates the name.
+| Step | Code |
+|---|---|
+| Who is swapping: the node in `hookData` counts only if the submitter is the enrolled account | [`_identify`](https://github.com/Mithran-MV/nametag/blob/9de49e66bd2a9012a28e8485ba9a8999f6261a99/src/NametagHook.sol#L368-L377) |
+| The refusal, before any grading | [`AgentBlocked`](https://github.com/Mithran-MV/nametag/blob/9de49e66bd2a9012a28e8485ba9a8999f6261a99/src/NametagHook.sol#L317) in [`_beforeSwap`](https://github.com/Mithran-MV/nametag/blob/9de49e66bd2a9012a28e8485ba9a8999f6261a99/src/NametagHook.sol#L307-L333) |
+| The fee: tier, then the fee the pool charges through `OVERRIDE_FEE_FLAG`, so it accrues to the LPs | [`_tierFor`](https://github.com/Mithran-MV/nametag/blob/9de49e66bd2a9012a28e8485ba9a8999f6261a99/src/NametagHook.sol#L382-L390), [`_feeOf`](https://github.com/Mithran-MV/nametag/blob/9de49e66bd2a9012a28e8485ba9a8999f6261a99/src/NametagHook.sol#L409-L413), [`OVERRIDE_FEE_FLAG`](https://github.com/Mithran-MV/nametag/blob/9de49e66bd2a9012a28e8485ba9a8999f6261a99/src/NametagHook.sol#L332) |
+| The grade: execution price against block-open prices, then score, allowance and block | [`_markout`](https://github.com/Mithran-MV/nametag/blob/9de49e66bd2a9012a28e8485ba9a8999f6261a99/src/NametagHook.sol#L463-L475), [`_snapshot`](https://github.com/Mithran-MV/nametag/blob/9de49e66bd2a9012a28e8485ba9a8999f6261a99/src/NametagHook.sol#L536-L547), [`_applyGrade`](https://github.com/Mithran-MV/nametag/blob/9de49e66bd2a9012a28e8485ba9a8999f6261a99/src/NametagHook.sol#L479-L499), [`_block`](https://github.com/Mithran-MV/nametag/blob/9de49e66bd2a9012a28e8485ba9a8999f6261a99/src/NametagHook.sol#L502-L507) |
+| Enrolment: checks the ENS name and the ERC-8004 entry both ways; `refresh` unenrolls a name whose links broke | [`enroll`](https://github.com/Mithran-MV/nametag/blob/9de49e66bd2a9012a28e8485ba9a8999f6261a99/src/NametagHook.sol#L559-L569), [`refresh`](https://github.com/Mithran-MV/nametag/blob/9de49e66bd2a9012a28e8485ba9a8999f6261a99/src/NametagHook.sol#L588-L597) |
+| The keeper: copies scores into ENS, prunes a blocked fleet name | [`writeScore`](https://github.com/Mithran-MV/nametag/blob/9de49e66bd2a9012a28e8485ba9a8999f6261a99/keeper/src/keeper.ts#L163-L180), [`prune`](https://github.com/Mithran-MV/nametag/blob/9de49e66bd2a9012a28e8485ba9a8999f6261a99/keeper/src/keeper.ts#L182-L199) |
+| Regrowth, and the cap that keeps the page's demo swaps from getting `steady` blocked | [`nextMove`](https://github.com/Mithran-MV/nametag/blob/9de49e66bd2a9012a28e8485ba9a8999f6261a99/server/src/regrow.ts#L33-L45), [`couldReachFloor`](https://github.com/Mithran-MV/nametag/blob/9de49e66bd2a9012a28e8485ba9a8999f6261a99/server/src/swaps.ts#L42-L45) |
+| Visitor names: the visitor signs the claim; the server checks it and the caps before creating the name | [`claimName`](https://github.com/Mithran-MV/nametag/blob/9de49e66bd2a9012a28e8485ba9a8999f6261a99/server/src/runner.ts#L406-L491) |
 
-A keeper mirrors each agent's score into its ENS record and prunes a blocked fleet agent's name. Once a fleet agent is blocked, the server enrolls a clone, `steady-2`, from the clone's own key. The clone inherits no score and starts at the enrolled fee, like any new agent. A blocked agent can still swap without naming itself, at the anonymous 1.00% fee, like anyone else. A visitor's own wallet swaps without a name at first, so it pays the anonymous fee too. A visitor can then claim `<label>.nametag.eth`: the page creates the name on a resolver the visitor holds, and the visitor's wallet registers it with ERC-8004, links the two, enrolls and swaps at the enrolled fee.
+The full protocol, data layouts and trust assumptions are in [SPEC.md](SPEC.md), and each design choice has a record in [docs/decisions/](docs/decisions/).
 
-More detail:
-- [SPEC.md](SPEC.md): the full protocol, data layouts and trust assumptions
-- [docs/FACTS.md](docs/FACTS.md): verified addresses and versions
-- [docs/decisions/](docs/decisions/): why each design choice was made
-- [FEEDBACK.md](FEEDBACK.md): what slowed us down in Uniswap v4
+### Uniswap v4
+
+- `NametagHook` inherits OpenZeppelin's `BaseHook` and sets three permissions: `beforeInitialize` binds it to its one pool (`WrongPool` otherwise), `beforeSwap` identifies the swapper, refuses or prices it, and `afterSwap` queues the trade's real amounts for grading.
+- The pool is a dynamic-fee pool. `beforeSwap` returns the fee with `OVERRIDE_FEE_FLAG`, so the PoolManager charges it and the fee accrues to the LPs like any v4 LP fee.
+- Grading needs no oracle. The first swap in each block records the block-open price, and a trade's markout compares its execution price with those prices over the next five blocks.
+- Gas, on a fork of Sepolia: a plain v4 pool's swap costs 157k. A swap with no name costs 13% to 29% more. A swap under a name costs about three times as much (470k to 492k), and a name's first trades about 3.8 times (593k), mostly writes to empty storage slots that queue the trade for grading. [docs/PROOF.md, "Gas per swap"](docs/PROOF.md#gas-per-swap) has the breakdown.
+- What slowed us down in v4 is in [FEEDBACK.md](FEEDBACK.md).
+
+### ENS (ENSv2 on Sepolia) and ERC-8004
+
+| What the name does | How |
+|---|---|
+| Names each agent | A subname of `nametag.eth` in the parent's ENSv2 subregistry. Visitors claim `<label>.nametag.eth` on the page |
+| Proves the name and the agent belong together | ENSIP-25 `agent-registration[…]` on the name, and ERC-8004 `ens` metadata on the registry entry. `enroll` checks both directions, and that the name resolves to the account enrolling |
+| Says what the agent is and how to reach it | ENSIP-26 `agent-context` (the pool and the hook) and `agent-endpoint[mcp]` (our MCP server) |
+| Says how to pay it | ENSIP-31 `payment-preference`: ntUSD as an ERC-7930 address |
+| Carries its record | `nametag.score` (score/graded), written by the keeper after each grade |
+| Delegates edits to the keeper | Enhanced Access Control: on our resolver the keeper holds `setText` for four kinds of key (`nametag.score`, `agent-context`, `agent-endpoint[mcp]`, each fleet agent's ENSIP-25 key), and ENSv2 grants those per key across every name on the resolver. A visitor's name gets its own PermissionedResolver, where the visitor holds every role except upgrade; the page's setup grants the keeper `setText` there, which the visitor can revoke |
+| Prunes and regrows the fleet | When the hook blocks a fleet agent, the keeper clears its ENSIP-25 link, `agent-context` and `agent-endpoint[mcp]`, and `refresh` unenrolls it. The server then enrolls a clone from the clone's own key |
+
+The hook reads ENS at `enroll` and `refresh`, through the ENS Universal Resolver, never inside a swap. An agent gets a tier once `enroll` has checked that its name resolves to its account and links both ways to its ERC-8004 entry. The hook caches that, and `refresh` lets anyone unenroll a name whose links have since broken. That is why clearing `sniper`'s ENSIP-25 link unenrolled it.
+
+These are all the subnames under `nametag.eth` today, five, in the subregistry [0x5748…0a74](https://sepolia.etherscan.io/address/0x57486B9E080Ee761Dc667E6A479F4A70687b0a74):
+
+| Name | What it is | Now |
+|---|---|---|
+| [steady.nametag.eth](https://sepolia.app.ens.domains/steady.nametag.eth) | demo agent, ERC-8004 agent 11532 | enrolled |
+| [steady-2.nametag.eth](https://sepolia.app.ens.domains/steady-2.nametag.eth) | the clone grown after `sniper`'s block, agent 11557 | enrolled, trades every 30 minutes |
+| [sniper.nametag.eth](https://sepolia.app.ens.domains/sniper.nametag.eth) | demo agent that traded ahead of price moves, agent 11550 | blocked; its ENSIP-25 link, `agent-context` and endpoint cleared, so it keeps its `addr`, `payment-preference` and last score |
+| [e2e-aeb15b35.nametag.eth](https://sepolia.app.ens.domains/e2e-aeb15b35.nametag.eth), [e2e-d2605597.nametag.eth](https://sepolia.app.ens.domains/e2e-d2605597.nametag.eth) | names our browser test claimed through the live page, each on its own resolver | enrolled |
+
+Each name a visitor claims adds a row. The page names the fleet from [deployments/sepolia.json](deployments/sepolia.json) and every other agent by the name it enrolled with, so a name enrolled from outside `nametag.eth` would show too. Every number the page shows about the pool, the agents and their fees comes from Sepolia; only the usage-limit counters are the server's own.
 
 ## What the LP gets: the simulation
 
-The same seeded order flow runs through a static 0.30% pool, the Nametag pool and a flat 1.00% pool: honest agents, an anonymous trader, an informed agent that trades one block before price news, and an arbitrageur that keeps each pool near a fair price. The LP's result for each swap is its fee plus what it gained or lost against the fair price a few blocks later. It runs in Foundry against the hook's own code with the live parameters (`npm run sim`, no keys). The text below is written by the script from its output. The method, both settings and what the simulation leaves out are in [docs/PROOF.md](docs/PROOF.md#the-lp-simulation).
+The same seeded order flow runs through three pools: a static 0.30% pool, the Nametag pool and a flat 1.00% pool. It holds honest agents, an anonymous trader, an informed agent that trades one block before price news, and an arbitrageur. The simulation runs in Foundry against the hook's own code (`npm run sim`, no keys). The text between the markers comes from the script's output.
 
 <!-- sim:headline:start: written by scripts/sim-report.mjs from sim/results.jsonl; do not edit by hand -->
 
-**±2% news.** Over 20 runs of 3,000 blocks each, the LP's net result was a mean of −3,203 ntUSD a run in the static 0.30% pool, −1,084 in the Nametag pool and 1,147 in the flat 1.00% pool (runs ranged from −5,445 to −1,806, from −2,794 to 238, and from −690 to 2,539). The Nametag pool's LP did better than the static pool's by 2,119 ntUSD a run on average, and better in 20 of 20 runs. It did worse than the flat pool's by 2,232 ntUSD a run on average, and worse in 20 of 20 runs.
-- Of the difference from the static pool, 1,813 ntUSD (85.5%) is the arbitrageur's row, 565 (26.7%) the anonymous trader's and −258 (−12.2%) the named flow's. The first two pay the anonymous 1.00% instead of 0.30%, and the arbitrageur trades less often. The anonymous trader's part holds only if that flow stays at 1.00% (SPEC section 5). So this gain comes from charging unnamed flow 1.00%, not from grading.
-- Against the flat 1.00% pool, the honest agents' row is 2,203 ntUSD lower in the Nametag pool: 98.7% of the difference between the two. The honest agents pay 1.00% in the flat pool, and in the Nametag pool 0.30% as enrolled agents or 0.05% inside an allowance they earned: they paid 2,501 ntUSD in fees a run in the flat pool and 298 in the Nametag pool, 88.1% less. The arbitrageur's row was −1,996 in the Nametag pool and −1,997 in the flat pool, and the anonymous trader's 829 and 829: both pay 1.00% in both pools. The informed agent's row was −303 and −273. So, with the flow held fixed, a flat 1.00% pool earns the LP more than the Nametag pool, and the difference is mostly the lower fees Nametag charges enrolled agents. Nametag's case against a flat 1.00% pool is that named, benign flow would choose the cheaper fee, or avoid a pool that charges it 1.00%. The simulation holds flow fixed, so it does not test that.
-- Before fees, the LP lost 6,076 ntUSD to price moves (its markout loss) in the static pool, 6,047 in the Nametag pool and 6,048 in the flat pool, within 0.5% of each other. So the differences between the pools are fee income, not smaller losses. With the flow held fixed, the informed agent's trades still happen in every pool.
-- On the named flow alone (honest agents and the informed agent), the LP's net was 341 ntUSD in the static pool and 83 in the Nametag pool, lower by 258. The honest agents paid 450 ntUSD less in fees (60.2% of what they paid in the static pool), and with the same flow that discount comes out of the LP's income. The informed agent's row moved from −479 to −303 ntUSD when, once blocked, it traded with no name at 1.00%, and to −478 when it came back under new identities instead.
-- When the informed agent came back under a new identity each time it was blocked, the LP lost to it about what it loses in the static pool: −478 ntUSD a run in `nametag-rotate`, against −479. Identity rotation, which costs nothing on Sepolia, cancels the hook's protection from informed flow (SPEC section 5).
-- At the honest agents' measured LP net per ntUSD traded in the Nametag pool, their volume there would have to be 67.0% higher for the named flow to earn the LP what it earns in the static pool, and 578.7% higher for the Nametag pool's LP to earn what the flat pool's LP earns if the flat pool keeps its flow. The simulation keeps volume fixed (SPEC section 5), so it does not show whether a lower fee brings that volume, or whether a 1.00% fee drives it away.
-- Grading in the Nametag pool: 142 of 9,017 honest trades graded toxic (a false-toxic rate of 1.6%), and 0 of 60 honest agents were blocked. 54 of 83 of the informed agent's named trades graded toxic (65.1%); it was blocked in 20 of 20 runs. 75.7% of the honest agents' named trades were priced TRUSTED (0.05%).
+20 runs in each of two settings, 3,000 blocks a run, with the live hook's parameters:
+
+| LP's net result per run, mean, ntUSD | Static 0.30% pool | Nametag pool | Flat 1.00% pool |
+|---|---|---|---|
+| ±2% news | −3,203 | −1,084 | 1,147 |
+| ±1% news | 292 | 803 | 3,108 |
+
+- Nametag's LP beat the static pool's in 39 of 40 runs (20 of 20 with ±2% news and 19 of 20 with ±1% news), by 2,119 and 510 ntUSD a run on average. The gain comes from charging unnamed flow 1.00% instead of 0.30%: with ±2% news, the arbitrageur's and the anonymous trader's rows add 2,378 ntUSD a run, and the named flow's row −258.
+- A flat 1.00% pool's LP beat Nametag's in 40 of 40 runs, because enrolled agents pay Nametag 0.30% or 0.05%. Nametag bets that those agents would choose the cheaper pool. The simulation holds flow fixed, so it does not test that bet.
+- Grading blocked the informed agent in 20 of 20 runs with ±2% news and 12 of 20 runs with ±1% news, and graded 65.1% and 26.1% of its named trades toxic. 1.6% and 0.9% of honest trades graded toxic, and no honest agent was blocked. An informed agent that comes back under a new identity each time cancels that protection: with ±2% news the LP lost 478 ntUSD a run to it, against 479 in the static pool.
 
 ![LP net by flow, ±2% news](sim/lp-net.svg)
 
+The chart shows the ±2% setting. The method, the per-flow tables for both settings and what the simulation leaves out are in [docs/PROOF.md](docs/PROOF.md#the-lp-simulation).
+
 <!-- sim:headline:end -->
 
-## Quickstart
+## Run it yourself
 
-Needs [Foundry](https://getfoundry.sh) (tested with forge 1.9.0, stable), Node 22.12 or later, and git.
+You need [Foundry](https://getfoundry.sh) (tested with forge 1.9.0), Node 22.12 or later, and git. Nothing below needs a key.
 
 ```bash
 git clone --recurse-submodules https://github.com/Mithran-MV/nametag.git
 cd nametag
-forge test --no-match-path 'test/fork/*'
+forge test --no-match-path 'test/fork/*'   # the hook, against a local v4 PoolManager
+forge test --match-path 'test/fork/*'      # enroll and refresh against the real Sepolia names (network)
+npm ci && npm run test:ts && npm run typecheck
+node scripts/check-proof.mjs               # every PROOF.md claim against Sepolia
 ```
 
-These tests need no keys and no network. They run against a local v4 PoolManager deployed from its canonical bytecode. If you cloned without `--recurse-submodules`, run `git submodule update --init --recursive` first. Dependency pins (v4-core, v4-periphery, OpenZeppelin, forge-std, hookmate) are listed in [docs/FACTS.md](docs/FACTS.md).
+<details>
+<summary>More: the local server, the simulation, gas, the browser test, deploying your own</summary>
 
-The fork tests run `enroll` and `refresh` against the real Sepolia names, the ENS Universal Resolver and the ERC-8004 registry. They need network access and no keys. They use `RPC_URL` if it is set, else the public Sepolia RPC in `deployments/sepolia.json`. They fork the latest block, because free public endpoints serve only recent state. With an archive endpoint, set `FORK_BLOCK` to replay a fixed block.
+- **The page, locally:** `npm run web:build && npm run server` (http://127.0.0.1:3310). Reads, the feed, name lookups and `/mcp` work. The demo swaps and the faucet show as not set up, because only the hosted server holds those wallets.
+- **The simulation:** `node scripts/check-proof.mjs --rerun` re-runs it, about ten minutes, and compares the output byte for byte with the committed results.
+- **Gas:** `npm run gas` forks Sepolia with anvil and compares a swap with a plain 0.30% pool, about four minutes.
+- **The browser test:** `npm run test:e2e` walks the visitor path against the live page with real Sepolia transactions: a demo swap with no wallet, then an injected wallet that claims tokens, swaps, claims an `e2e-…` name, links and enrolls it, and swaps under it. Set `NAMETAG_URL=http://127.0.0.1:3310` for a local server. It needs Chrome.
+- **Fork tests:** they use `RPC_URL` if set, else the public RPC in `deployments/sepolia.json`, and fork the latest block. Set `FORK_BLOCK` with an archive endpoint to replay a fixed one. Foundry can print the RPC URL in an error, so share output only from an endpoint without a key in it.
+- **How this deployment was made.** You need none of it to check anything. Each step writes to Sepolia from a funded key in `.env` (copy `.env.example`): `DEPLOYER_PRIVATE_KEY`, `RPC_URL`, and `ETHERSCAN_API_KEY` for `--verify`. The steps read and write `deployments/sepolia.json`. `Deploy.s.sol` refuses unless the key is the parent owner recorded there (`.nametag.parent.owner`), and refuses once a pool is recorded, so against the committed file it stops: a fresh deployment starts from a copy with your own address as the parent owner and no `nametag.pool`. `ens:setup`, `fleet:fund` and `agents:demo` refuse to start while their account has a transaction pending, and the keeper sends nothing new while one of its own is unconfirmed:
 
-```bash
-forge test --match-path 'test/fork/*'
-```
+  ```bash
+  forge script script/Deploy.s.sol --rpc-url sepolia --broadcast --slow --verify   # tokens, mined hook, pool, seeded LP
+  npm run check:deployments         # every address has code, the pool is initialized
+  npm run ens:setup steady sniper   # parent name, subnames, ERC-8004 entries, records, keeper roles (idempotent)
+  npm run ens:setup -- --keeper     # only the keeper's setter roles, for a key added later
+  npm run fleet:fund                # gas and test tokens for the fleet
+  npm run keeper                    # leave running: checkpoints, grades, score records, prunes
+  npm run agents:demo               # a swap at each tier, a block, a refused swap
+  ```
 
-If a fork fails, Foundry's error can include the RPC URL, so use an endpoint without a key in its URL when you share output.
+  Fleet and keeper keys derive from the deployer key (`ens/src/keys.ts`), or come from `NAMETAG_KEY_<LABEL>`. The hosted server holds only those keys and refuses to start if it sees the deployer key. Each agent has per-swap, daily-count and daily-notional caps in `agents/src/caps.ts`.
+- **What the Solidity tests cover:** `PoolBinding`, `Snapshots`, `Pricing` and `Tiers` (who is swapping, the fee tiers, LP fees), `Grading`, `Blocking` (`AgentBlocked`, `PreviouslyBlocked`, `NotTheAccount`, the swap that blocks its own agent), `Lock`, `DnsName`, `RefreshLookups`, `Gas`, `sim/Simulation`, and under `test/fork/` the real `enroll` and `refresh` on Sepolia.
 
-The TypeScript side (ENS setup, the agents, the keeper and the page's server) has its own tests:
+</details>
 
-```bash
-npm ci
-npm run test:ts
-npm run typecheck
-```
+## Deployed on Sepolia
 
-The live page and its server run locally without any key. Reads, the feed, name lookups and `/mcp` work. The demo-swap buttons and the faucet show as not set up, because only the hosted server holds those wallets.
+| | Address |
+|---|---|
+| `NametagHook` (source verified) | [0x6c41cEF8c9a281898dea8a890d94E3B6C3c3E0C0](https://sepolia.etherscan.io/address/0x6c41cEF8c9a281898dea8a890d94E3B6C3c3E0C0#code) |
+| Its pool, in Uniswap's Sepolia PoolManager [0xE03A…3543](https://sepolia.etherscan.io/address/0xE03A1074c86CFeDd5C142C4F04F1a1536e203543) | pool id `0x58c81bf9a8fe586f0835c8e03781d35dd618817ab6d78e016c91ce8b5c2f62d1`; ntUSD/ntETH, dynamic fee (`0x800000`), tick spacing 60 |
+| `nametag.eth`, through the ENSv2 ETHRegistrar [0xf633…a3d3](https://sepolia.etherscan.io/address/0xf633e7fc17e2bbe0d0965d18ec1821dcb754a3d3) | its subregistry [0x5748…0a74](https://sepolia.etherscan.io/address/0x57486B9E080Ee761Dc667E6A479F4A70687b0a74), the fleet's resolver [0xb207…c3a1](https://sepolia.etherscan.io/address/0xb20788C03A0A07cA4c7dFB831a4ff3602D0bC3a1) |
+| ENS Universal Resolver, ERC-8004 Identity Registry | [0xeEeE…EeEe](https://sepolia.etherscan.io/address/0xeEeEEEeE14D718C2B47D9923Deab1335E144EeEe), [0x8004…BD9e](https://sepolia.etherscan.io/address/0x8004A818BFB912233c491871b3d84c89A494BD9e) |
+| Everything else: test tokens, resolvers, the registry entries | [docs/PROOF.md](docs/PROOF.md#deployed) and [deployments/sepolia.json](deployments/sepolia.json) |
 
-```bash
-npm run web:build
-npm run server                    # http://127.0.0.1:3310 (PORT to change it)
-```
+## Stand-ins and limits
 
-The simulation re-runs with no keys and no network, in about ten minutes, and `check-proof` compares the output byte for byte with the committed results:
+Stand-ins for what a testnet lacks, labelled on the page too:
+- **ntUSD and ntETH** are our test tokens, and **the pool's liquidity is ours**, one position seeded at deploy. The fees the page shows are that position's income.
+- **`mover`** is a scripted bot that makes large price moves with no name, and `sniper` trades one block ahead of it. It stands in for informed flow, which a testnet does not have on demand.
+- **The demo fleet** (`steady`, `sniper`, `anon`, `steady-2`) are our own agents, and the page's no-wallet swaps come from a fleet account on the server. The two `e2e-…` names are our browser test's.
 
-```bash
-node scripts/check-proof.mjs          # every PROOF claim against Sepolia, no keys
-node scripts/check-proof.mjs --rerun  # the same, plus the simulation re-run
-```
+Real: the hook, the pool, the fees, the grades and the reverts on Sepolia; the ENSv2 names, records and permissions; the ERC-8004 entries; the keeper's writes; and everything a visitor does from their own wallet.
 
-Gas per swap on Sepolia's own gas schedule, against a plain 0.30% pool with no hook. It forks Sepolia with anvil, needs no keys and takes about four minutes:
+Limits:
+- Sepolia only. Nothing touches mainnet.
+- Agents swap through Uniswap's `PoolSwapTest` on Sepolia, which does not report its caller, so the hook names the swapper by `tx.origin`. For routers on its allowlist the hook reads `msgSender()` instead; unit tests cover that path with a test router, and no proof swap used a Universal Router.
+- A name costs nothing on Sepolia. A blocked agent can come back under a new name, account and registry entry, starting at 0.30%. In the simulation that cancels the protection from informed flow.
+- `enroll` trusts what the ENS Universal Resolver and the ERC-8004 registry return at that moment; both are upgradeable proxies we do not control. Grading sees one pool only. A leaked keeper key could rewrite the keeper's text keys on any fleet name, and clearing an agent's ENSIP-25 link would let anyone unenroll it; it could not change a score or a block in the hook. SPEC.md section 5 lists the known gaps.
 
-```bash
-npm run gas
-```
+<details>
+<summary>The page's caps, the presence socket, and test-only code</summary>
 
-The browser test walks the visitor path: a demo swap with no wallet, then an injected wallet that claims test tokens, swaps, claims an `e2e-…` name, registers, links and enrolls it, and swaps under it. It sends real Sepolia transactions, so by default it runs against the live page. It needs Chrome installed.
+- Demo swaps: 6 per hour and 20 per day per IP, 150 per day in all. Faucet: 1 claim per address and 3 per IP per day, 60 in all, with a small gas drip only for empty accounts. Names: the visitor's wallet signs each claim; 1 per address per 30 days, 2 per IP and 30 in all per day, and our own labels are reserved. Each server wallet stops below a gas floor, and the page says why. All in `server/src/runner.ts`.
+- The town's presence socket (`/ws`) relays where each visitor stands and one of six fixed emotes. It carries no names or text, and none of it is on chain. Limits are in `server/src/presence.ts`.
+- Quest progress lives in the browser. The proof is the transaction each quest links.
+- Test-only code, never deployed: `test/utils/NametagHookHarness.sol` (an `enroll` that skips the ENS and ERC-8004 lookups, for unit tests and the simulation; the fork tests use the real one), `test/utils/LookupDoubles.sol` (lookup doubles that starve gas or answer malformed), `test/utils/Routers.sol` (two test routers).
 
-```bash
-npm run test:e2e                  # NAMETAG_URL=http://127.0.0.1:3310 to point it at a local server
-```
+</details>
 
-### Running it on Sepolia yourself
+## Built during ETHGlobal Agentic Markets
 
-None of this is needed to check anything: [docs/PROOF.md](docs/PROOF.md) links every transaction. Each step writes to chain, so it needs a funded Sepolia key in `.env` (copy `.env.example`): `DEPLOYER_PRIVATE_KEY`, plus `RPC_URL` and `ETHERSCAN_API_KEY` for the deploy. Every step reads and writes addresses in `deployments/sepolia.json`, and each refuses to run while its account has a transaction pending.
+Everything in `src/`, `test/`, `script/`, `scripts/`, `agents/`, `ens/`, `keeper/`, `server/`, `web/`, `sim/` and `e2e/` was written during the event, after hacking opened on 3 December 2026 at 17:00 UTC; the first commit is from 17:48 UTC. Reused, as published:
+- Solidity, as git submodules at the commits Uniswap's v4-template pins: OpenZeppelin [uniswap-hooks](https://github.com/OpenZeppelin/uniswap-hooks) v1.1.0 (with v4-core, v4-periphery, `HookMiner`, Permit2 and OpenZeppelin Contracts), [hookmate](https://github.com/akshatmittal/hookmate) and forge-std v1.10.0. Versions are in [docs/FACTS.md](docs/FACTS.md).
+- npm, at the versions in `package.json`: viem, @ensdomains/ensjs, @modelcontextprotocol/sdk, zod, ws, React, Vite, Phaser 4.2.1 and Playwright.
+- Art: Kenney's Tiny Town and Tiny Dungeon tiles, CC0 ([licences](web/public/assets/kenney)), recoloured in code for the five maps. Fonts: Pixelify Sans, Archivo and Permanent Marker, SIL Open Font License.
+- Our own kit from before the event, with no project code: `scripts/check-secrets.mjs` with `scripts/lib/secret-shapes.mjs`, and the empty headings SPEC.md and `docs/` started from.
 
-```bash
-forge script script/Deploy.s.sol --rpc-url sepolia --broadcast --slow --verify   # tokens, mined hook, pool, seeded LP
-npm run check:deployments         # every contract address has code and the pool is initialized (no key needed)
-npm run ens:setup steady sniper   # parent name, agent subnames, ERC-8004 entries, records, keeper roles (idempotent)
-npm run ens:setup -- --keeper     # only the keeper's setter roles, for a key added later (never rewrites a pruned name)
-npm run fleet:fund                # gas and test tokens for the fleet (idempotent)
-npm run keeper                    # leave running: checkpoints, grades, score records, prunes
-npm run agents:demo               # the scripted run: a swap at each tier, a block, a refused swap
-```
-
-Fleet and keeper keys are derived from the deployer key (`ens/src/keys.ts`), or read from `NAMETAG_KEY_<LABEL>` where the deployer key must not be present. The hosted server and keeper hold only those keys, never the deployer key, and the server refuses to start if it sees one. Each agent has a per-swap, daily-count and daily-notional cap in `agents/src/caps.ts`. To run the page's signing paths locally with keys derived from your own `.env`, use `NAMETAG_LOCAL=1 npm run server`. Run it only while no other machine is using those keys, since each key must have a single writer.
-
-What the Solidity tests cover, by file: `PoolBinding` (one pool, `WrongPool`), `Snapshots` (block-open prices), `Pricing` and `Tiers` (who is swapping, fee tiers, LP fees), `Grading` (markouts, allowance), `Blocking` (`AgentBlocked`, `PreviouslyBlocked`, `NotTheAccount`, the swap that blocks its own agent), `Lock` (`Locked`), `DnsName` (name encoding and namehash), `RefreshLookups` (`refresh` cannot be starved of gas or made to revert by a resolver), `Gas`, `sim/Simulation` (the simulation's books: every swap's tokens are accounted for, every pool gets the same flow, a seed reproduces its run), and under `test/fork/`: `EnrollFork` and `EnrollLiveFork` (each `enroll` refusal and `refresh` path on real Sepolia links).
-
-## Live on Sepolia
-
-- The hook, `NametagHook`: [0x6c41cEF8c9a281898dea8a890d94E3B6C3c3E0C0](https://sepolia.etherscan.io/address/0x6c41cEF8c9a281898dea8a890d94E3B6C3c3E0C0#code), source verified. Its one pool, id `0x58c81bf9a8fe586f0835c8e03781d35dd618817ab6d78e016c91ce8b5c2f62d1`, lives in Uniswap's Sepolia PoolManager, [0xE03A1074c86CFeDd5C142C4F04F1a1536e203543](https://sepolia.etherscan.io/address/0xE03A1074c86CFeDd5C142C4F04F1a1536e203543).
-- ntUSD, ntETH and every other address, with verification links: [docs/PROOF.md](docs/PROOF.md#deployed).
-- `nametag.eth`: the parent name, registered through the ENSv2 ETHRegistrar.
-- The page: [nametag.hacklabs.in](https://nametag.hacklabs.in), which is the town. The classic landing page is at [/classic](https://nametag.hacklabs.in/classic), and the app at [/app](https://nametag.hacklabs.in/app). Its MCP endpoint is `https://nametag.hacklabs.in/mcp`, a stateless Streamable HTTP server with two tools: `get_agent` and `quote_fee`.
-- `steady.nametag.eth` (ERC-8004 agent 11532), `sniper.nametag.eth` (agent 11550) and `steady-2.nametag.eth` (agent 11557): the fleet agents with identities. Their records carry the account, the ENSIP-25 link, `agent-context` with the pool and hook, `agent-endpoint[mcp]`, `payment-preference` (ntUSD) and `nametag.score`. `sniper` is blocked, and its name has been pruned: its ENSIP-25 link, `agent-context` and `agent-endpoint[mcp]` are cleared, and it is no longer enrolled. Its `addr` and last score stay.
-- Every subname under `nametag.eth` (five on 5 December 2026, all in the parent's ENSv2 subregistry [0x5748…0a74](https://sepolia.etherscan.io/address/0x57486B9E080Ee761Dc667E6A479F4A70687b0a74)): the three fleet agents above, and `e2e-aeb15b35.nametag.eth` (agent 11559) and `e2e-d2605597.nametag.eth`, claimed through the live page's visitor path by our browser test. Each visitor who claims a name on the page adds one. The page names the fleet from the deployments file and every other agent by the name it enrolled with, so a name enrolled from outside `nametag.eth` would show too.
-- Everything is in [deployments/sepolia.json](deployments/sepolia.json). The demo run is in [deployments/sepolia-demo.json](deployments/sepolia-demo.json).
-
-## Stand-ins
-
-These stand in for parts a testnet does not have. They are labelled on the page too (SPEC.md section 6):
-- **ntUSD and ntETH** are test tokens we deployed, so that supply and liquidity cost nothing on Sepolia.
-- **The pool's liquidity is ours**, one position seeded at deploy. The fees the page shows are that position's income.
-- **`mover`** is a scripted bot that makes large price moves without a name. `sniper` knows its schedule and trades one block ahead of it, standing in for informed flow, which a testnet does not have on demand. The demo shows the hook catching flow that trades ahead of moves, not a live arbitrageur.
-- **The demo fleet** (`steady`, `sniper`, `anon` and the clone `steady-2`) are our own agents under `nametag.eth`, so that each tier can be shown on demand. Their `agent-context` says "demo agent".
-- **The page's no-wallet swaps** are sent by a fleet agent's account from the server, so a visitor with no Sepolia ETH still sees a real swap priced live.
-
-Real, not stand-ins: the hook, the pool, the fees, the grades and the reverts on Sepolia; the ENSv2 names, records and permissions; the ERC-8004 entries; the keeper's writes; and every visitor action from a visitor's own wallet.
-
-Test-only code, never deployed:
-- `test/utils/NametagHookHarness.sol` is the hook plus a test-only `enroll` that sets enrollment state directly, skipping the ENS and ERC-8004 lookups. The unit tests and the simulation use it, so that pricing and grading run without ENS. The fork tests use the real `enroll`.
-- `test/utils/LookupDoubles.sol` holds test doubles for the Universal Resolver, a resolver and the ERC-8004 registry. They exist only to starve a lookup of gas and to send a malformed answer, which the real contracts are too cheap or too well-behaved to show.
-- `test/utils/Routers.sol` holds two test routers: one reports its caller through `msgSender()`, the other misbehaves to prove the re-entry lock.
-
-## Limits
-
-- Sepolia only, with test tokens. Nothing here touches mainnet.
-- Agents swap through Uniswap's `PoolSwapTest` contract on Sepolia, which does not report its caller, so the hook names the swapper by `tx.origin`. Through the Universal Routers on its allowlist, it reads `msgSender()` instead.
-- Gas, measured on a fork of Sepolia against a plain v4 pool (157k a swap): a swap with no name costs 13% to 29% more. A swap with a name tag costs about three times as much (470k to 492k), and a name's first trades about 3.8 times (593k), mostly writes to empty storage slots that queue the trade for grading. Grading costs about 54k a trade, and a grade that blocks its agent about 373k, paid by whoever swaps next. See docs/PROOF.md, "Gas per swap".
-- Grading sees one pool only. Known gaps are written up in SPEC.md section 5.
-- `enroll` trusts what the ENS Universal Resolver and the ERC-8004 registry return at that moment. Both sit behind upgradeable proxies that we do not control (SPEC.md section 5). `refresh` lets anyone unenroll a name whose links have since broken.
-- Identity costs nothing on Sepolia. An agent that is blocked can come back under a new name, account and registry entry, which starts at 0.30%. In the simulation that cancels the hook's protection from informed flow.
-- The simulation holds flow fixed: every pool gets the same trades, whatever its fee. In it, the Nametag pool's advantage over a static 0.30% pool is fee income from unnamed flow (the arbitrageur and the anonymous trader paying 1.00%). A flat 1.00% pool earns the LP more than the Nametag pool in every run, because the honest agents pay it 1.00%. Whether they would move to Nametag's lower fee is not simulated. See docs/PROOF.md, Numbers.
-- The page's demo swaps and faucet spend from server wallets with hard caps in `server/src/runner.ts`:
-  - Demo swaps: 6 per hour and 20 per day per IP, 150 per day in all.
-  - Faucet: 1 claim per address and 3 per IP per day, 60 per day in all, with a small gas drip only for empty accounts.
-  - Names: the visitor's wallet signs each claim. 1 per address per 30 days, 2 per IP and 30 in all per day, and our own labels are reserved.
-  - Each wallet stops serving below a gas floor, and the page shows why.
-- Every number on the page about the pool, the agents and their fees is read from Sepolia through the server's JSON API. Only the usage-limit counters are the server's own.
-- The town's presence socket (`/ws`) relays two things: where each visitor stands, and an emote from a fixed list of six. It carries no names and no text, and none of it is on chain. Its limits, in `server/src/presence.ts`:
-  - 4 connections per IP (an IPv6 /64), 12 per IPv6 /48, and 150 in all;
-  - 80 messages per 5 seconds per connection;
-  - 200 characters per message;
-  - only pages from the site itself.
-  - Moves and emotes go out in one message per 200 ms tick for the whole town, so a burst of steps costs the server one cell per visitor.
-- Quest progress lives in the browser (localStorage). The proof is the transaction each quest links.
-
-## Built here, and what is reused
-
-The code in `src/`, `test/`, `script/`, `scripts/`, `agents/`, `ens/`, `keeper/`, `server/`, `web/`, `sim/` and `e2e/` was written during ETHGlobal Agentic Markets, except the files listed below. The first commit is from 3 December 2026 at 17:48 UTC, after hacking opened at 17:00 UTC. Everything reused is open source or our own generic tooling, used as published:
-
-- **Solidity libraries**, as git submodules at the commits Uniswap's v4-template pins (no template files were copied):
-  - OpenZeppelin [uniswap-hooks](https://github.com/OpenZeppelin/uniswap-hooks) v1.1.0 (`e59fe72`). `NametagHook` inherits its `BaseHook`. It also brings Uniswap v4-core, v4-periphery (including `HookMiner`, which mined the hook's address), Permit2 and OpenZeppelin Contracts.
-  - [hookmate](https://github.com/akshatmittal/hookmate) (`33408fb`), for a local PoolManager in the tests and the simulation.
-  - forge-std v1.10.0.
-- **npm packages**, at the versions in `package.json`: viem, @ensdomains/ensjs, @modelcontextprotocol/sdk, zod, ws, React, Vite, Phaser 4.2.1 and Playwright.
-- **Art and fonts:**
-  - Kenney's Tiny Town and Tiny Dungeon tile sheets, CC0 ([licences](web/public/assets/kenney)). The town's five maps recolour them in code (ADR-0010).
-  - Pixelify Sans, Archivo and Permanent Marker, through Fontsource, under the SIL Open Font License.
-- **Our own hackathon kit, written before the event**, with no project code in it:
-  - `scripts/check-secrets.mjs` and `scripts/lib/secret-shapes.mjs`, unchanged. They block a commit that contains a key.
-  - The empty headings that SPEC.md and the files in `docs/` started from. Their content was written here.
-
-How the build was directed: [docs/AGENT_RULES.md](docs/AGENT_RULES.md) holds the rules the coding agent worked under. The spec it built to is SPEC.md, the plan is docs/BUILD_PLAN.md, the decisions are in docs/decisions/, and docs/REVIEWS.md logs the review of every module.
+How the build was directed: [docs/AGENT_RULES.md](docs/AGENT_RULES.md) holds the rules the coding agent worked under. It built to [SPEC.md](SPEC.md), following [docs/BUILD_PLAN.md](docs/BUILD_PLAN.md), and [docs/REVIEWS.md](docs/REVIEWS.md) logs the review of every module.
 
 ## License
 

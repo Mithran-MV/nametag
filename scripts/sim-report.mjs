@@ -228,12 +228,78 @@ function settingsLine(runs) {
   ].join("\n\n");
 }
 
+// ---------------------------------------------------------------- README block (short; PROOF.md has the rest)
+
+/** The README's short version: the LP's mean net in each setting, and three lines a reader can check in PROOF.md. */
+function brief(s) {
+  const names = Object.keys(s);
+  const at = (name) => {
+    const x = s[name];
+    const st = x.pools.static;
+    const nt = x.pools.nametag;
+    const fl = x.pools["flat-1pct"];
+    const wins = (a, b) => a.filter((v, i) => v > b[i]).length;
+    return {
+      x, st, nt, fl, rt: x.pools["nametag-rotate"], n: x.runs.length, label: SETTINGS[name],
+      diff: mean(nt.totalNet) - mean(st.totalNet),
+      beatStatic: wins(nt.totalNet, st.totalNet),
+      flatBeat: wins(fl.totalNet, nt.totalNet),
+    };
+  };
+  const all = names.map(at);
+  const sumOf = (f) => all.reduce((a, r) => a + f(r), 0);
+  const each = (f) => all.map((r) => `${f(r)} with ${r.label}`).join(" and ");
+  const first = all[0];
+  const lines = [
+    `${count(first.n)} runs in each of ${all.length === 2 ? "two settings" : `${count(all.length)} settings`}, ${count(first.x.runs[0].config.blocks)} blocks a run, with the live hook's parameters:`,
+    "",
+    "| LP's net result per run, mean, ntUSD | Static 0.30% pool | Nametag pool | Flat 1.00% pool |",
+    "|---|---|---|---|",
+    ...all.map((r) => `| ${r.label} | ${usd(mean(r.st.totalNet))} | ${usd(mean(r.nt.totalNet))} | ${usd(mean(r.fl.totalNet))} |`),
+    "",
+  ];
+  if (all.every((r) => r.diff > 0n)) {
+    const r = first;
+    const unnamed = mean(r.nt.net.arbitrageur) - mean(r.st.net.arbitrageur) + (mean(r.nt.net.anonymous) - mean(r.st.net.anonymous));
+    lines.push(
+      `- Nametag's LP beat the static pool's in ${count(sumOf((r) => r.beatStatic))} of ${count(sumOf((r) => r.n))} runs (${each((r) => `${count(r.beatStatic)} of ${count(r.n)}`)}), by ${all.map((r) => usd(r.diff)).join(" and ")} ntUSD a run on average. The gain comes from charging unnamed flow 1.00% instead of 0.30%: with ${r.label}, the arbitrageur's and the anonymous trader's rows add ${usd(unnamed)} ntUSD a run, and the named flow's row ${usd(r.diff - unnamed)}.`,
+    );
+  } else {
+    lines.push(`- Against the static pool, Nametag's LP did better in ${each((r) => `${count(r.beatStatic)} of ${count(r.n)} runs`)}.`);
+  }
+  lines.push(
+    `- A flat 1.00% pool's LP beat Nametag's in ${count(sumOf((r) => r.flatBeat))} of ${count(sumOf((r) => r.n))} runs, because enrolled agents pay Nametag 0.30% or 0.05%. Nametag bets that those agents would choose the cheaper pool. The simulation holds flow fixed, so it does not test that bet.`,
+  );
+  const g = (r) => r.nt.grades;
+  const honestBlocked = sumOf((r) => g(r).honestBlocked);
+  const r = first;
+  const saved = mean(r.nt.net.informed) - mean(r.st.net.informed);
+  const kept = saved > 0n ? Number(mean(r.rt.net.informed) - mean(r.st.net.informed)) / Number(saved) : 1;
+  lines.push(
+    `- Grading blocked the informed agent in ${each((r) => `${count(g(r).informedBlocked)} of ${count(r.n)} runs`)}, and graded ${all.map((r) => pct(g(r).informedToxic, g(r).informedGraded)).join(" and ")} of its named trades toxic. ${all.map((r) => pct(g(r).honestToxic, g(r).honestGraded)).join(" and ")} of honest trades graded toxic, and ${honestBlocked === 0 ? "no honest agent was" : `${count(honestBlocked)} honest agents were`} blocked.` +
+      (saved > 0n && kept < 0.1
+        ? ` An informed agent that comes back under a new identity each time cancels that protection: with ${r.label} the LP lost ${usd(-mean(r.rt.net.informed))} ntUSD a run to it, against ${usd(-mean(r.st.net.informed))} in the static pool.`
+        : ""),
+  );
+  return lines.join("\n");
+}
+
 export function render(runs) {
   const s = summarise(runs);
   const parts = [PROOF_START, "", settingsLine(runs), ""];
   for (const name of Object.keys(s)) parts.push(headline(name, s[name]), "", table(name, s[name]), "");
   parts.push(`![LP net by flow, ${SETTINGS["news-2pct"]}](../${CHART})`, "", PROOF_END);
-  const readme = [README_START, "", headline("news-2pct", s["news-2pct"]), "", `![LP net by flow, ${SETTINGS["news-2pct"]}](${CHART})`, "", README_END].join("\n");
+  const readme = [
+    README_START,
+    "",
+    brief(s),
+    "",
+    `![LP net by flow, ${SETTINGS["news-2pct"]}](${CHART})`,
+    "",
+    "The chart shows the ±2% setting. The method, the per-flow tables for both settings and what the simulation leaves out are in [docs/PROOF.md](docs/PROOF.md#the-lp-simulation).",
+    "",
+    README_END,
+  ].join("\n");
   return { block: parts.join("\n"), readme, svg: chart(s["news-2pct"]) };
 }
 
