@@ -2821,92 +2821,97 @@ table.feed {
   min-height: 100dvh;
   background: var(--bg);
 }
-
-/* ---------------------------------------------------------------- the village (/play) */
-
-.village-main {
+/* The game's code is the biggest chunk: while it loads, the screen is already the town's green. */
+.game-loading {
+  position: fixed;
+  inset: 0;
   display: grid;
-  flex: 1;
-  grid-template-columns: minmax(0, 1fr) minmax(280px, 330px);
-  gap: clamp(16px, 2vw, 28px);
-  align-items: start;
-  width: 100%;
-  max-width: 1440px;
-  margin-inline: auto;
-  padding: clamp(16px, 2.5vw, 32px) clamp(12px, 3vw, 32px) 64px;
-}
-.village-stage {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 1rem;
-  min-width: 0;
-}
-.village-head h1 {
-  font-size: clamp(1.7rem, 1.3rem + 1.6vw, 2.5rem);
-  font-weight: 850;
-  font-stretch: 112%;
-  letter-spacing: -0.02em;
-  text-wrap: balance;
-}
-.village-head p {
-  max-width: 70ch;
-  margin-top: 0.4rem;
-  color: var(--ink-2);
-  text-wrap: pretty;
-}
-
-.village-frame {
-  container-type: inline-size;
-  position: relative;
-  aspect-ratio: 22 / 13;
-  overflow: hidden;
-  border-radius: var(--r-lg);
+  place-items: center;
   background: #3e8948;
-  box-shadow:
-    0 0 0 3px var(--ink),
-    0 24px 50px -28px oklch(0.2 0.03 265 / 0.55);
+  color: oklch(1 0 0);
+  font-weight: 750;
 }
-.village-frame:has(.village-map:focus-visible) {
-  box-shadow:
-    0 0 0 3px var(--ink),
-    0 0 0 7px var(--t-probation);
+.game-loading p {
+  padding: 0.5em 1em;
+  border-radius: 999px;
+  background: oklch(0.2 0.03 265 / 0.6);
 }
-.village-map {
+
+/* ---------------------------------------------------------------- the game (/, ADR-0009) */
+
+/*
+ * The town fills the screen. Layers, bottom to top: the canvas, the world layer (labels, name tags, bubbles,
+ * moved with the camera by the scene), the HUD, the conversation box, the title screen. Panels open in a
+ * modal <dialog>, which sits in the top layer above all of them.
+ */
+.game {
+  --pixel: "Pixelify Sans", var(--font);
+  --hud-pad: max(12px, env(safe-area-inset-top));
+  --z-world: 1;
+  --z-hud: 2;
+  --z-talk: 3;
+  --z-title: 4;
+
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background: #3e8948;
+  color: var(--ink);
+}
+.game-map {
   position: absolute;
   inset: 0;
   outline: none;
   cursor: pointer;
-  touch-action: manipulation;
+  touch-action: none;
 }
-.village-map canvas {
+.game-map canvas {
   display: block;
 }
-.village-overlay,
-.village-labels {
+.game-map:focus-visible {
+  box-shadow: inset 0 0 0 4px var(--t-probation);
+}
+.game-world-clip {
   position: absolute;
   inset: 0;
+  z-index: var(--z-world);
+  overflow: hidden;
   pointer-events: none;
 }
-/* Tags and bubbles over the place labels: what is happening reads over what is where. */
-.village-overlay {
-  z-index: 2;
+.game-world {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+  will-change: transform;
 }
-.village-labels {
-  z-index: 1;
+.game-labels,
+.game-tags {
+  position: absolute;
+  inset: 0;
 }
+.g-sprite {
+  display: inline-block;
+  flex: none;
+  background-repeat: no-repeat;
+  image-rendering: pixelated;
+}
+
+/* ---- in the world: name tags, bubbles, the knight's stamp, place labels, the quest marker */
 
 /* A character's name tag: the band is its last tier, as on the big tags. */
 .v-tag {
   position: absolute;
   left: -100px;
-  padding: 0.05em 0.5em 0.1em;
-  border-top: 0.32em solid var(--tier, var(--t-anon));
-  border-radius: 0.4em;
+  padding: 1px 6px 2px;
+  border-top: 4px solid var(--tier, var(--t-anon));
+  border-radius: 5px;
   background: var(--card);
   color: var(--ink);
-  font-size: clamp(8px, 1.05cqi, 12px);
-  font-weight: 750;
-  line-height: 1.25;
+  font-family: var(--pixel);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
   white-space: nowrap;
   box-shadow: 0 0 0 1.5px var(--ink);
   transform: translate(-50%, -100%);
@@ -2921,18 +2926,20 @@ table.feed {
   color: oklch(1 0 0);
   box-shadow: 0 0 0 1.5px oklch(1 0 0);
 }
-
 .v-bubble {
   position: absolute;
   z-index: 2;
-  padding: 0.25em 0.7em 0.3em;
-  border-radius: 0.6em;
+  padding: 3px 9px 4px;
+  border-radius: 8px;
   background: var(--ink);
   color: oklch(1 0 0);
-  font-size: clamp(9px, 1.25cqi, 14px);
-  font-weight: 750;
+  font-family: var(--pixel);
+  font-size: 14px;
+  font-weight: 600;
   white-space: nowrap;
-  box-shadow: 0 0 0 1.5px var(--ink), 0 6px 14px -6px oklch(0.15 0.03 265 / 0.6);
+  box-shadow:
+    0 0 0 1.5px var(--ink),
+    0 6px 14px -6px oklch(0.15 0.03 265 / 0.6);
   transform: translate(-50%, -100%);
   animation: v-rise var(--life, 2600ms) var(--ease-out) both;
 }
@@ -2948,13 +2955,12 @@ table.feed {
 }
 /* The knight's stamp: the fee, in the tier's colour, set at an angle like the stamp on a name tag. */
 .v-stamp {
-  padding: 0.2em 0.7em;
-  border: 0.18em solid var(--ink);
+  padding: 3px 10px;
+  border: 3px solid var(--ink);
   background: var(--tier);
   color: var(--on-tier);
-  font-size: clamp(11px, 1.7cqi, 19px);
-  font-weight: 900;
-  font-stretch: 112%;
+  font-size: 18px;
+  font-weight: 700;
   letter-spacing: 0.01em;
   animation-name: v-stamp;
 }
@@ -2991,17 +2997,16 @@ table.feed {
     transform: translate(-50%, -100%) rotate(-6deg) scale(1);
   }
 }
-
 .v-label {
   position: absolute;
-  padding: 0.2em 0.75em 0.25em;
+  padding: 2px 9px 3px;
   border: 0;
   border-radius: 999px;
   background: oklch(1 0 0 / 0.94);
   color: var(--ink);
-  font: inherit;
-  font-size: clamp(9px, 1.2cqi, 13px);
-  font-weight: 750;
+  font-family: var(--pixel);
+  font-size: 13px;
+  font-weight: 600;
   white-space: nowrap;
   box-shadow:
     0 0 0 1.5px var(--ink),
@@ -3017,6 +3022,34 @@ table.feed {
 .v-label-near {
   background: var(--ink);
   color: oklch(1 0 0);
+}
+/* The quest in hand: a marker over its place, as games mark where to go next. */
+.g-marker {
+  position: absolute;
+  width: 22px;
+  height: 22px;
+  border: 2.5px solid var(--ink);
+  border-radius: 5px;
+  background: var(--t-probation);
+  transform: translate(-50%, calc(-100% - 26px)) rotate(45deg);
+  animation: g-bob 1.1s ease-in-out infinite alternate;
+}
+.g-marker::after {
+  content: "!";
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--ink);
+  font-family: var(--pixel);
+  font-size: 15px;
+  font-weight: 700;
+  transform: rotate(-45deg);
+}
+@keyframes g-bob {
+  to {
+    transform: translate(-50%, calc(-100% - 32px)) rotate(45deg);
+  }
 }
 
 /* A replay is labelled on the map itself, so earlier swaps never pass for live ones. */
