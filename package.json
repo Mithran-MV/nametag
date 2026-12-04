@@ -23,6 +23,7 @@
   "dependencies": {
     "@ensdomains/ensjs": "5.4.0",
     "@modelcontextprotocol/sdk": "1.32.2",
+    "phaser": "4.2.1",
     "viem": "2.58.8",
     "zod": "4.6.7"
   },
