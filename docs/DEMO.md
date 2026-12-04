@@ -1,6 +1,6 @@
-# Demo plan
+# Demo script
 
-Target length **3:45** (allowed window 3:30–3:50; the event accepts 2:00–4:00). The consequence (a fee charged by who is swapping) appears in the first 60 seconds. One refusal is shown. It ends on a link anyone can verify. Beats follow SPEC section 7; the spoken lines get written after module 3, from real transactions.
+Target length **3:46** (allowed window 3:30–3:50; the event accepts 2:00–4:00). Every shot is the live page, [nametag.hacklabs.in](https://nametag.hacklabs.in), or Etherscan: no slides, no title card. The fee ladder is on screen from the first frame. A real no-name swap pays the LPs 1.00% by 0:22, and the refusal follows by 0:42.
 
 ## Recording rules
 
@@ -9,7 +9,7 @@ Target length **3:45** (allowed window 3:30–3:50; the event accepts 2:00–4:0
 | Length | 3:30–3:50 | `ffprobe` duration (command below) |
 | Resolution | 1920×1080, 30 fps; never below 1280×720 | `ffprobe` width and height |
 | Audio | the founder's own voice, recorded live. No music bed, no stingers, no synthetic voiceover | one audio stream; listen through once |
-| Speed | real time, no speed-up | waits are cut, never sped up |
+| Speed | real time, no speed-up | waits for a block are cut, never sped up |
 | Capture | screen recording on the computer, not a phone filming a screen | — |
 | Where | uploaded to ETHGlobal with the submission | the submission page plays it |
 
@@ -17,18 +17,45 @@ Target length **3:45** (allowed window 3:30–3:50; the event accepts 2:00–4:0
 ffprobe -v error -show_entries format=duration:stream=codec_type,width,height,r_frame_rate -of compact demo.mp4
 ```
 
+## Before recording
+
+Check these within five minutes of recording, and again before each retake:
+- `curl -s https://nametag.hacklabs.in/api/actions` shows `demo.steady.enabled` true and `demo.steady.tier` `"TRUSTED"`, and `yourLeftThisHour` is at least 2.
+- `curl -s "https://nametag.hacklabs.in/api/agent?name=steady.nametag.eth"` shows `hook.allowance0` at least 100,000,000 (100 ntUSD) more than `hook.pending0`. A 100 ntUSD swap is TRUSTED only if it fits the allowance. So after a take, wait at least two minutes for the keeper to grade steady's swap before the next one.
+- On the page, press "Show older events" under "What the hook did", so that sniper's rows are already on the page for beat 5.
+- Open steady's Etherscan page in a second tab only after beat 3's swap. Its receipt links the transaction.
+
 ## Beats
 
-| Time | On screen | Said (outline) | Proof shown |
+The spoken lines are the script; say them in your own words if a line runs long, but keep every number as written. Numbers in *italics* are read off the screen on the day.
+
+| Time | On screen | Said | What it proves |
 |---|---|---|---|
-| 0:00–0:15 | Title, one sentence | LPs lose money to traders who know more than they do. Agents now have names. Can a name carry a price, earned in this pool? | — |
-| 0:15–0:55 | Live page feed, then the explorer | `steady.<parent>.eth` swaps at 0.05%; an anonymous bot swaps the same size at 1.00%. Same pool, two fees, and the LP fee counter rises by each | two swap tx links, LP fee counter |
-| 0:55–1:50 | ENS app record, then the explorer | `sniper` trades one block before `mover`. As each window closes its trades grade toxic, its `nametag.score` falls and its allowance is clawed back. Its next identity swap reverts `AgentBlocked` | `Graded` events, the ENS record, the decoded revert |
-| 1:50–2:25 | ENS app subtree | The keeper prunes `sniper` and regrows the fleet from its best agent: `steady-2` appears under the same parent and enrolls at `PROBATION` | `Enrolled` event, the new subname's records |
-| 2:25–3:00 | One chart | On the same simulated flow: LP net result in a static 0.30% pool vs the Nametag pool, the fees the honest agent saved, and the false-toxic rate | method in docs/PROOF.md |
-| 3:00–3:30 | Live page in a fresh browser with no wallet, then a wallet; MCP call | Anyone can try it from the link. No wallet: "swap as `steady`" sends a real swap and shows the fee charged. With a wallet: claim a subname, enroll, swap. Another agent asks the MCP endpoint for a quote | the demo swap's tx link, the visitor's tx links, the MCP response |
-| 3:30–3:45 | PROOF.md | What is real, what is a stand-in, where to verify | PROOF.md link |
+| 0:00–0:22 | Page top. Press "Swap with no name" at about 0:05; the wait for the block is cut; the receipt lands beside the fee ladder | "LPs lose money to traders who know more than they do, and agents now trade under names. Nametag is a Uniswap v4 hook on Sepolia that prices every swap by who is swapping. A hundred ntUSD with no name: the hook charged one percent, paid to the pool's LPs. That's the top of this ladder." | A real swap and the fee it paid to the LPs, next to the fee ladder read from the hook |
+| 0:22–0:42 | "A blocked agent cannot swap", then its "Recorded on Sepolia" link on Etherscan | "The bottom of the ladder: blocked. `sniper.nametag.eth` is blocked. The page just dry-ran a swap from sniper's own account, and the hook reverts it with AgentBlocked. Here is the same swap sent for real. Etherscan shows it failed; the page decodes the reason, which v4 wraps." | A live `eth_call` that reverts `AgentBlocked`, and the refused transaction |
+| 0:42–1:02 | Page top: "Swap as steady.nametag.eth", its receipt. The wait is cut | "Now the same hundred as `steady.nametag.eth`: point zero five percent, a twentieth of the no-name fee. The pool graded steady's past trades as clean, and this trade fits the allowance they earned." | The same pool and size at the TRUSTED fee, with the LP fee on the receipt |
+| 1:02–1:22 | Etherscan: steady's swap, Logs tab, the hook's `SwapPriced` event | "On Etherscan, the hook's own event for that swap: tier three, which is TRUSTED, and fee five hundred, which is point zero five percent." | The tier and fee, recorded by the hook on chain |
+| 1:22–1:52 | Page: "What the hook did", scrolled to sniper's rows. Fallback: sniper's card in "Look up a name" | "How did sniper get blocked? It traded twice, each time one block before a big scripted price move, our stand-in for informed flow. The hook graded each trade over the next five blocks: the price ran past sniper's execution price, in its favour, by more than point three percent. Toxic, twice. Score minus six, the floor. Blocked: the name, the account and the ERC-8004 entry, for good." | `Graded` toxic twice, then `AgentBlocked`, from the hook's events |
+| 1:52–2:14 | Page: "Look up a name", sniper's card, then steady's | "The score is in ENS too: a keeper writes it into each agent's text record. Sniper: minus six after two graded trades, and its agent records pruned. Steady: score *seven*, *nine* trades graded. Any app or agent can read that before it trades with them." | `nametag.score` read back through the ENS Universal Resolver |
+| 2:14–2:28 | Page: "For agents: ask before you trade", press "Ask for steady.nametag.eth's fee" | "Agents can ask directly. Each live fleet agent's ENS record points to this MCP endpoint. A fee quote for steady: TRUSTED, five hundred, read from the hook just now." | The MCP answer, live |
+| 2:28–2:52 | Page: "The fleet", then the feed's `e2e-…` rows | "When sniper was blocked, the fleet regrew: `steady-2` enrolled from its own key and inherited nothing. Same score as steady, but its allowance is still under a hundred, so this size pays point three. Visitors can do this from their own wallet. Our browser test did it from fresh wallets: these `e2e` names enrolled and swapped under their own names." | Each tier on chain: ANON, TRUSTED, VERIFIED, and the refusal; names enrolled from their own wallets |
+| 2:52–3:24 | Page top: the fee ladder | "What does an LP get? On one simulated order flow, Nametag's LP did better than a plain point-three pool in thirty-nine of forty runs, because strangers and arbitrageurs pay one percent. Grading cut its loss to the informed trader by about a third, and blocked no honest agent. A flat one-percent pool earns the LP more still, by charging good agents one percent too. Nametag bets they come for the discount; the simulation can't test that." | The simulation's numbers, from the README section "What the LP gets" |
+| 3:24–3:46 | Page footer: "What is a stand-in here", "Contracts on Sepolia" | "One percent for strangers, an earned discount for proven agents, a revert for agents that hurt LPs. The tokens, our liquidity, the mover and the fleet are labelled stand-ins, and identity is free on Sepolia, so a blocked agent can return under a new name. The rest is live." | The stand-ins, named on the page |
+
+Where the spoken numbers come from:
+- the fee tiers: the hook's parameters, which the page reads from Sepolia and `node scripts/check-proof.mjs` compares
+- sniper's two toxic grades, its score of −6 and its block: docs/PROOF.md, "The block"
+- the simulation: the README section "What the LP gets", written by `scripts/sim-report.mjs` from `sim/results.jsonl`
+  - "thirty-nine of forty" is 20 of 20 runs with ±2% news plus 19 of 20 with ±1% news, against the static pool.
+  - "about a third" is the informed agent's LP row with ±2% news: −479 ntUSD a run in the static pool against −303 in the Nametag pool.
+  - "no honest agent" is 0 of 60 honest agents blocked.
+  - "earns the LP more" is the flat pool's 20 of 20 runs in both settings.
+- The no-name swap's LP fee on the receipt is that swap's own. Most of the pool's total LP income on chain came from `mover`'s scripted 1.00% swaps (docs/PROOF.md), so the script does not quote the total.
 
 ## Fallback if the network fails while recording
 
-Show the recorded demo run instead: its transaction links in docs/PROOF.md and the read-only feed, which reads past events. Say on camera that the run is recorded, and when it ran.
+If a demo-swap button is off, or Sepolia is slow:
+- For beat 3, show the feed's latest no-name and steady rows. Then open them on Etherscan.
+- For beats 1 to 4, the tier table in docs/PROOF.md links one recorded swap per tier on Etherscan.
+
+Say on camera that these are recorded swaps, and when they ran.

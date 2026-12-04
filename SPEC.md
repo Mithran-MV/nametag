@@ -380,18 +380,17 @@ Real, not stand-ins:
 
 ## 7. Demo
 
-The script lives in docs/DEMO.md (spoken lines written after module 3). The consequence appears in the first 60 seconds.
+The script lives in docs/DEMO.md. Every shot is the live page or Etherscan. The fee ladder is on screen from the first frame; a real no-name swap pays the LPs 1.00% by 0:22, and the refusal follows by 0:42.
 
 **Video rules (the event's, plus ours):** 3:30–3:50 long, inside the event's 2:00–4:00 window. Recorded at 1080p; the event minimum is 720p. Real time, no speed-up. The founder's own voice, recorded live, with no music bed and no synthetic voiceover. Uploaded to ETHGlobal with the submission.
 
 | Time | Beat | On screen |
 |---|---|---|
-| 0:00–0:15 | LPs lose money to traders who know more than they do. Agents now have names. What if a name carried a price, earned in this pool? | Title, one sentence |
-| 0:15–0:55 | `steady.<parent>.eth` swaps at 0.05%; an anonymous bot swaps the same size at 1.00%. Same pool, two fees; the LP fee counter rises by each fee | Live page feed + explorer |
-| 0:55–1:50 | `sniper` trades one block before `mover`, several times. Once each window closes, its trades grade toxic; its `nametag.score` falls in the ENS app; its allowance is clawed back; then its next identity swap reverts `AgentBlocked` | ENS app record, explorer revert |
-| 1:50–2:25 | The keeper prunes `sniper` and regrows the fleet from its best agent: `steady-2` appears under the same parent and enrolls at `PROBATION` | ENS app subtree, `Enrolled` event |
-| 2:25–3:00 | Measured, on the same simulated flow: LP net result in a static 0.30% pool vs the Nametag pool, the fees the honest agent saved, and the false-toxic rate (method in docs/PROOF.md) | One chart |
-| 3:00–3:30 | Anyone can try it from the link. A fresh browser with no wallet presses "swap as `steady`" and sees the fee charged. A visitor with a wallet claims a subname, enrolls and swaps. Another agent asks the MCP endpoint for a fee quote | Live page in a fresh browser, MCP call |
-| 3:30–3:45 | What is real, what is a stand-in, where to verify | PROOF.md link |
+| 0:00–0:42 | A 100 ntUSD swap with no name pays 1.00% to the LPs, beside the fee ladder; `sniper` is blocked, and its swap reverts `AgentBlocked`, both as a live dry run and as the recorded transaction | Live page, Etherscan |
+| 0:42–1:22 | The same swap as `steady` pays 0.05%; the hook's `SwapPriced` event records the tier and fee | Live page, Etherscan |
+| 1:22–2:14 | How `sniper` was blocked: two trades one block before `mover`'s scripted moves, graded toxic, score −6, blocked. The keeper's `nametag.score` in ENS for `sniper` and `steady` | Live page feed and name lookup |
+| 2:14–2:52 | The MCP fee quote; `steady-2` regrown from its own key at VERIFIED; names enrolled and swapping from their own wallets | Live page |
+| 2:52–3:24 | The simulation's result: ahead of a static 0.30% pool in 39 of 40 runs, a third less lost to the informed agent, no honest agent blocked, and behind a flat 1.00% pool, which charges good agents 1.00% too | Live page |
+| 3:24–3:46 | The labelled stand-ins and the limits | Live page footer |
 
 The parent `.eth` name is chosen in module 2, after an availability check on Sepolia ENSv2.
