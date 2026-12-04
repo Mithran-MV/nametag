@@ -9,7 +9,18 @@ import { decimalsOf, pct, short, units } from "./format.ts";
  * Two buttons that need no wallet: each sends one real swap on Sepolia from one of our demo agents, and the
  * receipt shows what the hook charged. `tone` picks the button style for a red or a light background.
  */
-export function DemoSwap({ tone = "light", compact = false, showEmpty = false }: { tone?: "light" | "red"; compact?: boolean; showEmpty?: boolean }) {
+export function DemoSwap({
+  tone = "light",
+  compact = false,
+  showEmpty = false,
+  onSent,
+}: {
+  tone?: "light" | "red";
+  compact?: boolean;
+  showEmpty?: boolean;
+  /** The transactions a finished demo swap sent, so the town can tell which beat is the visitor's own demo. */
+  onSent?: (hashes: string[]) => void;
+}) {
   const { status, actions, refresh } = useLive();
   const [job, setJob] = useState<Job>();
   const [error, setError] = useState<string>();
@@ -23,7 +34,8 @@ export function DemoSwap({ tone = "light", compact = false, showEmpty = false }:
     try {
       const started = await api.demoSwap(as);
       setJob(started);
-      await follow(started.id, setJob);
+      const done = await follow(started.id, setJob);
+      onSent?.(done.steps.flatMap((s) => (s.hash ? [s.hash] : [])));
       refresh();
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "The server could not be reached. Try again in a moment.");
