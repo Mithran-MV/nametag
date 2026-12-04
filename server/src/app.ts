@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 
 import { redact } from "../../ens/src/env.ts";
 import { d, pool } from "../../agents/src/pool.ts";
+import { feedWindow } from "./feed.ts";
 import { clientIp, HttpError, ReadLimiter, readJson, requestUrl, sendJson, serveStatic } from "./http.ts";
 import { handleMcp } from "./mcp.ts";
 import { attachPresence } from "./presence.ts";
@@ -112,7 +113,7 @@ export function startApp(opts: { host: string; port: number; routes?: Route[] })
             const limit = Math.min(200, Math.max(1, Number(url.searchParams.get("limit") ?? 60) || 60));
             const counts = { swaps: 0, blocked: 0, graded: 0 };
             for (const r of indexer.rows) if (r.kind === "swap") counts.swaps++; else if (r.kind === "blocked") counts.blocked++; else if (r.kind === "graded") counts.graded++;
-            return sendJson(res, 200, { ready: state.indexedAt > 0, head: indexer.head, counts, rows: indexer.rows.slice(0, limit) });
+            return sendJson(res, 200, { ready: state.indexedAt > 0, head: indexer.head, counts, recent: Math.min(limit, indexer.rows.length), rows: feedWindow(indexer.rows, limit) });
           }
           case "/api/agent":
             return sendJson(res, 200, await lookup(url.searchParams.get("name") ?? "", amountParam(url)));

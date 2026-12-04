@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 
 import type { FeedRow } from "../api.ts";
 import { TierChip } from "../Badge.tsx";
@@ -20,7 +20,11 @@ export function LiveView() {
   const [limit, setLimit] = useState(30);
   const explorer = explorerOf(status);
   const pos = status?.pool.seededPosition;
-  const rows = (feed?.rows ?? []).filter((r) => filter === "all" || r.kind === filter || (filter === "enrolled" && r.kind === "unenrolled"));
+  // Past the first `recent` rows the feed keeps only blocks, enrolments and each name's latest grade and swaps.
+  const recent = feed?.recent ?? Number.POSITIVE_INFINITY;
+  const rows = (feed?.rows ?? [])
+    .map((r, i) => ({ r, older: i >= recent }))
+    .filter(({ r }) => filter === "all" || r.kind === filter || (filter === "enrolled" && r.kind === "unenrolled"));
   const count = (k: FeedRow["kind"]) => (feed?.rows ?? []).filter((r) => r.kind === k).length;
 
   return (
@@ -73,22 +77,29 @@ export function LiveView() {
               </tr>
             </thead>
             <tbody>
-              {rows.slice(0, limit).map((r) => (
-                <tr key={`${r.tx}:${r.logIndex}`} className={`feed-${r.kind}`}>
-                  <td className="feed-when">{ago(r.time) || `block ${r.block}`}</td>
-                  <td className="feed-who">
-                    {r.name ? <span className="feed-name">{label(r.name)}</span> : <span className="feed-noname">no name</span>}
-                    {r.kind === "swap" && r.senderLabel && <span className="feed-sender">{r.senderLabel}</span>}
-                  </td>
-                  <td className="feed-what">{describe(r)}</td>
-                  <td className="feed-tier">{r.kind === "swap" ? <TierChip tier={r.tier} feePips={r.feePips} /> : r.kind === "blocked" ? <TierChip tier="BLOCKED" /> : null}</td>
-                  <td className="feed-num">{r.kind === "swap" ? `${units(r.lpFee, decimalsOf(r.tokenIn), 6)} ${r.tokenIn}` : ""}</td>
-                  <td className="feed-tx">
-                    <a href={`${explorer}/tx/${r.tx}`} aria-label={`Transaction ${r.tx}`}>
-                      {short(r.tx, 4)}
-                    </a>
-                  </td>
-                </tr>
+              {rows.slice(0, limit).map(({ r, older }, i, shown) => (
+                <Fragment key={`${r.tx}:${r.logIndex}`}>
+                  {older && !shown[i - 1]?.older && (
+                    <tr className="feed-gap">
+                      <td colSpan={6}>Older events, in part: every block and enrolment, plus each name's latest grade and its latest swap at each tier.</td>
+                    </tr>
+                  )}
+                  <tr className={`feed-${r.kind}`}>
+                    <td className="feed-when">{ago(r.time) || `block ${r.block}`}</td>
+                    <td className="feed-who">
+                      {r.name ? <span className="feed-name">{label(r.name)}</span> : <span className="feed-noname">no name</span>}
+                      {r.kind === "swap" && r.senderLabel && <span className="feed-sender">{r.senderLabel}</span>}
+                    </td>
+                    <td className="feed-what">{describe(r)}</td>
+                    <td className="feed-tier">{r.kind === "swap" ? <TierChip tier={r.tier} feePips={r.feePips} /> : r.kind === "blocked" ? <TierChip tier="BLOCKED" /> : null}</td>
+                    <td className="feed-num">{r.kind === "swap" ? `${units(r.lpFee, decimalsOf(r.tokenIn), 6)} ${r.tokenIn}` : ""}</td>
+                    <td className="feed-tx">
+                      <a href={`${explorer}/tx/${r.tx}`} aria-label={`Transaction ${r.tx}`}>
+                        {short(r.tx, 4)}
+                      </a>
+                    </td>
+                  </tr>
+                </Fragment>
               ))}
             </tbody>
           </table>

@@ -2370,6 +2370,11 @@ table.feed {
 .feed-blocked {
   background: color-mix(in oklch, var(--red) 6%, white);
 }
+.feed-gap td {
+  background: var(--sunken);
+  color: var(--ink-2);
+  font-size: 0.84rem;
+}
 .feed-name {
   font-family: var(--marker);
   font-size: 1.15rem;
@@ -2613,6 +2618,9 @@ table.feed {
   .feed td {
     padding: 0;
     border: 0;
+  }
+  .feed-gap td {
+    grid-column: 1 / -1;
   }
   .feed td:empty {
     display: none;

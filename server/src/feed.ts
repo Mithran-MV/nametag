@@ -86,3 +86,31 @@ export function buildRows(hook: HookEvent[], swaps: PoolSwap[]): Row[] {
 export function positionFees(feeGrowthGlobal: bigint, liquidity: bigint): bigint {
   return (feeGrowthGlobal * liquidity) >> 128n;
 }
+
+/** Rows the feed keeps however old they are: there are few of them, and the page and the town need each one. */
+const KEPT = new Set<Row["kind"]>(["blocked", "enrolled", "unenrolled"]);
+/** At most this many older rows: anyone can enroll, so the kept rows need a ceiling. Blocks go in first. */
+export const KEPT_MAX = 100;
+
+/**
+ * What a page gets: the newest `limit` rows, then the older rows it still needs, all newest first. Those are every
+ * block, enrol and unenrol, each name's latest grade, and each name's latest swap at each tier, up to `max` of them,
+ * blocks first. A busy pool would otherwise push a blocked agent's block, or the last swap of a name that has
+ * stopped trading, out of the feed.
+ */
+export function feedWindow<R extends Row>(rows: R[], limit: number, max = KEPT_MAX): R[] {
+  const out = rows.slice(0, limit);
+  const keyOf = (r: Row) => (r.kind === "swap" ? `swap:${r.node ?? "-"}:${r.tier}` : r.kind === "graded" ? `graded:${r.node}` : null);
+  const have = new Set(out.map(keyOf));
+  const older: R[] = [];
+  for (const r of rows.slice(limit)) {
+    const key = keyOf(r);
+    if (key === null ? !KEPT.has(r.kind) : have.has(key)) continue;
+    have.add(key);
+    older.push(r);
+  }
+  if (older.length <= max) return out.concat(older);
+  const blocks = older.filter((r) => r.kind === "blocked").slice(0, max);
+  const keep = new Set([...blocks, ...older.filter((r) => r.kind !== "blocked").slice(0, max - blocks.length)]);
+  return out.concat(older.filter((r) => keep.has(r)));
+}

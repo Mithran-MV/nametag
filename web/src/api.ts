@@ -45,7 +45,8 @@ export type FeedRow =
   | (Base & { kind: "blocked"; node: Hex })
   | (Base & { kind: "enrolled"; node: Hex; account: Address; agentId: string })
   | (Base & { kind: "unenrolled"; node: Hex });
-export type Feed = { ready: boolean; head: string; counts: { swaps: number; blocked: number; graded: number }; rows: FeedRow[] };
+/** `rows` is newest first: every event among the newest `recent`, then only the older ones a page still needs. */
+export type Feed = { ready: boolean; head: string; counts: { swaps: number; blocked: number; graded: number }; recent: number; rows: FeedRow[] };
 
 export type DemoState = { enabled: boolean; reason?: string; account?: Address; eth?: string; tier?: Tier; feePips?: number };
 export type Actions = {

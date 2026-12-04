@@ -7,7 +7,7 @@ import { publicClient } from "../../ens/src/env.ts";
 import { registrationKey } from "../../ens/src/interop.ts";
 import { resolveAddr, resolveText } from "../../ens/src/records.ts";
 import { d, decodeRevert, hookAbi, managerAbi, pool, poolKey, stateViewAbi, swapTestAbi, Tier, usdPerEth } from "../../agents/src/pool.ts";
-import { buildRows, positionFees, type HookEvent, type PoolSwap, type Row } from "./feed.ts";
+import { buildRows, feedWindow, positionFees, type HookEvent, type PoolSwap, type Row } from "./feed.ts";
 
 /**
  * Everything the page and `/mcp` show, read from Sepolia (ADR-0005). Nothing here holds a key.
@@ -15,7 +15,8 @@ import { buildRows, positionFees, type HookEvent, type PoolSwap, type Row } from
  */
 const CHUNK = 2_000n; // blocks per getLogs call: public RPCs cap the range
 const OVERLAP = 12n; // blocks read again each pass, in case a lagging node answered with too few logs
-const LABELLED = 60; // newest rows that get a sender and a timestamp
+const RETRY_NAME_MS = 10 * 60_000; // a name lookup that gave nothing is asked again after this, or on a new enrol
+const LABELLED = 60; // newest rows that get a sender and a timestamp, with the older rows feedWindow keeps
 
 const positionAbi = parseAbi(["function getPositionLiquidity(uint256 tokenId) view returns (uint128)"]);
 const identityAbi = parseAbi(["function getMetadata(uint256 agentId, string metadataKey) view returns (bytes)"]);
@@ -56,6 +57,7 @@ export class Indexer {
   private seen = new Set<string>();
   private next = BigInt(pool.deployBlock);
   private names = new Map<Hex, string | null>(fleetNames);
+  private tried = new Map<Hex, { enrolled: string; at: number }>(); // node -> a lookup that gave no name
   private senders = new Map<Hex, Address>();
   private times = new Map<string, number>();
   rows: FeedRow[] = [];
@@ -92,7 +94,7 @@ export class Indexer {
     }
     this.head = head;
     const rows = buildRows(this.hook, this.swaps);
-    await this.label(rows.slice(0, LABELLED));
+    await this.label(rows);
     this.rows = rows.map((r) => ({
       ...r,
       name: "node" in r && r.node ? (this.names.get(r.node) ?? null) : null,
@@ -103,24 +105,35 @@ export class Indexer {
   }
 
   private async label(rows: Row[]) {
-    for (const r of rows) {
-      if ("node" in r && r.node && !this.names.has(r.node)) {
-        // Not cached until found: a node seen before its Enrolled event gets its name on a later pass.
-        const name = await this.nameOf(r.node);
-        if (name !== null) this.names.set(r.node, name);
-      }
+    // Every row gets its name: there are few names, and each costs one call, once.
+    for (const node of new Set(rows.flatMap((r) => ("node" in r && r.node ? [r.node] : [])))) {
+      if (this.names.has(node)) continue;
+      const name = await this.nameOf(node);
+      if (name !== null) this.names.set(node, name);
+    }
+    // A sender and a timestamp cost a call each, so only the rows a page sees first get them.
+    for (const r of feedWindow(rows, LABELLED)) {
       if (r.kind === "swap" && !this.senders.has(r.tx)) this.senders.set(r.tx, (await publicClient.getTransaction({ hash: r.tx })).from);
       if (!this.times.has(r.block)) this.times.set(r.block, Number((await publicClient.getBlock({ blockNumber: BigInt(r.block) })).timestamp));
     }
   }
 
-  /** A visitor's name, from its ERC-8004 `ens` metadata, accepted only if it hashes back to the node. */
+  /**
+   * A visitor's name, from its ERC-8004 `ens` metadata, accepted only if it hashes back to the node. A node with no
+   * Enrolled event yet gets its name on a later pass. A lookup that gave nothing (the metadata changed, or a lagging
+   * node answered from before it was written) is asked again after RETRY_NAME_MS, or at once if the node enrols again.
+   */
   private async nameOf(node: Hex): Promise<string | null> {
     const enrolled = [...this.hook].reverse().find((e) => e.kind === "Enrolled" && e.node === node);
     if (!enrolled || enrolled.kind !== "Enrolled") return null;
+    const id = `${enrolled.tx}:${enrolled.logIndex}`;
+    const tried = this.tried.get(node);
+    if (tried?.enrolled === id && Date.now() - tried.at < RETRY_NAME_MS) return null;
     const raw = await publicClient.readContract({ address: d.erc8004.identityRegistry, abi: identityAbi, functionName: "getMetadata", args: [enrolled.agentId, "ens"] });
     const name = hexToString(raw);
-    return namehash(name) === node ? name : null;
+    if (namehash(name) === node) return name;
+    this.tried.set(node, { enrolled: id, at: Date.now() });
+    return null;
   }
 }
 
