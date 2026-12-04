@@ -458,6 +458,21 @@ On 4 Dec 2026 three large web commits (the new stylesheet, the app at /app, and 
   - [MINOR] The README linked the hook's address only through PROOF. Fixed in `ddb78bb`: the hook and the PoolManager are shown inline with Etherscan links.
 - **Not fixed, and why:**
   - The only LP is our own position, and every named swap we can prove came from our fleet or our browser test's wallets. Letting visitors add liquidity is a scope change that was declined; PROOF states the limit.
-  - Three commits from the town's build each change 1,500 to 3,200 lines (most of one is a stylesheet). Splitting them would rewrite history, which this repo never does.
+  - Three commits from the town's build each changed 1,500 to 3,200 lines (most of one is a stylesheet). Later the same day the founder had them split into smaller commits at their original times (see the note at the top of this log).
   - ENSIP-28-style accounts with signed consent are not built (PROOF, Honest limits).
 - **Verified:** check-secrets and check-public 0 errors; `node scripts/check-proof.mjs` 41 of 41; the README's 21 permalinks land on their functions; `/`, `/classic`, `/play`, `/app`, `/api/status`, `/api/feed` and `/mcp` answer on the live site.
+
+### module-6: a private visit count (2026-12-04)
+
+- **Scope:** `040c8a9..c54f33e` (ADR-0011). A fresh-context hostile review read the change before it was committed; its findings were fixed in these commits.
+- **Findings and fixes:**
+  - [MAJOR] The beacon's per-address limit was the only cap, so a flood from many IPv6 /64s could grow the opens file and the heap until a restart could not read the file back and the whole server stayed down. Fixed: at most 3,000 opens a day are stored, 100 per visitor a day and 100,000 in all; the beacon is limited per IPv6 /48; a state file that cannot be read turns the count off instead of stopping the start.
+  - [MAJOR] The wrong-PIN lock lived in memory and reset on every restart, and a global hourly budget let the 4-digit PIN be walked in about two days. Fixed: the lock is kept on disk; after 50 wrong PINs from anyone, sign-in stays off until the PIN in the env file changes.
+  - [MAJOR] ADR-0011 called the visitor id anonymous and said no consent banner was needed. The id is a stable keyed hash of the address and browser, so it is pseudonymous. Fixed: the ADR and the private page say so, and the files are root-only.
+  - [MINOR] Signing out only cleared the cookie. Fixed: it ends every session (a generation in the signed token).
+  - [MINOR] A path could carry any printable character, such as a right-to-left override, into the founder's page as text. Fixed: URL path characters only, at most 120.
+  - [MINOR] The town's fallback to `/classic` counted two opens. Fixed: an open is sent once the path has held for a second.
+- **Not fixed, and why:**
+  - Visitors behind one shared address with the same browser count as one. The ADR says so.
+  - Anyone who learns the private path can turn sign-in off by spending the 50 wrong PINs. Changing the PIN on the server turns it back on; the ADR says so.
+- **Verified:** `npm run test:ts` 132 of 132 (17 for the count); `npm run typecheck`; `npm run web:build` (the beacon is in the bundle); check-secrets and check-public 0 errors. The private page was checked in a local harness with made-up opens: a wrong and a right PIN, desktop and phone widths, light and dark, sign-out. The CSP nonce is checked in a test.
