@@ -2,6 +2,8 @@
 
 Every finished module gets an independent, fresh-context review of its diff against SPEC.md. Findings tagged CRITICAL / MAJOR were fixed before moving on; the rest are listed with the reason.
 
+On 4 Dec 2026 three large web commits (the new stylesheet, the app at /app, and the town as the front door) were split into smaller commits. Each piece keeps the original commit's time and says in its body which commit it is part of. The hashes in this log were updated to match.
+
 ## Template
 
 ### module-N: <name>
@@ -325,59 +327,59 @@ Every finished module gets an independent, fresh-context review of its diff agai
 
 ### module-6: landing page and app redesign (2026-12-04)
 
-- **Scope:** `e9d55bc..0a56798`. The one-page site became a landing page at `/` and an app at `/app` (Swap, Name tag, Live, Agents, MCP) that takes any EIP-6963 browser wallet.
+- **Scope:** `e9d55bc..b3dfafe`. The one-page site became a landing page at `/` and an app at `/app` (Swap, Name tag, Live, Agents, MCP) that takes any EIP-6963 browser wallet.
 - **Reviewer:** hostile-reviewer, fresh context, on the diff against SPEC.md, AGENTS.md and the rules table. check-secrets and check-public: 0 errors on 155 tracked files.
 - **Findings and fixes:**
-  - [MAJOR, blocking] A cancelled or replaced transaction was saved as a finished step. viem's `waitForTransactionReceipt` returns the replacement's receipt, and a cancel (a 0-value self-send) succeeds, so a cancelled link or enroll was stored as done. Fixed in `985e1b0`: `waitMined` (web/src/wallet.ts) accepts a sped-up copy and throws on a cancel or a different transaction; steps save the hash that actually landed.
-  - [MAJOR, blocking] A swap or registration that took more than viem's 180 s timeout re-enabled the button while the transaction was still pending, inviting a second send (AGENTS.md: never retry an unknown payment blindly). Fixed in `985e1b0`: the page waits with no timeout, keeps the step busy, and links the sent transaction on Etherscan.
-  - [MAJOR] Copy said a blocked agent's pool "never trades with it again under that name, account or agent id", and "Front-runners don't get in". A blocked account can still swap with no name at 1.00% (SPEC section 5; `blockedAccount` is checked in `enroll`). Fixed in `5d575f2` on the landing page and in the fleet section: swaps under the name revert, the name, account and agent id can never enroll again, and the account pays the stranger's fee without a name.
-  - [MINOR] Fixed in `5d575f2`: "Regulars pay 0.05%" now says "as little as" (the allowance); the lede no longer says the hook reads ENS on every swap (it checks ENS at enrollment); the MCP line names live fleet agents only (sniper's record is pruned); the footer and the Live tab no longer say "every number" or "every event"; the door pairs the recorded refusal with the name the refusal check is about, not the newest blocked row.
-  - [MINOR] Fixed in `780802b`: a name forgotten with "Start over" is remembered per account in localStorage, so the feed lookup does not bring it back after a reload; balance and name lookups that finish after an account switch are dropped.
-  - [MINOR] Fixed in `985e1b0`: the faucet button shows only while the faucet can still serve this visitor today; past that, the card says when it serves them again. Rejecting the swap after the approval landed no longer says "Nothing was sent".
+  - [MAJOR, blocking] A cancelled or replaced transaction was saved as a finished step. viem's `waitForTransactionReceipt` returns the replacement's receipt, and a cancel (a 0-value self-send) succeeds, so a cancelled link or enroll was stored as done. Fixed in `ee06f86`: `waitMined` (web/src/wallet.ts) accepts a sped-up copy and throws on a cancel or a different transaction; steps save the hash that actually landed.
+  - [MAJOR, blocking] A swap or registration that took more than viem's 180 s timeout re-enabled the button while the transaction was still pending, inviting a second send (AGENTS.md: never retry an unknown payment blindly). Fixed in `ee06f86`: the page waits with no timeout, keeps the step busy, and links the sent transaction on Etherscan.
+  - [MAJOR] Copy said a blocked agent's pool "never trades with it again under that name, account or agent id", and "Front-runners don't get in". A blocked account can still swap with no name at 1.00% (SPEC section 5; `blockedAccount` is checked in `enroll`). Fixed in `1ab1ad4` on the landing page and in the fleet section: swaps under the name revert, the name, account and agent id can never enroll again, and the account pays the stranger's fee without a name.
+  - [MINOR] Fixed in `1ab1ad4`: "Regulars pay 0.05%" now says "as little as" (the allowance); the lede no longer says the hook reads ENS on every swap (it checks ENS at enrollment); the MCP line names live fleet agents only (sniper's record is pruned); the footer and the Live tab no longer say "every number" or "every event"; the door pairs the recorded refusal with the name the refusal check is about, not the newest blocked row.
+  - [MINOR] Fixed in `7ef781b`: a name forgotten with "Start over" is remembered per account in localStorage, so the feed lookup does not bring it back after a reload; balance and name lookups that finish after an account switch are dropped.
+  - [MINOR] Fixed in `ee06f86`: the faucet button shows only while the faucet can still serve this visitor today; past that, the card says when it serves them again. Rejecting the swap after the approval landed no longer says "Nothing was sent".
   - [MINOR] Not fixed: "Use it" on a name the account already holds goes through ERC-8004 registration again, because the name check does not return an agent id. A visitor who registered and then lost the page's state gets a second registry entry. The Live tab's filter counts come from the loaded rows (200 at most), not the server's totals.
 - **Verified:**
   - Typecheck clean, `npm run test:ts` 77 of 77, `web:build` passes.
-  - In the browser, with a mock wallet that forwards reads to the public Sepolia RPC and rejects every send: steady connects and is offered "Swap 100 ntUSD as steady.nametag.eth"; rejecting it shows the cancel message and nothing is sent; an empty account on an IP that used today's faucet sees "Not enough ntUSD" and when the faucet serves it again; a wallet that does not announce itself connects on a click in the app's first frame (`b1c1bf8`); a wallet that announces itself is listed alone.
-  - `npm run test:e2e` against the live page at `346faf1`: the no-wallet test passed (landing page, refusal, a demo swap landed). The own-wallet test failed at connect: the click landed before the injected wallet was listed. Fixed in `b1c1bf8` and checked on the live page: the injected wallet connects on the first click. The rest of that test (faucet, swap, name claim) could not run today: this machine's IP has used its faucet and claim limits (rolling 24 hours).
+  - In the browser, with a mock wallet that forwards reads to the public Sepolia RPC and rejects every send: steady connects and is offered "Swap 100 ntUSD as steady.nametag.eth"; rejecting it shows the cancel message and nothing is sent; an empty account on an IP that used today's faucet sees "Not enough ntUSD" and when the faucet serves it again; a wallet that does not announce itself connects on a click in the app's first frame (`ebc3be9`); a wallet that announces itself is listed alone.
+  - `npm run test:e2e` against the live page at `1a53240`: the no-wallet test passed (landing page, refusal, a demo swap landed). The own-wallet test failed at connect: the click landed before the injected wallet was listed. Fixed in `ebc3be9` and checked on the live page: the injected wallet connects on the first click. The rest of that test (faucet, swap, name claim) could not run today: this machine's IP has used its faucet and claim limits (rolling 24 hours).
 
 ### module-6: the village at /play (2026-12-04)
 
-- **Scope:** `6ef8f32..ee59178`. A walkable 2D village at `/play` (ADR-0008): Phaser 4.2.1 and Kenney's CC0 tiles draw the pool as a street, every move is one row of `/api/feed`, and each place opens a panel the app at `/app` already has. `/` and `/app` each gained one link.
+- **Scope:** `3a6fe4e..858622d`. A walkable 2D village at `/play` (ADR-0008): Phaser 4.2.1 and Kenney's CC0 tiles draw the pool as a street, every move is one row of `/api/feed`, and each place opens a panel the app at `/app` already has. `/` and `/app` each gained one link.
 - **Reviewer:** hostile-reviewer, fresh context, on the diff against SPEC.md, AGENTS.md and the rules table. It ran typecheck, `web/test/village.test.ts` (11 of 11), a build (Phaser only in the PlayRoot chunk), check-secrets and check-public (0 errors), and `replayOf`, `whoOf` and `lastTiers` on the live feed. No browser.
 - **Findings and fixes:**
-  - [MAJOR] Clicking the map did not focus it, because Phaser cancels `mousedown` on its canvas, so the arrow keys did nothing until the map was reached with Tab. Fixed in `978f152`: the map takes focus on `pointerdown`. Also fixed there, found while checking: a key tap shorter than a frame took no step.
-  - [MAJOR] A walk started before a panel opened could arrive and swap the open panel for another, unmounting a swap that might be waiting on the wallet. Fixed in `978f152`: opening a panel stops the walk, and arriving or pressing E opens nothing while a panel is open.
-  - [MAJOR] Replayed events looked live on the map, and every row that arrived after load said "Just now", including rows held behind a panel or indexed a poll late. PROOF overclaimed "only events the hook emitted while the page was open". Fixed in `978f152` (a "Replay of earlier swaps" label on the map while replays play; live rows show their own block time) and `07c9666` (PROOF says when a row can play late).
-  - [MAJOR, not yet in the data] An agent blocked by its own swap could lose its BLOCKED tag. The hook emits Graded and AgentBlocked before that swap's SwapPriced, which carries no name, so the swap beat walked the agent out of the lock-up and tagged it ANON, and `lastTiers` read ANON first. Fixed in `87260d9`: within one transaction the swap plays first, a block always wins in `lastTiers` and in the scene, and the log line says "sniper's account, with no name". Tested.
-  - [MINOR] Fixed in `87260d9` and `978f152`: the visitor's own beat is never dropped in a burst, and skipped beats still reach the log; the visitor's name tag keeps their name after their own swap; the graded line no longer claims it was the agent's last trade; an event with a node but no resolved name plays its own character; one failing beat cannot stop the queue; focus returns to the map after a panel opened from the prompt; the log region is always in the page, so its first line is announced, and the place you stand at is announced; the empty log says when the server did not answer.
+  - [MAJOR] Clicking the map did not focus it, because Phaser cancels `mousedown` on its canvas, so the arrow keys did nothing until the map was reached with Tab. Fixed in `d4fd9d4`: the map takes focus on `pointerdown`. Also fixed there, found while checking: a key tap shorter than a frame took no step.
+  - [MAJOR] A walk started before a panel opened could arrive and swap the open panel for another, unmounting a swap that might be waiting on the wallet. Fixed in `d4fd9d4`: opening a panel stops the walk, and arriving or pressing E opens nothing while a panel is open.
+  - [MAJOR] Replayed events looked live on the map, and every row that arrived after load said "Just now", including rows held behind a panel or indexed a poll late. PROOF overclaimed "only events the hook emitted while the page was open". Fixed in `d4fd9d4` (a "Replay of earlier swaps" label on the map while replays play; live rows show their own block time) and `f2f161b` (PROOF says when a row can play late).
+  - [MAJOR, not yet in the data] An agent blocked by its own swap could lose its BLOCKED tag. The hook emits Graded and AgentBlocked before that swap's SwapPriced, which carries no name, so the swap beat walked the agent out of the lock-up and tagged it ANON, and `lastTiers` read ANON first. Fixed in `cda6bdb`: within one transaction the swap plays first, a block always wins in `lastTiers` and in the scene, and the log line says "sniper's account, with no name". Tested.
+  - [MINOR] Fixed in `cda6bdb` and `d4fd9d4`: the visitor's own beat is never dropped in a burst, and skipped beats still reach the log; the visitor's name tag keeps their name after their own swap; the graded line no longer claims it was the agent's last trade; an event with a node but no resolved name plays its own character; one failing beat cannot stop the queue; focus returns to the map after a panel opened from the prompt; the log region is always in the page, so its first line is announced, and the place you stand at is announced; the empty log says when the server did not answer.
   - [MINOR] Not fixed: the landing page's link to the village is hidden below 760 px with the rest of its nav; phones reach `/play` from the app's tab bar.
 - **Verified:**
   - Typecheck clean, `npm run test:ts` 90 of 90 (13 village tests), `web:build` passes, check-secrets 0 errors.
-  - In the browser at `978f152`, on the dev server against the live feed: the replay label shows during the replay; a click on the plaza walked there and focused the map; two arrow taps took two steps; clicking the shop's label and then "The gate" in the list kept the gate's panel open and stopped the walk; closing a panel opened from the prompt put focus on the map; a live beat's log line read "At 10:18", its row's own time, with no replay label; no errors on that page load.
+  - In the browser at `d4fd9d4`, on the dev server against the live feed: the replay label shows during the replay; a click on the plaza walked there and focused the map; two arrow taps took two steps; clicking the shop's label and then "The gate" in the list kept the gate's panel open and stopped the walk; closing a panel opened from the prompt put focus on the map; a live beat's log line read "At 10:18", its row's own time, with no replay label; no errors on that page load.
   - Not checked in the browser: the self-block order (no such transaction on Sepolia yet; covered by a unit test).
 
 ### module-6: the town is the front door (2026-12-04)
 
-- **Scope:** `11c7ef6..7911dc6`, plus the doc commits `969e1f7` and `fb39e72`. The site opens as a game (ADR-0009):
+- **Scope:** `69d1695..acbed40`, plus the doc commits `942ad70` and `b522664`. The site opens as a game (ADR-0009):
   - `/` and `/play` are a 36 by 24 Phaser town with a title screen, keepers who talk, a dialogue box, a HUD and a touch stick;
   - six quests are finished by the visitor's own chain events;
   - other visitors walk the town live over a presence socket at `/ws`;
   - the landing page moved to `/classic`.
 - **Reviewer:** hostile-reviewer, fresh context, on the diff against SPEC.md, AGENTS.md and the rules table. It ran typecheck, `npm run test:ts` (103 of 103) and `web:build`, and sent crafted requests to a local server.
 - **Findings and fixes:**
-  - [CRITICAL] One unauthenticated upgrade request (`GET //:99999`) crashed the server. `new URL` threw inside the `upgrade` listener, and the HTTP handler had the same pattern. Fixed in `3c0a6fe`: `requestUrl` (server/src/http.ts) returns null on a URL that does not parse, and both handlers answer 400. Covered by a test that sends the raw request and connects afterwards.
-  - [MAJOR] After switching from a funded, enrolled account to an empty one, the first render paired the new account with the old balances and name. `coins` and `nametag` could then be kept as done for the wrong account. Fixed in `39897a3`: the wallet provider clears balances and name in the same render as the account change, so no consumer sees the pair.
-  - [MAJOR] Every move was serialized once per receiver. With 150 visitors that is about 180k sends a second on the event loop that also runs the faucet and the demo runner. Fixed in `1c9c2dd`:
+  - [CRITICAL] One unauthenticated upgrade request (`GET //:99999`) crashed the server. `new URL` threw inside the `upgrade` listener, and the HTTP handler had the same pattern. Fixed in `acd6766`: `requestUrl` (server/src/http.ts) returns null on a URL that does not parse, and both handlers answer 400. Covered by a test that sends the raw request and connects afterwards.
+  - [MAJOR] After switching from a funded, enrolled account to an empty one, the first render paired the new account with the old balances and name. `coins` and `nametag` could then be kept as done for the wrong account. Fixed in `d5b9bf5`: the wallet provider clears balances and name in the same render as the account change, so no consumer sees the pair.
+  - [MAJOR] Every move was serialized once per receiver. With 150 visitors that is about 180k sends a second on the event loop that also runs the faucet and the demo runner. Fixed in `3f72059`:
     - moves and emotes go out in one `tick` message every 200 ms for the whole town, serialized once;
     - a burst of steps is one cell per visitor;
     - IPv6 is also capped at 12 connections per /48.
     - Declined: dropping moves to a cell that is not adjacent. A dropped message would leave the server's cell stale and then reject every later step. A teleport is only drawn as a glide, and cells must still be walkable.
-  - [MAJOR] The rate limit had almost no headroom. Walking (150 ms a step) while emoting came to 39.6 messages per 5 s against a limit of 40, so a burst after a network stall cut the visitor off for 60 s. Fixed in `1c9c2dd`: 80 per 5 s.
-  - [MINOR] Fixed in `cd8a837`: the "Watch the gate" quest could miss the demo swap's beat when the panel was closed before the job finished. The town now records each hash as soon as the job reports it. Dialogue lines and quest notes no longer fall back to hardcoded fees before `/api/status` answers, and no note is kept until it does.
-  - [MINOR] Fixed in `fd64f0a`:
+  - [MAJOR] The rate limit had almost no headroom. Walking (150 ms a step) while emoting came to 39.6 messages per 5 s against a limit of 40, so a burst after a network stall cut the visitor off for 60 s. Fixed in `3f72059`: 80 per 5 s.
+  - [MINOR] Fixed in `823124d`: the "Watch the gate" quest could miss the demo swap's beat when the panel was closed before the job finished. The town now records each hash as soon as the job reports it. Dialogue lines and quest notes no longer fall back to hardcoded fees before `/api/status` answers, and no note is kept until it does.
+  - [MINOR] Fixed in `734261b`:
     - an old socket's late `close` could clear the peers of a new connection; its handlers are detached on cleanup;
     - the title's comment and ADR-0009's title-screen line now match the as-built rule that presence carries no names.
-  - [MINOR] Fixed in `1c9c2dd`: the Origin check used the first `X-Forwarded-Host` entry, which a script can set. It now uses the last entry, which Apache appends.
+  - [MINOR] Fixed in `3f72059`: the Origin check used the first `X-Forwarded-Host` entry, which a script can set. It now uses the last entry, which Apache appends.
 - **Verified:**
   - Typecheck clean, `npm run test:ts` 109 of 109, `web:build` passes, check-secrets and check-public 0 errors.
   - In the browser, on the dev server against the live API with a local presence server and two tabs:
@@ -385,7 +387,7 @@ Every finished module gets an independent, fresh-context review of its diff agai
     - a wave in one tab appeared over that visitor in the other;
     - steps in one tab moved that visitor in the other;
     - no console errors.
-  - Live, at `fd64f0a` behind Apache:
+  - Live, at `734261b` behind Apache:
     - two scripted visitors got welcome and join, and a tick carrying one move and one wave;
     - a fifth connection from one IP got 429, and a foreign Origin got 403;
     - while this machine held its 4 slots, a visitor from the server's own IP connected, so Apache passes X-Forwarded-For on upgrades;
@@ -395,16 +397,16 @@ Every finished module gets an independent, fresh-context review of its diff agai
 
 ### module-6: five maps for the town, and the demo script after a judge simulation (2026-12-04)
 
-- **Scope:** `5a3157e..8188f8f`. The town has five maps, picked on the title screen beside the character (ADR-0010): meadow, autumn, snow, night and crypt. Every map has the same cells, places and keepers; only the tiles, the palette, the light and the weather change. `docs/DEMO.md` was rewritten to 11 beats (3:46).
+- **Scope:** `c7d2ff8..47c7380`. The town has five maps, picked on the title screen beside the character (ADR-0010): meadow, autumn, snow, night and crypt. Every map has the same cells, places and keepers; only the tiles, the palette, the light and the weather change. `docs/DEMO.md` was rewritten to 11 beats (3:46).
 - **Reviewer:** hostile-reviewer, fresh context, on the diff against SPEC.md, AGENTS.md and the rules table. It ran typecheck, `npm run test:ts` (114 of 114) and `web:build`. It read Tiny Town's pixels to find which frames hold each recoloured colour, and checked the script's spoken numbers against `/api/agent`, docs/PROOF.md and the README.
 - **Findings and fixes:**
-  - [MAJOR] Beat 9 said "every move in it is a chain event", but visitors walk over the presence socket, which the README says is not on chain. Fixed in `adf0ac2`: "every agent that walks through its gate is a chain event … Other visitors walk it with you, off chain."
-  - [MINOR] The new beat order left 1:10 between steady's swap and the MCP quote, and grading takes about two minutes, so in one take the quote could answer VERIFIED while the script says TRUSTED. Fixed in `adf0ac2`: beat 8 now starts with a cut pause until steady's card reads "0.00 waiting to be graded".
-  - [MINOR] "Thirty-nine" was credited to the README section "What the LP gets", which has only the ±2% half. Fixed in `adf0ac2`: the script cites the README's opening list for the total, and docs/PROOF.md's "±2% news" and "±1% news" tables for each half.
-  - [MINOR] Picking a map while an agent passed through the gate re-skinned the gate shut. Fixed in `945abd0`: the scene keeps the gate's state and re-applies it after a re-skin.
-  - [MINOR] Reduced motion was read only when a map was drawn, so turning it on later left the lights flickering and the weather falling. Fixed in `945abd0`: a change of the setting redraws the light and weather.
-  - [MINOR] Snow's dirt colours also appear in houses, doors, fences and tree trunks (frames 15, 16, 63, 68–75 and others), so snow greyed them too. Fixed in `799fb56`: grass and leaf colours change anywhere, and the dirt colours change only inside the nine path frames. A new test puts the same brown in a path frame and a trunk frame.
-  - [MINOR] Each pick of snow or autumn fast-forwarded 960 particle steps at once, which stutters when arrowing through the picker. Fixed in `945abd0`: steps of 100 ms, 160 in all.
+  - [MAJOR] Beat 9 said "every move in it is a chain event", but visitors walk over the presence socket, which the README says is not on chain. Fixed in `0f70019`: "every agent that walks through its gate is a chain event … Other visitors walk it with you, off chain."
+  - [MINOR] The new beat order left 1:10 between steady's swap and the MCP quote, and grading takes about two minutes, so in one take the quote could answer VERIFIED while the script says TRUSTED. Fixed in `0f70019`: beat 8 now starts with a cut pause until steady's card reads "0.00 waiting to be graded".
+  - [MINOR] "Thirty-nine" was credited to the README section "What the LP gets", which has only the ±2% half. Fixed in `0f70019`: the script cites the README's opening list for the total, and docs/PROOF.md's "±2% news" and "±1% news" tables for each half.
+  - [MINOR] Picking a map while an agent passed through the gate re-skinned the gate shut. Fixed in `2cd4c2a`: the scene keeps the gate's state and re-applies it after a re-skin.
+  - [MINOR] Reduced motion was read only when a map was drawn, so turning it on later left the lights flickering and the weather falling. Fixed in `2cd4c2a`: a change of the setting redraws the light and weather.
+  - [MINOR] Snow's dirt colours also appear in houses, doors, fences and tree trunks (frames 15, 16, 63, 68–75 and others), so snow greyed them too. Fixed in `c370bb8`: grass and leaf colours change anywhere, and the dirt colours change only inside the nine path frames. A new test puts the same brown in a path frame and a trunk frame.
+  - [MINOR] Each pick of snow or autumn fast-forwarded 960 particle steps at once, which stutters when arrowing through the picker. Fixed in `2cd4c2a`: steps of 100 ms, 160 in all.
 - **Checked and found sound by the reviewer:**
   - no leaks across repeated map changes (old tilemap, light tweens, emitters, two recoloured textures at most);
   - the maps never change `walkable`, presence validation, quests or the chain beats;
@@ -414,27 +416,27 @@ Every finished module gets an independent, fresh-context review of its diff agai
 - **Verified:**
   - Typecheck clean, `npm run test:ts` 115 of 115, `web:build` passes, check-secrets and check-public 0 errors, `node scripts/check-proof.mjs` 41 of 41.
   - In the browser on the dev server, the snow map draws snowy ground and trees while the bank's doors, the signs and the trunks keep their brown. No new console errors.
-  - Live, at `adf0ac2`: `/`, `/play`, `/classic`, `/app`, `/api/status` and `/api/feed` return 200. The served game chunk is the same file as the local build and contains the gate, motion and path-only recolour code. The other sites on the host answered as before the deploy.
+  - Live, at `0f70019`: `/`, `/play`, `/classic`, `/app`, `/api/status` and `/api/feed` return 200. The served game chunk is the same file as the local build and contains the gate, motion and path-only recolour code. The other sites on the host answered as before the deploy.
   - Not checked in a browser: turning reduced motion on while playing (it can't be toggled here), and a map change mid-swap. Both are covered by reading the code.
 
 ### module-6: gas per swap (2026-12-04)
 
-- **Scope:** `1a9541e..29085fb`. `npm run gas` (`agents/src/gas.ts`) measures gas per swap on a local anvil fork of Sepolia. It sends real transactions from the agents' own accounts, impersonated, through the live Nametag pool and through a plain 0.30% v4 pool that it creates on the fork with the same tokens, price and liquidity. docs/PROOF.md has a "Gas per swap" section, and the README has a Limits line and a Quickstart command.
-- **Reviewer:** hostile-reviewer, fresh context, on `86cc461..2442168`. It ran typecheck and `forge test --match-contract GasTest -vv`, checked the arithmetic against the run's output, and read the live pool's state with `cast`.
+- **Scope:** `6a7e066..facad60`. `npm run gas` (`agents/src/gas.ts`) measures gas per swap on a local anvil fork of Sepolia. It sends real transactions from the agents' own accounts, impersonated, through the live Nametag pool and through a plain 0.30% v4 pool that it creates on the fork with the same tokens, price and liquidity. docs/PROOF.md has a "Gas per swap" section, and the README has a Limits line and a Quickstart command.
+- **Reviewer:** hostile-reviewer, fresh context, on `55cdace..b111ebf`. It ran typecheck and `forge test --match-contract GasTest -vv`, checked the arithmetic against the run's output, and read the live pool's state with `cast`.
 - **Findings and fixes:**
-  - [MAJOR] The headline understated a name-tag swap. A name's record keeps its allowance and pending amount in one slot, which `enroll` leaves empty. So a new name's first trade writes a third empty slot. And while the hook has fewer than R = 64 snapshots, each block's first swap writes one more. Fixed in `d0fcdbf` and `29085fb`:
+  - [MAJOR] The headline understated a name-tag swap. A name's record keeps its allowance and pending amount in one slot, which `enroll` leaves empty. So a new name's first trade writes a third empty slot. And while the hook has fewer than R = 64 snapshots, each block's first swap writes one more. Fixed in `645b255` and `facad60`:
     - the script measures a new name's first trade, with its record set on the fork to what `enroll` leaves and read back through `agentOf`: 593,220 gas, three empty slots;
     - the docs give the snapshot case from source, and the live `snapCount()` (175);
     - the docs relate both one-time cases to the first-day receipts, which are about 108k above the fork's numbers.
-  - [MAJOR] Grading was measured over empty blocks (1 to 3 snapshots a trade), and a grade that blocks was not covered. Fixed in `d0fcdbf` and `29085fb`:
+  - [MAJOR] Grading was measured over empty blocks (1 to 3 snapshots a trade), and a grade that blocks was not covered. Fixed in `645b255` and `facad60`:
     - three trades are queued in one block, with a swap in each of the next W blocks, so the measured swap grades each over W + 1 block prices: 365,499 gas, about 54k a trade;
     - a grade that blocks its agent is measured: 575,091 gas, three empty slots;
     - the 1.3M worst case (three blocking grades in one swap) is stated as arithmetic, not measured.
-  - [MINOR] The chain-id check sat inside a `try` that swallowed it, and an exited anvil went unnoticed. Fixed in `d0fcdbf`: the check runs outside the `try`, and the script stops with anvil's last error output if anvil exits. It still uses a free port from the OS, so it cannot reach the other anvil on 8547.
-  - [MINOR] `RPC_URL` went on anvil's command line (visible in `ps`), and anvil's error output was passed through. Fixed in `d0fcdbf`: anvil forks a local relay that forwards to `RPC_URL`, and its error output is captured.
-  - [MINOR] A public-RPC error while reading the recorded receipts threw away the fork's results. Fixed in `d0fcdbf`: the fork's table prints first, and each receipt is read on its own.
-  - [MINOR] Row labels were fixed text. Fixed in `d0fcdbf`: each name-tag row must be priced as the name and add one queued trade, each grading row must emit the expected `Graded` and `AgentBlocked` events, and the blocked row must revert. Otherwise the script stops.
-  - [MINOR] The claim about a queue that reuses its slots left out the refunds lost and what happens when the ring is full. Fixed in `29085fb`: both are stated, and the claim is labelled not built or measured. "Anvil charges Sepolia's live schedule" now quotes the check it rests on: an `approve` at 128k on the fork, 129k on Sepolia.
+  - [MINOR] The chain-id check sat inside a `try` that swallowed it, and an exited anvil went unnoticed. Fixed in `645b255`: the check runs outside the `try`, and the script stops with anvil's last error output if anvil exits. It still uses a free port from the OS, so it cannot reach the other anvil on 8547.
+  - [MINOR] `RPC_URL` went on anvil's command line (visible in `ps`), and anvil's error output was passed through. Fixed in `645b255`: anvil forks a local relay that forwards to `RPC_URL`, and its error output is captured.
+  - [MINOR] A public-RPC error while reading the recorded receipts threw away the fork's results. Fixed in `645b255`: the fork's table prints first, and each receipt is read on its own.
+  - [MINOR] Row labels were fixed text. Fixed in `645b255`: each name-tag row must be priced as the name and add one queued trade, each grading row must emit the expected `Graded` and `AgentBlocked` events, and the blocked row must revert. Otherwise the script stops.
+  - [MINOR] The claim about a queue that reuses its slots left out the refunds lost and what happens when the ring is full. Fixed in `facad60`: both are stated, and the claim is labelled not built or measured. "Anvil charges Sepolia's live schedule" now quotes the check it rests on: an `approve` at 128k on the fork, 129k on Sepolia.
 - **Verified:**
   - `npm run gas` at block 12268071: every case's preconditions held, and anvil exited at the end. The figures in PROOF.md and the README are this run's.
   - The `RPC_URL` relay path: with `RPC_URL` set to the public endpoint, a second run at block 12268092 gave the same gas for every case, and anvil exited at the end.
@@ -442,18 +444,18 @@ Every finished module gets an independent, fresh-context review of its diff agai
 
 ### module-6: the submit check: demo script, what is reused, and gas against the discount (2026-12-04)
 
-- **Scope:** `3d056a3..7fcccdf`, after two fresh-context passes at `498b4ac`: a judge simulation on `docs/DEMO.md`, and a prize-clause audit of the repo against the event's rules and each partner prize's clauses, read literally.
+- **Scope:** `b8469f9..539db42`, after two fresh-context passes at `c6572d5`: a judge simulation on `docs/DEMO.md`, and a prize-clause audit of the repo against the event's rules and each partner prize's clauses, read literally.
 - **Findings and fixes:**
-  - [MAJOR] Beat 2 said "the record that blocked it is in ENS". The hook's storage blocked it; ENS holds the keeper's mirror (SPEC section 5). Fixed in `3d056a3`: "the hook's record that blocked it is mirrored in ENS".
-  - [MAJOR] Beat 6 read steady-2's allowance but not what is still pending, and TRUSTED needs `pending0 + amount ≤ allowance0` (SPEC section 4). Its fallback line was wrong on the day (100 was under the allowance). Fixed in `3d056a3`: the line names both numbers, and the pre-roll check reads `pending0` and waits for steady-2's last trade to be graded.
-  - [MAJOR] The README did not separate what was built during the event from what was reused. Fixed in `456f8db`: a "Built here, and what is reused" section lists the submodules at their pins, `BaseHook`, `HookMiner`, the npm packages, Kenney's CC0 tiles, the three OFL fonts, and the two scripts and doc headings from our own pre-event kit.
-  - [MINOR] At 3:46 the video had 14 seconds before the 4:00 cap, with two beats spoken at about 170 words a minute. Fixed in `3d056a3`: 3:38, the simulation beat cut to 57 words, and the town beat to 40.
-  - [MINOR] The simulation's numbers were only spoken, over a page that does not show them. Fixed in `3d056a3`: beat 9 shows the README's "What the LP gets" chart and numbers.
-  - [MINOR] The script never mentioned gas, and neither the repo nor PROOF said when a name tag's discount pays for its extra gas. Fixed in `3d056a3` (one spoken line) and `7fcccdf` (PROOF, "Gas per swap": the break-even trade size as arithmetic on the measured table, with the assumed gas and ETH prices named).
-  - [MINOR] The video ended on 48 seconds of static page. Fixed in `3d056a3`: the simulation comes before the town, and the video ends on the lock-up's live `AgentBlocked`.
-  - [MINOR] The town replays the last four swaps when it opens, so "that one is the swap I just sent" could point at a replay. Fixed in `3d056a3`: wait for the replay to finish before sending.
-  - [MINOR] SPEC section 7's beat table had drifted from the script. Fixed in `3d056a3`: it matches, and it says `docs/DEMO.md` wins if the two disagree.
-  - [MINOR] The README linked the hook's address only through PROOF. Fixed in `456f8db`: the hook and the PoolManager are shown inline with Etherscan links.
+  - [MAJOR] Beat 2 said "the record that blocked it is in ENS". The hook's storage blocked it; ENS holds the keeper's mirror (SPEC section 5). Fixed in `b8469f9`: "the hook's record that blocked it is mirrored in ENS".
+  - [MAJOR] Beat 6 read steady-2's allowance but not what is still pending, and TRUSTED needs `pending0 + amount ≤ allowance0` (SPEC section 4). Its fallback line was wrong on the day (100 was under the allowance). Fixed in `b8469f9`: the line names both numbers, and the pre-roll check reads `pending0` and waits for steady-2's last trade to be graded.
+  - [MAJOR] The README did not separate what was built during the event from what was reused. Fixed in `ddb78bb`: a "Built here, and what is reused" section lists the submodules at their pins, `BaseHook`, `HookMiner`, the npm packages, Kenney's CC0 tiles, the three OFL fonts, and the two scripts and doc headings from our own pre-event kit.
+  - [MINOR] At 3:46 the video had 14 seconds before the 4:00 cap, with two beats spoken at about 170 words a minute. Fixed in `b8469f9`: 3:38, the simulation beat cut to 57 words, and the town beat to 40.
+  - [MINOR] The simulation's numbers were only spoken, over a page that does not show them. Fixed in `b8469f9`: beat 9 shows the README's "What the LP gets" chart and numbers.
+  - [MINOR] The script never mentioned gas, and neither the repo nor PROOF said when a name tag's discount pays for its extra gas. Fixed in `b8469f9` (one spoken line) and `539db42` (PROOF, "Gas per swap": the break-even trade size as arithmetic on the measured table, with the assumed gas and ETH prices named).
+  - [MINOR] The video ended on 48 seconds of static page. Fixed in `b8469f9`: the simulation comes before the town, and the video ends on the lock-up's live `AgentBlocked`.
+  - [MINOR] The town replays the last four swaps when it opens, so "that one is the swap I just sent" could point at a replay. Fixed in `b8469f9`: wait for the replay to finish before sending.
+  - [MINOR] SPEC section 7's beat table had drifted from the script. Fixed in `b8469f9`: it matches, and it says `docs/DEMO.md` wins if the two disagree.
+  - [MINOR] The README linked the hook's address only through PROOF. Fixed in `ddb78bb`: the hook and the PoolManager are shown inline with Etherscan links.
 - **Not fixed, and why:**
   - The only LP is our own position, and every named swap we can prove came from our fleet or our browser test's wallets. Letting visitors add liquidity is a scope change that was declined; PROOF states the limit.
   - Three commits from the town's build each change 1,500 to 3,200 lines (most of one is a stylesheet). Splitting them would rewrite history, which this repo never does.
