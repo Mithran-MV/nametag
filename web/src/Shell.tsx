@@ -63,7 +63,10 @@ export function SiteFooter({ status, compact = false }: { status?: Status; compa
               steady, sniper, steady-2, the no-name trader and the mover are our own demo agents. The mover moves the price on purpose so the hook has toxic flow to
               catch.
             </li>
-            <li>Everything else is real: the hook, the pool, the ENS names and the ERC-8004 entries. Every number on this site is read from Sepolia.</li>
+            <li>
+              Everything else is real: the hook, the pool, the ENS names and the ERC-8004 entries. The numbers about the pool, the agents and their fees are read from
+              Sepolia; only the usage limits are the page server's own.
+            </li>
           </ul>
         </div>
       </div>

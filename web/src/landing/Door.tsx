@@ -12,15 +12,15 @@ const VERDICT: Record<Tier, string> = {
   PROBATION: "New name. Pays while it builds a record.",
   VERIFIED: "Known name. Pays the base rate.",
   TRUSTED: "A regular with a clean record. Pays the least.",
-  BLOCKED: "Caught front-running. Turned away: its swap reverts.",
+  BLOCKED: "Caught front-running. Turned away: a swap under this name reverts.",
 };
 
 /**
  * The hero's moving part: the pool's recent guests walk up to the door one at a time, the hook stamps each
  * name tag with what it pays, and they go in, or get turned away. Every guest is a real event from the feed.
  */
-export function Door({ rows, status, refusalTx }: { rows?: FeedRow[]; status?: Status; refusalTx?: string | null }) {
-  const guests = useMemo(() => pickGuests(rows, status, refusalTx), [rows, status, refusalTx]);
+export function Door({ rows, status, refusalName, refusalTx }: { rows?: FeedRow[]; status?: Status; refusalName?: string; refusalTx?: string | null }) {
+  const guests = useMemo(() => pickGuests(rows, status, refusalName, refusalTx), [rows, status, refusalName, refusalTx]);
   const [i, setI] = useState(0);
   const [paused, setPaused] = useState(false);
   const still = usePrefersReducedMotion();
@@ -103,12 +103,11 @@ function Tag({ guest }: { guest: Guest }) {
 }
 
 /** Up to seven recent swaps, one per name and fee so the loop shows the range, plus the recorded refusal. */
-function pickGuests(rows: FeedRow[] | undefined, status: Status | undefined, refusalTx?: string | null): Guest[] {
+function pickGuests(rows: FeedRow[] | undefined, status: Status | undefined, refusalName?: string, refusalTx?: string | null): Guest[] {
   const out: Guest[] = [];
   const seen = new Set<string>();
-  const blocked = (rows ?? []).find((r) => r.kind === "blocked");
-  const sniper = status?.fleet.find((a) => a.label === "sniper")?.name;
-  const turnedAway = blocked?.name ?? sniper ?? null;
+  // The turned-away guest is the name the server's refusal check is about, so the recorded refusal is its own.
+  const turnedAway = refusalName ?? status?.fleet.find((a) => a.label === "sniper")?.name ?? null;
   for (const r of rows ?? []) {
     // Test runs of the visitor path leave e2e-* names, and a blocked name's old swaps would show it let in:
     // the door shows the pool's regular cast, and the blocked one only at the door.

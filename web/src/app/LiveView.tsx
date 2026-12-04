@@ -27,7 +27,7 @@ export function LiveView() {
     <div className="view">
       <div className="view-head">
         <h1>Live at the door</h1>
-        <p>Every event the hook emitted on Sepolia, read from its logs. New ones appear within a few seconds.</p>
+        <p>The hook's events on Sepolia, newest first, read from its logs. New ones appear within a few seconds.</p>
       </div>
       <dl className="stat-strip">
         <div>

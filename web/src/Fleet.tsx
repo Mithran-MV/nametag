@@ -70,7 +70,10 @@ export function RefusalCheck({ status }: { status?: Status }) {
     <section className="section refusal" aria-labelledby="refusal-title">
       <div className="section-head">
         <h2 id="refusal-title">A blocked agent cannot swap</h2>
-        <p>The hook does not just charge a blocked agent more. It reverts the swap, so the pool never trades with it again under that name, account or agent id.</p>
+        <p>
+          The hook does not just charge a blocked agent more. It reverts any swap under that name, and the name, account and agent id can never enroll again. Without a
+          name, the account pays the stranger's fee like anyone else.
+        </p>
       </div>
       {data ? (
         <div className="refusal-body">

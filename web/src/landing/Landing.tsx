@@ -38,15 +38,15 @@ export function Landing() {
                 <strong>Strangers pay {status ? pct(status.params.feeAnon) : "1.00%"}.</strong>
               </li>
               <li>
-                <strong>Regulars pay {status ? pct(status.params.feeTrusted) : "0.05%"}.</strong>
+                <strong>Regulars pay as little as {status ? pct(status.params.feeTrusted) : "0.05%"}.</strong>
               </li>
               <li>
-                <strong>Front-runners don't get in.</strong>
+                <strong>Front-runners lose their name tag.</strong>
               </li>
             </ul>
             <p className="lp-lede">
-              Nametag is a Uniswap v4 hook. Before every swap it reads the trader's ENS name and the record the pool has graded for it, then sets the fee that goes to
-              the pool's liquidity providers.
+              Nametag is a Uniswap v4 hook. An agent enrolls once with its ENS name and its ERC-8004 entry. From then on, each swap it makes under that name is priced
+              by the record the pool has graded for it, and the fee goes to the pool's liquidity providers.
             </p>
             <div className="lp-cta">
               <Link to="/app" className="button button-ink button-lg">
@@ -57,7 +57,7 @@ export function Landing() {
               </a>
             </div>
           </div>
-          <Door rows={feed?.rows} status={status} refusalTx={refusal.data?.recordedTx} />
+          <Door rows={feed?.rows} status={status} refusalName={refusal.data?.name} refusalTx={refusal.data?.recordedTx} />
         </div>
         <LiveStrip status={status} feed={feed} error={statusError} />
       </header>
@@ -125,7 +125,7 @@ const GUESTS: Guest[] = [
     tier: "BLOCKED",
     fee: () => null,
     story: (p) =>
-      `A name whose trades kept beating the pool to price moves, so its score fell to ${p.blockAtScore}. It is blocked for good: every swap it sends reverts, and a fleet agent's ENS records are pruned.`,
+      `A name whose trades kept beating the pool to price moves, so its score fell to ${p.blockAtScore}. It is blocked for good: every swap under that name reverts, the account can only trade as a stranger, and a fleet agent's ENS records are pruned.`,
   },
 ];
 
@@ -170,7 +170,7 @@ function Policy({ status }: { status?: Status }) {
           <p className="policy-story">{p ? g.story(p) : "Reading the hook's parameters from Sepolia…"}</p>
           <p className="policy-math">
             {fee === null
-              ? "The pool never trades with it again under that name, account or agent id."
+              ? "That name, account and agent id can never enroll again. Without a name, the account pays the stranger's fee like anyone else."
               : `On a 100 ntUSD swap, ${((100 * fee) / 1_000_000).toFixed(2)} ntUSD goes to the pool's liquidity providers.`}
           </p>
         </div>
@@ -276,8 +276,8 @@ function TurnedAway({ status, refusal }: { status?: Status; refusal?: { name: st
         <div>
           <h2 id="denied-title">Turned away, on chain</h2>
           <p className="lp-denied-lede">
-            {label(name)} traded one block ahead of price news, again and again. The hook graded those trades toxic, blocked the name for good, and the keeper pruned
-            its ENS records.
+            {label(name)} traded one block before a big price move, twice. The hook graded both trades toxic, blocked the name for good, and the keeper pruned its
+            ENS records. Under that name, its swaps now revert.
           </p>
           <dl className="lp-denied-facts">
             <div>
@@ -381,8 +381,8 @@ function AgentsTeaser({ status }: { status?: Status }) {
         <div className="lp-head">
           <h2 id="agents-title">Agents ask before they trade</h2>
           <p>
-            Each agent's ENS name carries an <code>agent-endpoint[mcp]</code> record pointing here. Two read-only tools answer from Sepolia at call time: what a name's
-            record is, and what fee it would pay right now.
+            Each live fleet agent's ENS name carries an <code>agent-endpoint[mcp]</code> record pointing here. Two read-only tools answer from Sepolia at call time:
+            what a name's record is, and what fee it would pay right now.
           </p>
           <Link to="/app/mcp" className="button button-quiet">
             Call it from the app
