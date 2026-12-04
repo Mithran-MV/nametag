@@ -1072,18 +1072,375 @@ img {
   margin-bottom: 0;
 }
 
-.receipt-head {
-  font-weight: 700;
-  font-size: 1.15rem;
+/* get a tag */
+.lp-tag-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
+  align-items: center;
+  gap: clamp(28px, 5vw, 72px);
+}
+.lp-steps {
+  display: grid;
+  gap: 1.3rem;
   margin: 0;
-  max-width: 30ch;
+  padding: 0;
+  list-style: none;
+}
+.lp-steps li {
+  display: grid;
+  grid-template-columns: 44px 1fr;
+  align-items: start;
+  gap: 1rem;
+}
+.lp-step-n {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--red);
+  color: oklch(1 0 0);
+  font-size: 1.1rem;
+  font-weight: 800;
+  font-stretch: 115%;
+}
+.lp-steps h3 {
+  padding-top: 0.15rem;
+  font-size: 1.2rem;
+  font-weight: 750;
+}
+.lp-steps p {
+  margin-top: 0.25rem;
+  color: var(--ink-2);
+}
+.lp-std,
+.step-std {
+  display: inline-block;
+  margin-left: 0.35rem;
+  padding: 0.12rem 0.5rem;
+  border-radius: 999px;
+  background: var(--sunken);
+  box-shadow: inset 0 0 0 1px var(--line-2);
+  color: var(--ink-2);
+  font-size: 0.74rem;
+  font-weight: 700;
+  vertical-align: middle;
+}
+.lp-tag-try {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  gap: 1.2rem;
+  padding: clamp(22px, 3vw, 36px);
+  border-radius: var(--r-lg);
+  background: var(--red-soft);
+}
+.lp-tag-try .tag {
+  transform: rotate(-3deg);
+}
+.lp-tag-try .field,
+.lp-tag-try .button {
+  width: 100%;
+}
+
+/* turned away */
+.lp-denied {
+  background: var(--ink);
+  color: oklch(1 0 0);
+}
+.lp-denied-grid {
+  display: grid;
+  grid-template-columns: minmax(220px, 340px) 1fr;
+  align-items: center;
+  gap: clamp(28px, 5vw, 80px);
+}
+.lp-denied .badge {
+  box-shadow:
+    0 0 0 3px oklch(1 0 0),
+    0 30px 50px -24px oklch(0 0 0 / 0.7);
+  transform: rotate(-4deg);
+}
+.lp-denied-lede {
+  max-width: 56ch;
+  margin-top: 1rem;
+  color: var(--on-ink-2);
+  font-size: 1.15rem;
+}
+.lp-denied-facts {
+  display: grid;
+  gap: 0.8rem;
+  margin: 1.8rem 0 0;
+}
+.lp-denied-facts div {
+  padding: 1rem 1.2rem;
+  border-radius: var(--r);
+  background: var(--ink-bg-2);
+}
+.lp-denied-facts dt {
+  color: var(--on-ink-2);
+  font-size: 0.88rem;
+  font-weight: 700;
+}
+.lp-denied-facts dd {
+  margin: 0.3rem 0 0;
+}
+
+/* live at the door */
+.lp-events {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--line);
+}
+.lp-events li {
+  display: grid;
+  grid-template-columns: minmax(90px, 150px) 1fr auto 90px;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.95rem 0.2rem;
+  border-bottom: 1px solid var(--line);
+  animation: fade-up 0.4s var(--ease-out) both;
+}
+.lp-ev-name {
+  font-family: var(--marker);
+  font-size: 1.3rem;
+  line-height: 1;
+}
+.lp-ev-name.is-anon {
+  color: var(--ink-3);
+  font-family: var(--font);
+  font-size: 1rem;
+  font-style: italic;
+}
+.lp-ev-what {
+  color: var(--ink-2);
+}
+.lp-ev-tx {
+  color: var(--ink-2);
+  font-size: 0.88rem;
+  text-align: right;
+  white-space: nowrap;
+}
+.lp-events .skeleton {
+  height: 58px;
+  margin: 0.5rem 0;
+  border-bottom: 0;
+  border-radius: 10px;
+  background: linear-gradient(90deg, var(--sunken) 30%, oklch(1 0 0) 50%, var(--sunken) 70%);
+  background-size: 200% 100%;
+  animation: shimmer 1.4s linear infinite;
+}
+
+/* for agents */
+.lp-agents {
+  background: var(--sunken);
+}
+.lp-agents-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+  align-items: center;
+  gap: clamp(24px, 4vw, 56px);
+}
+.lp-agents .lp-head {
+  margin-bottom: 0;
+}
+
+/* ---------------------------------------------------------------- demo swaps (landing and app) */
+
+.demo-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.8rem;
+}
+.demo-button-wrap {
+  display: grid;
+  gap: 0.3rem;
+}
+.button-demo {
+  min-height: 60px;
+  padding: 0.9rem 1.3rem;
+  background: var(--card);
+  box-shadow:
+    inset 0 0 0 1px var(--line-2),
+    0 6px 16px -10px oklch(0.2 0.03 265 / 0.3);
+  color: var(--ink);
+  font-size: 1.04rem;
+  font-weight: 700;
+}
+.button-demo:hover:not(:disabled) {
+  box-shadow:
+    inset 0 0 0 2px var(--ink),
+    0 10px 22px -12px oklch(0.2 0.03 265 / 0.4);
+}
+.button-band {
+  position: relative;
+  flex: none;
+  width: 26px;
+  height: 19px;
+  overflow: hidden;
+  border-radius: 5px;
+  background: oklch(1 0 0);
+  box-shadow: inset 0 0 0 2px var(--tier);
+}
+.button-band::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 7px;
+  background: var(--tier);
+}
+.demo-off {
+  max-width: 32ch;
+  color: var(--ink-2);
+  font-size: 0.82rem;
+}
+.demo-note {
+  margin-top: 0.8rem;
+  color: var(--ink-2);
+  font-size: 0.92rem;
+}
+.demo .notice {
+  margin-top: 1rem;
+}
+.demo-compact .demo-buttons {
+  display: grid;
+}
+.demo-compact .button-demo {
+  width: 100%;
+  justify-content: flex-start;
+}
+
+.receipt {
+  display: grid;
+  grid-template-columns: minmax(150px, 220px) 1fr;
+  align-items: center;
+  gap: 1.4rem;
+  margin-top: 1.4rem;
+  padding: 1.2rem;
+  border-radius: var(--r-lg);
+  background: var(--card);
+  box-shadow: var(--shadow-card);
+  animation: fade-up 0.4s var(--ease-out) both;
+}
+.receipt .badge {
+  transform: rotate(-2deg);
+}
+.receipt-empty {
+  border: 2px dashed var(--line-2);
+  background: transparent;
+  box-shadow: none;
+  color: var(--ink-2);
+  animation: none;
+}
+.receipt-ghost {
+  width: 100%;
+  max-width: 200px;
+  aspect-ratio: 4 / 3;
+  border-radius: 14px;
+  background:
+    linear-gradient(var(--line) 0 28%, transparent 28%),
+    oklch(1 0 0 / 0.6);
+  box-shadow: inset 0 0 0 1px var(--line);
+  transform: rotate(-2deg);
+}
+.receipt-text {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.4rem;
+}
+.receipt-head {
+  font-size: 1.25rem;
+  font-weight: 750;
+  line-height: 1.25;
+}
+.receipt-line {
+  color: var(--ink-2);
+}
+.receipt-link {
+  color: var(--red-text);
+  font-weight: 650;
 }
 .receipt-status {
-  margin: 0;
-  max-width: 40ch;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-weight: 600;
 }
-.receipt-failed {
-  color: #9d1f25;
+.receipt-status.is-failed {
+  color: var(--red-text);
+}
+.receipt-tx {
+  color: var(--ink-2);
+  font-size: 0.88rem;
+}
+.demo-compact .receipt {
+  grid-template-columns: 1fr;
+  gap: 0.9rem;
+  margin-top: 1rem;
+  padding: 0;
+  background: none;
+  box-shadow: none;
+}
+.demo-compact .receipt-head {
+  font-size: 1.05rem;
+}
+
+/* ---------------------------------------------------------------- footer */
+
+.site-footer {
+  padding: clamp(40px, 6vw, 72px) var(--gutter);
+  background: var(--ink);
+  color: oklch(1 0 0);
+}
+.site-footer.is-compact {
+  padding-block: 40px;
+}
+.site-footer-inner {
+  display: grid;
+  grid-template-columns: 1.1fr 1fr 1.2fr;
+  gap: 2.4rem;
+  max-width: 1200px;
+  margin-inline: auto;
+}
+.site-footer .logo-mark-band {
+  background: var(--red);
+}
+.site-footer h2 {
+  margin-bottom: 0.8rem;
+  font-size: 1rem;
+  font-weight: 750;
+}
+.site-footer p,
+.site-footer li {
+  color: var(--on-ink-2);
+  font-size: 0.92rem;
+}
+.site-footer a {
+  color: oklch(1 0 0);
+}
+.site-footer-brand p {
+  max-width: 36ch;
+  margin-top: 0.8rem;
+}
+.site-footer-contracts {
+  display: grid;
+  gap: 0.45rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.site-footer-contracts li {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.site-footer-notes {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding-left: 1.1rem;
+}
+
   font-weight: 700;
 }
 .receipt-tx {
