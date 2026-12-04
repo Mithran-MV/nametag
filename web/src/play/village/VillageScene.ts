@@ -390,7 +390,7 @@ export class VillageScene extends Phaser.Scene {
       else if (b.kind === "enrolled") await this.enrolled(a, b, visitor);
       else {
         if (visitor) await this.walk(a, SPOT.roadEnd);
-        this.say(a, b.kind === "graded" ? `${b.toxic ? "Toxic" : "Clean"} trade · score ${b.score}` : "Name pruned", b.kind === "graded" && !b.toxic ? "good" : "bad");
+        this.say(a, b.kind === "graded" ? `${b.toxic ? "Toxic" : "Clean"} trade · score ${b.score}` : "ENS records pruned", b.kind === "graded" && !b.toxic ? "good" : "bad");
         await this.wait(1500);
       }
     } finally {
