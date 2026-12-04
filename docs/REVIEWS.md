@@ -355,3 +355,40 @@ Every finished module gets an independent, fresh-context review of its diff agai
   - Typecheck clean, `npm run test:ts` 90 of 90 (13 village tests), `web:build` passes, check-secrets 0 errors.
   - In the browser at `978f152`, on the dev server against the live feed: the replay label shows during the replay; a click on the plaza walked there and focused the map; two arrow taps took two steps; clicking the shop's label and then "The gate" in the list kept the gate's panel open and stopped the walk; closing a panel opened from the prompt put focus on the map; a live beat's log line read "At 10:18", its row's own time, with no replay label; no errors on that page load.
   - Not checked in the browser: the self-block order (no such transaction on Sepolia yet; covered by a unit test).
+
+### module-6: the town is the front door (2026-12-04)
+
+- **Scope:** `11c7ef6..7911dc6`, plus the doc commits `969e1f7` and `fb39e72`. The site opens as a game (ADR-0009):
+  - `/` and `/play` are a 36 by 24 Phaser town with a title screen, keepers who talk, a dialogue box, a HUD and a touch stick;
+  - six quests are finished by the visitor's own chain events;
+  - other visitors walk the town live over a presence socket at `/ws`;
+  - the landing page moved to `/classic`.
+- **Reviewer:** hostile-reviewer, fresh context, on the diff against SPEC.md, AGENTS.md and the rules table. It ran typecheck, `npm run test:ts` (103 of 103) and `web:build`, and sent crafted requests to a local server.
+- **Findings and fixes:**
+  - [CRITICAL] One unauthenticated upgrade request (`GET //:99999`) crashed the server. `new URL` threw inside the `upgrade` listener, and the HTTP handler had the same pattern. Fixed in `3c0a6fe`: `requestUrl` (server/src/http.ts) returns null on a URL that does not parse, and both handlers answer 400. Covered by a test that sends the raw request and connects afterwards.
+  - [MAJOR] After switching from a funded, enrolled account to an empty one, the first render paired the new account with the old balances and name. `coins` and `nametag` could then be kept as done for the wrong account. Fixed in `39897a3`: the wallet provider clears balances and name in the same render as the account change, so no consumer sees the pair.
+  - [MAJOR] Every move was serialized once per receiver. With 150 visitors that is about 180k sends a second on the event loop that also runs the faucet and the demo runner. Fixed in `1c9c2dd`:
+    - moves and emotes go out in one `tick` message every 200 ms for the whole town, serialized once;
+    - a burst of steps is one cell per visitor;
+    - IPv6 is also capped at 12 connections per /48.
+    - Declined: dropping moves to a cell that is not adjacent. A dropped message would leave the server's cell stale and then reject every later step. A teleport is only drawn as a glide, and cells must still be walkable.
+  - [MAJOR] The rate limit had almost no headroom. Walking (150 ms a step) while emoting came to 39.6 messages per 5 s against a limit of 40, so a burst after a network stall cut the visitor off for 60 s. Fixed in `1c9c2dd`: 80 per 5 s.
+  - [MINOR] Fixed in `cd8a837`: the "Watch the gate" quest could miss the demo swap's beat when the panel was closed before the job finished. The town now records each hash as soon as the job reports it. Dialogue lines and quest notes no longer fall back to hardcoded fees before `/api/status` answers, and no note is kept until it does.
+  - [MINOR] Fixed in `fd64f0a`:
+    - an old socket's late `close` could clear the peers of a new connection; its handlers are detached on cleanup;
+    - the title's comment and ADR-0009's title-screen line now match the as-built rule that presence carries no names.
+  - [MINOR] Fixed in `1c9c2dd`: the Origin check used the first `X-Forwarded-Host` entry, which a script can set. It now uses the last entry, which Apache appends.
+- **Verified:**
+  - Typecheck clean, `npm run test:ts` 109 of 109, `web:build` passes, check-secrets and check-public 0 errors.
+  - In the browser, on the dev server against the live API with a local presence server and two tabs:
+    - each tab showed "1 other visitor here";
+    - a wave in one tab appeared over that visitor in the other;
+    - steps in one tab moved that visitor in the other;
+    - no console errors.
+  - Live, at `fd64f0a` behind Apache:
+    - two scripted visitors got welcome and join, and a tick carrying one move and one wave;
+    - a fifth connection from one IP got 429, and a foreign Origin got 403;
+    - while this machine held its 4 slots, a visitor from the server's own IP connected, so Apache passes X-Forwarded-For on upgrades;
+    - `//:99999` on the backend returned 400 for an upgrade and for a plain GET, and the pm2 restart count did not change;
+    - `/`, `/play`, `/classic`, `/app` and `/api/status` return 200, and the game chunk is served.
+  - Not checked in a browser: the account switch (no wallet extension here). It is covered by reading the provider's render order.
