@@ -380,17 +380,17 @@ Real, not stand-ins:
 
 ## 7. Demo
 
-The script lives in docs/DEMO.md. Every shot is the live page or Etherscan. The fee ladder is on screen from the first frame; a real no-name swap pays the LPs 1.00% by 0:22, and the refusal follows by 0:42.
+The script lives in docs/DEMO.md. Every shot is the live page or Etherscan. The fee ladder is on screen from the first frame; a real no-name swap pays the LPs 1.00% by 0:24, and the refusal follows by 0:46.
 
 **Video rules (the event's, plus ours):** 3:30–3:50 long, inside the event's 2:00–4:00 window. Recorded at 1080p; the event minimum is 720p. Real time, no speed-up. The founder's own voice, recorded live, with no music bed and no synthetic voiceover. Uploaded to ETHGlobal with the submission.
 
 | Time | Beat | On screen |
 |---|---|---|
-| 0:00–0:42 | A 100 ntUSD swap with no name pays 1.00% to the LPs, beside the fee ladder; `sniper` is blocked, and its swap reverts `AgentBlocked`, both as a live dry run and as the recorded transaction | Live page, Etherscan |
-| 0:42–1:22 | The same swap as `steady` pays 0.05%; the hook's `SwapPriced` event records the tier and fee | Live page, Etherscan |
-| 1:22–2:16 | How `sniper` was blocked: two trades one block before `mover`'s scripted moves, graded toxic, score −6, blocked; `steady-2` regrown from its own key | Live page feed and fleet |
-| 2:16–2:52 | The keeper's `nametag.score` in ENS for `sniper` and `steady`; the MCP fee quote | Live page name lookup and MCP |
-| 2:52–3:24 | The simulation's result: ahead of a static 0.30% pool in 39 of 40 runs, a third less lost to the informed agent, no honest agent blocked, and behind a flat 1.00% pool, which charges good agents 1.00% too | Live page |
+| 0:00–0:46 | A 100 ntUSD swap with no name pays 1.00% to the LPs, beside the fee ladder; `sniper` is blocked, and its swap reverts `AgentBlocked`, both as a live dry run and as the recorded transaction | Live page, Etherscan |
+| 0:46–1:20 | The same swap as `steady` pays 0.05%; the hook's `SwapPriced` event records the tier and fee | Live page, Etherscan |
+| 1:20–2:16 | How `sniper` was blocked: two trades one block before `mover`'s scripted moves, graded toxic, score −6, blocked; `steady-2` regrown from its own key | Live page feed and fleet |
+| 2:16–2:58 | The keeper's `nametag.score` in ENS for `sniper` and `steady-2`, and the allowance that sets `steady-2`'s tier; the MCP fee quote | Live page name lookup and MCP |
+| 2:58–3:24 | The simulation's result: ahead of a static 0.30% pool in 39 of 40 runs; a third less lost to the informed agent, unless it rotates names; behind a flat 1.00% pool, which charges good agents 1.00% too | Live page |
 | 3:24–3:46 | The labelled stand-ins and the limits | Live page footer |
 
 The parent `.eth` name is chosen in module 2, after an availability check on Sepolia ENSv2.
