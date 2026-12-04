@@ -25,7 +25,7 @@ Check these within five minutes of recording, and again before each retake:
 - `curl -s "https://nametag.hacklabs.in/api/agent?name=steady-2.nametag.eth"` gives `steady-2`'s tier and allowance for beats 6 and 7. If it is TRUSTED, say "it has already earned TRUSTED on its own record" instead of the allowance clause.
 - Before beat 8, steady's earlier swap must be graded: its card in "Look up a name" must read "0.00 waiting to be graded". The MCP quote is for 100 ntUSD, so it answers VERIFIED while that swap is pending.
 - Open the refused transaction, linked under "A blocked agent cannot swap", in a second tab before recording. Beat 4 opens steady's swap from its receipt.
-- The beats follow the page from top to bottom. The Home and End keys jump to the top and the footer.
+- Beats 5 to 8 follow the page down: the feed, the fleet, the lookup and MCP. Beats 3 and 9 jump back to the top with the Home key, and beat 10 to the footer with End.
 
 ## Beats
 
@@ -41,7 +41,7 @@ The spoken lines are the script; say them in your own words if a line runs long,
 | 1:56–2:16 | Page: "The fleet" | "When sniper was blocked, the fleet regrew: `steady-2` enrolled from its own key, inheriting nothing, and is *VERIFIED* now on its own record. Visitors can do the same from their own wallet, as our browser test did: the `e2e` names in the feed." | Each tier on chain: ANON, TRUSTED, VERIFIED, and the refusal; names enrolled from their own wallets |
 | 2:16–2:42 | Page: "Look up a name", sniper's card, then steady-2's | "The score is in ENS too: a keeper writes it into each agent's text record. Sniper: minus six after two graded trades, and its agent records pruned. Steady-2: score *seven* from *nine* trades of its own, but an allowance of *forty-five* ntUSD, under this hundred, so it pays point three. Any app or agent can read this before trading." | `nametag.score` read back through the ENS Universal Resolver, and the allowance that sets the tier |
 | 2:42–2:58 | Page: "For agents: ask before you trade", press "Ask for steady.nametag.eth's fee" | "Agents can ask directly. Each live fleet agent's ENS record points to this MCP endpoint. A fee quote for steady: *TRUSTED*, *five hundred*, read from the hook just now." | The MCP answer, live |
-| 2:58–3:24 | Page top (Home key): the fee ladder | "Simulated, over forty runs: Nametag's LP beat a plain point-three pool in thirty-nine, because strangers pay one percent. Grading cut the loss to an informed trader by a third, but one that rotates names wins it all back. And a flat one-percent pool earns LPs more, by charging good agents one percent too. It's all in the README." | The simulation's numbers, from the README section "What the LP gets" |
+| 2:58–3:24 | Page top (Home key): the fee ladder | "Simulated, over forty runs: Nametag's LP beat a plain point-three pool in thirty-nine, because strangers pay one percent. Once blocked, an informed trader pays one percent: LPs win back a third of their loss to it, unless it rotates names. And a flat one-percent pool earns LPs more, by charging named agents one percent too. It's all in the README." | The simulation's numbers, from the README section "What the LP gets" |
 | 3:24–3:46 | The fee ladder, then the footer (End key): "What is a stand-in here" | "One percent for strangers, an earned discount for proven agents, a revert for agents that hurt LPs. The tokens, our liquidity, the mover and the fleet are labelled stand-ins, and identity is free on Sepolia, so a blocked agent can return under a new name. The rest is live." | The stand-ins, named on the page |
 
 Where the spoken numbers come from:
@@ -50,15 +50,15 @@ Where the spoken numbers come from:
 - the simulation: the README section "What the LP gets", written by `scripts/sim-report.mjs` from `sim/results.jsonl`
   - "thirty-nine" of forty is 20 of 20 runs with ±2% news plus 19 of 20 with ±1% news, against the static pool.
   - "because strangers pay one percent": the gain is the arbitrageur's and the anonymous trader's rows, which pay 1.00% instead of 0.30%.
-  - "a third" is the informed agent's LP row with ±2% news: −479 ntUSD a run in the static pool against −303 in the Nametag pool (47% with ±1% news).
+  - "a third" is the informed agent's LP row with ±2% news: −479 ntUSD a run in the static pool against −303 in the Nametag pool (47% with ±1% news). The gain is fees, not a smaller loss to price moves: the agent paid 86 ntUSD a run in the static pool and 260 in the Nametag pool, where it pays 1.00% once blocked.
   - "wins it all back": in `nametag-rotate`, −478 against the static pool's −479.
-  - "earns LPs more" is the flat pool, ahead of Nametag in 20 of 20 runs in both settings.
+  - "earns LPs more" is the flat pool, ahead of Nametag in 20 of 20 runs in both settings. "Named agents" are the honest agents, which pay 0.30% or 0.05% in the Nametag pool and 1.00% in the flat pool.
 - The no-name swap's LP fee on the receipt is that swap's own. Most of the pool's total LP income on chain came from `mover`'s scripted 1.00% swaps (docs/PROOF.md), so the script does not quote the total.
 
 ## Fallback if the network fails while recording
 
 If a demo-swap button is off, or Sepolia is slow:
-- For beat 3, show the feed's latest no-name and steady rows. Then open them on Etherscan.
+- For beats 1 and 3, show the feed's latest no-name and steady rows. Then open them on Etherscan.
 - For beats 1 to 4, the tier table in docs/PROOF.md links one recorded swap per tier on Etherscan.
 
 Say on camera that these are recorded swaps, and when they ran.
