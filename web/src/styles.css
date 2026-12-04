@@ -3463,121 +3463,369 @@ table.feed {
   }
 }
 
+/* The talk prompt, in the world layer just under the visitor's feet (--you-x and --you-y, set by the overlay). */
+.g-prompt {
+  position: absolute;
+  top: var(--you-y, -100px);
+  left: var(--you-x, -100px);
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5em;
+  padding: 0.35em 0.4em 0.35em 0.85em;
   border: 0;
   border-radius: 999px;
   background: var(--ink);
   color: oklch(1 0 0);
-  font: inherit;
-  font-size: clamp(12px, 1.5cqi, 16px);
-  font-weight: 750;
-  box-shadow: 0 10px 24px -10px oklch(0.15 0.03 265 / 0.7);
+  font-family: var(--pixel);
+  font-size: 15px;
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow:
+    0 0 0 2px oklch(1 0 0),
+    0 8px 18px -8px oklch(0.15 0.03 265 / 0.7);
   cursor: pointer;
-  transform: translateX(-50%);
-  animation: dialog-in 0.2s var(--ease-out) both;
+  pointer-events: auto;
+  transform: translate(-50%, 6px);
+  animation: g-prompt-in 0.2s var(--ease-out) both;
 }
-.village-prompt kbd {
-  padding: 0.1em 0.5em;
+@keyframes g-prompt-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 0);
+  }
+}
+.g-prompt kbd {
+  padding: 0.05em 0.5em;
   border-radius: 6px;
   background: oklch(1 0 0);
   color: var(--ink);
-  font-family: var(--mono);
-  font-size: 0.85em;
+  font-family: var(--pixel);
+  font-size: 0.9em;
 }
-.village-failed {
+.g-stick {
   position: absolute;
-  inset: auto 1rem 1rem;
-  padding: 0.8rem 1rem;
-  border-radius: var(--r);
-  background: var(--card);
-  color: var(--ink);
+  right: max(18px, env(safe-area-inset-right));
+  bottom: max(18px, env(safe-area-inset-bottom));
+  display: none;
+  place-items: center;
+  width: 116px;
+  height: 116px;
+  border-radius: 50%;
+  background: oklch(0.2 0.03 265 / 0.28);
+  box-shadow: inset 0 0 0 2.5px oklch(1 0 0 / 0.55);
+  touch-action: none;
 }
-.village-help {
-  max-width: 75ch;
-  color: var(--ink-2);
-  font-size: 0.92rem;
+.g-stick-knob {
+  width: 50px;
+  height: 50px;
+  border-radius: 50%;
+  background: oklch(1 0 0 / 0.92);
+  box-shadow:
+    0 0 0 2.5px var(--ink),
+    0 4px 0 2.5px var(--ink);
+  pointer-events: none;
 }
-
-/* On a phone-sized map the labels and tags would cover the street: the list below names every place, the log every event. */
-@container (max-width: 560px) {
-  .village-labels,
-  .village-prompt kbd,
-  .v-tag:not(.v-tag-you) {
-    display: none;
+@media (pointer: coarse) {
+  .g-stick {
+    display: grid;
   }
 }
 
-.village-side {
+/* ---- the conversation box */
+
+.g-talk {
+  position: absolute;
+  bottom: max(14px, env(safe-area-inset-bottom));
+  left: 50%;
+  z-index: var(--z-talk);
   display: grid;
-  gap: 1.4rem;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 16px;
+  width: min(800px, calc(100vw - 24px));
+  max-height: calc(100dvh - 28px);
+  padding: 16px 46px 16px 16px;
+  overflow: auto;
+  border-radius: 16px;
+  background: var(--ink);
+  color: oklch(1 0 0);
+  box-shadow:
+    0 0 0 3px oklch(1 0 0),
+    0 0 0 6px var(--ink),
+    0 30px 60px -24px oklch(0.1 0.03 265 / 0.8);
+  outline: none;
+  transform: translateX(-50%);
+  animation: g-talk-in 0.22s var(--ease-out) both;
 }
-.village-side h2 {
-  margin-bottom: 0.6rem;
-  font-size: 1.05rem;
-  font-weight: 800;
-  font-stretch: 108%;
+@keyframes g-talk-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 14px);
+  }
 }
-.village-places ul,
-.village-log ol {
+.g-talk-face {
   display: grid;
-  gap: 0.4rem;
-  margin: 0;
+  place-items: center;
+  width: 84px;
+  height: 84px;
+  border-radius: 12px;
+  background: oklch(0.62 0.12 145);
+  box-shadow: inset 0 0 0 3px oklch(1 0 0 / 0.9);
+}
+.g-talk-body {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+}
+.g-talk-who {
+  color: var(--t-probation);
+  font-family: var(--pixel);
+  font-size: 1rem;
+  font-weight: 700;
+}
+.g-talk-line {
+  min-height: 2.9em;
+  max-width: 64ch;
+  font-family: var(--pixel);
+  font-size: 1.22rem;
+  font-weight: 500;
+  line-height: 1.45;
+  text-wrap: pretty;
+  cursor: pointer;
+}
+.g-talk-caret {
+  display: inline-block;
+  width: 0.45em;
+  height: 1em;
+  margin-left: 2px;
+  vertical-align: -0.12em;
+  background: oklch(1 0 0);
+  animation: g-blink 0.9s steps(1) infinite;
+}
+@keyframes g-blink {
+  50% {
+    opacity: 0;
+  }
+}
+.g-talk-next {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5em;
+  justify-self: end;
+  padding: 0.3em 0.4em 0.3em 0.8em;
+  border: 0;
+  border-radius: 999px;
+  background: oklch(1 0 0 / 0.12);
+  color: oklch(1 0 0);
+  font-family: var(--pixel);
+  font-size: 0.95rem;
+  cursor: pointer;
+}
+.g-talk-next:hover {
+  background: oklch(1 0 0 / 0.22);
+}
+.g-talk-next kbd,
+.g-choice kbd {
+  padding: 0 0.45em;
+  border-radius: 5px;
+  background: oklch(1 0 0 / 0.9);
+  color: var(--ink);
+  font-family: var(--pixel);
+  font-size: 0.85em;
+}
+.g-talk-choices {
+  display: grid;
+  gap: 6px;
+  margin: 6px 0 0;
   padding: 0;
   list-style: none;
 }
-.village-place {
-  display: grid;
-  gap: 0.1rem;
+.g-choice {
+  display: flex;
+  align-items: center;
+  gap: 0.7em;
   width: 100%;
-  padding: 0.6rem 0.85rem;
+  padding: 0.5em 0.8em;
   border: 0;
-  border-radius: 12px;
-  background: var(--card);
-  color: var(--ink);
-  font: inherit;
+  border-radius: 10px;
+  background: oklch(1 0 0 / 0.1);
+  color: oklch(1 0 0);
+  font-family: var(--pixel);
+  font-size: 1.05rem;
+  font-weight: 500;
   text-align: left;
-  box-shadow: 0 0 0 1px var(--line-2);
   cursor: pointer;
-  transition:
-    box-shadow 0.15s,
-    background 0.15s;
 }
-.village-place:hover {
-  box-shadow: 0 0 0 2px var(--ink);
+.g-choice:hover,
+.g-choice:focus-visible {
+  background: oklch(1 0 0);
+  color: var(--ink);
+  outline: none;
 }
-.village-place.is-near {
+.g-choice:hover kbd,
+.g-choice:focus-visible kbd {
   background: var(--ink);
   color: oklch(1 0 0);
-  box-shadow: none;
 }
-.village-place-name {
-  font-weight: 750;
+.g-choice.is-main {
+  background: var(--red);
 }
-.village-place-does {
-  color: var(--ink-2);
-  font-size: 0.86rem;
-  line-height: 1.35;
+.g-choice.is-main:hover,
+.g-choice.is-main:focus-visible {
+  background: oklch(1 0 0);
 }
-.village-place.is-near .village-place-does {
-  color: var(--on-ink-2);
+.g-talk-close {
+  position: absolute;
+  top: 8px;
+  right: 10px;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: oklch(1 0 0 / 0.8);
+  font-size: 1.5rem;
+  line-height: 1;
+  cursor: pointer;
 }
-.village-log li {
-  padding: 0.6rem 0.1rem 0.7rem;
-  border-bottom: 1px solid var(--line);
-  font-size: 0.9rem;
+.g-talk-close:hover {
+  background: oklch(1 0 0 / 0.12);
+  color: oklch(1 0 0);
 }
-.village-log li p {
+/* While someone talks, the box owns the foot of the screen. */
+.game.is-talking .hud-bl,
+.game.is-talking .g-prompt,
+.game.is-talking .g-stick {
+  visibility: hidden;
+}
+
+/* ---- the title screen */
+
+.g-title {
+  position: absolute;
+  inset: 0;
+  z-index: var(--z-title);
+  display: grid;
+  place-items: center;
+  padding: 24px 16px;
+  overflow: auto;
+  background: radial-gradient(ellipse at 50% 45%, oklch(0.2 0.03 265 / 0.5), oklch(0.2 0.03 265 / 0.88) 75%);
+  color: oklch(1 0 0);
+  text-align: center;
+}
+.g-title-inner {
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+  max-width: 640px;
+  animation: g-toast 0.6s var(--ease-out) both;
+}
+.g-title-name {
+  font-family: var(--pixel);
+  font-size: clamp(3.4rem, 2rem + 7vw, 6rem);
+  font-weight: 700;
+  line-height: 0.95;
+  letter-spacing: 0.01em;
+  text-shadow:
+    0 5px 0 var(--red),
+    0 10px 0 var(--ink);
+}
+.g-title-line {
+  max-width: 54ch;
+  margin-top: 8px;
+  color: oklch(0.93 0.01 265);
+  font-size: 1.02rem;
+  line-height: 1.5;
   text-wrap: pretty;
 }
-.village-log li a {
-  display: inline-block;
-  margin-top: 0.2rem;
-  color: var(--ink-2);
-  font-size: 0.82rem;
+.g-title-label {
+  margin-top: 10px;
+  font-family: var(--pixel);
+  font-size: 1.1rem;
+  font-weight: 700;
 }
-.village-log-empty {
-  color: var(--ink-2);
-  font-size: 0.92rem;
+.g-looks {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
 }
+.g-look {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  width: 100px;
+  padding: 10px 6px 8px;
+  border: 0;
+  border-radius: 12px;
+  background: oklch(1 0 0 / 0.08);
+  color: oklch(1 0 0);
+  font-family: var(--pixel);
+  font-size: 0.95rem;
+  box-shadow: inset 0 0 0 2px oklch(1 0 0 / 0.25);
+  cursor: pointer;
+  transition:
+    background 0.15s,
+    transform 0.15s var(--ease-out);
+}
+.g-look:hover {
+  background: oklch(1 0 0 / 0.16);
+  transform: translateY(-2px);
+}
+.g-look[aria-checked="true"] {
+  background: oklch(1 0 0);
+  color: var(--ink);
+  box-shadow:
+    0 0 0 3px var(--red-bright),
+    0 5px 0 3px var(--red-deep);
+}
+.g-look:focus-visible,
+.g-enter:focus-visible {
+  outline: 3px solid var(--t-probation);
+  outline-offset: 4px;
+}
+.g-enter {
+  margin-top: 10px;
+  padding: 0.5em 1.5em 0.6em;
+  border: 0;
+  border-radius: 14px;
+  background: var(--red);
+  color: oklch(1 0 0);
+  font-family: var(--pixel);
+  font-size: 1.55rem;
+  font-weight: 700;
+  box-shadow:
+    0 0 0 3px var(--ink),
+    0 6px 0 3px var(--ink);
+  cursor: pointer;
+  transition:
+    transform 0.1s,
+    box-shadow 0.1s;
+}
+.g-enter:hover {
+  background: var(--red-bright);
+}
+.g-enter:active {
+  box-shadow:
+    0 0 0 3px var(--ink),
+    0 2px 0 3px var(--ink);
+  transform: translateY(4px);
+}
+.g-title-keys {
+  color: oklch(0.85 0.01 265);
+  font-size: 0.88rem;
+}
+.g-title-links {
+  display: flex;
+  gap: 10px;
+  color: oklch(0.85 0.01 265);
+  font-size: 0.9rem;
+}
+.g-title-links a {
+  color: oklch(1 0 0);
+}
+
+/* ---- panels: the classic app's own views, in a modal over the town */
 
 .village-dialog {
   width: min(1000px, calc(100vw - 24px));
@@ -3610,10 +3858,45 @@ table.feed {
   background: var(--card);
 }
 .village-dialog-head p {
-  font-weight: 800;
+  font-family: "Pixelify Sans", var(--font);
+  font-size: 1.1rem;
+  font-weight: 700;
 }
 .village-dialog-body {
   padding: clamp(16px, 3vw, 36px);
+}
+.g-bank-balances {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 10px;
+  margin: 0 0 1.2rem;
+}
+.g-bank-balances div {
+  padding: 0.8rem 1rem;
+  border-radius: var(--r);
+  background: var(--card);
+  box-shadow: 0 0 0 1px var(--line-2);
+}
+.g-bank-balances dt {
+  color: var(--ink-2);
+  font-size: 0.82rem;
+}
+.g-bank-balances dd {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 1.15rem;
+  font-weight: 650;
+}
+.g-bank-action {
+  display: grid;
+  justify-items: start;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+.g-bank-note {
+  max-width: 60ch;
+  color: var(--ink-2);
+  font-size: 0.9rem;
 }
 
 @media (max-width: 980px) {
