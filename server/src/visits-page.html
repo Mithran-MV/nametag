@@ -172,10 +172,60 @@
       .tag { display: inline-block; font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 999px; background: var(--red-soft); color: var(--red-text); margin-left: 6px; }
       .id { font-family: var(--mono); font-size: 12px; color: var(--ink-3); }
       .foot { margin: 24px 0 0; color: var(--ink-3); font-size: 13px; max-width: 75ch; }
+      .credits { margin: 8px 0 0; color: var(--ink-3); font-size: 12px; }
+      .credits a, .map-note a { color: inherit; }
+      .muted { color: var(--ink-3); }
+
+      .map-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px 16px; margin-bottom: 12px; }
+      .map-head h2 { margin: 0; }
+      .seg { display: inline-flex; gap: 2px; padding: 3px; border-radius: 10px; background: var(--sunken); border: 1px solid var(--line); }
+      .seg button { background: none; border: 0; color: var(--ink-2); padding: 5px 14px; border-radius: 8px; font-size: 13px; }
+      .seg button:hover { background: var(--card); color: var(--ink); }
+      .seg button[aria-pressed="true"] { background: var(--red); color: oklch(0.99 0 0); }
+      .map-wrap { position: relative; }
+      .map { height: 420px; border-radius: 12px; overflow: hidden; border: 1px solid var(--line); background: var(--sunken); isolation: isolate; }
+      .map-empty {
+        position: absolute; inset: 0; z-index: 500; display: grid; place-items: center; padding: 20px; text-align: center;
+        pointer-events: none; color: var(--ink-2); font-weight: 600;
+      }
+      .map-empty span { background: color-mix(in oklch, var(--card) 88%, transparent); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; }
+      .map-note { margin: 10px 0 0; font-size: 13px; color: var(--ink-3); }
+      .map .leaflet-container, .map.leaflet-container { font: 13px/1.45 var(--font); background: var(--sunken); }
+      .map .leaflet-tile-pane { filter: saturate(0.3) contrast(0.92) brightness(1.03); }
+      .map .leaflet-interactive.place { fill: var(--red); fill-opacity: 0.5; stroke: var(--red); stroke-opacity: 0.95; stroke-width: 1.5px; }
+      .map .leaflet-interactive.place:hover { fill-opacity: 0.75; }
+      .map .place { filter: drop-shadow(0 0 4px color-mix(in oklch, var(--red) 70%, transparent)) drop-shadow(0 0 12px color-mix(in oklch, var(--red) 40%, transparent)); }
+      .map .pulse { pointer-events: none; }
+      .map .pulse .ring {
+        position: absolute; left: -8px; top: -8px; width: 16px; height: 16px; border-radius: 50%;
+        border: 2px solid var(--live); animation: ring 1.9s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+      }
+      .map .pulse .ring.r2 { animation-delay: 0.95s; }
+      @keyframes ring { 0% { transform: scale(1); opacity: 0.95; } 100% { transform: scale(4); opacity: 0; } }
+      .map .leaflet-tooltip.tip {
+        background: var(--card); color: var(--ink); border: 1px solid var(--line-2); border-radius: 10px;
+        padding: 8px 11px; font-size: 13px; line-height: 1.5; box-shadow: 0 8px 24px oklch(0 0 0 / 0.18); white-space: nowrap;
+      }
+      .map .leaflet-tooltip.tip::before { display: none; }
+      .tip b { font-size: 14px; }
+      .tip .here { color: var(--live); font-weight: 650; }
+      .map .leaflet-bar a { background: var(--card); color: var(--ink); border-color: var(--line); }
+      .map .leaflet-bar a:hover { background: var(--sunken); }
+      .map .leaflet-bar a.leaflet-disabled { background: var(--sunken); color: var(--ink-3); }
+      /* Leaflet's stylesheet loads after this one, so these selectors carry one class more than its own. */
+      .map.leaflet-container .leaflet-control-attribution { background: color-mix(in oklch, var(--card) 82%, transparent); color: var(--ink-3); font-size: 11px; }
+      .map.leaflet-container .leaflet-control-attribution a { color: var(--ink-2); }
+      @media (prefers-color-scheme: dark) {
+        .map .leaflet-tile-pane { filter: invert(1) hue-rotate(200deg) brightness(0.8) contrast(0.92) saturate(0.5); }
+        .map .leaflet-tooltip.tip { box-shadow: 0 8px 24px oklch(0 0 0 / 0.5); }
+      }
+      @media (max-width: 640px) { .map { height: 320px; } }
       .updated { color: var(--ink-3); font-size: 13px; margin: 0 0 14px; }
       @media (prefers-reduced-motion: reduce) {
         .now.on .dot { animation: none; }
         button { transition: none; }
+        .map .pulse .ring { animation: none; transform: scale(1.6); opacity: 0.8; }
+        .map .pulse .ring.r2 { display: none; }
       }
     </style>
   </head>
@@ -206,6 +256,21 @@
           <div class="fig"><h2>Came back another day</h2><p class="big" id="f-ret"></p><p class="small" id="f-ret-o"></p></div>
         </div>
 
+        <section class="panel" aria-labelledby="where-h">
+          <div class="map-head">
+            <h2 id="where-h">Where visitors are</h2>
+            <div class="seg" role="group" aria-label="Map view">
+              <button type="button" data-view="india" aria-pressed="true">India</button>
+              <button type="button" data-view="world" aria-pressed="false">World</button>
+            </div>
+          </div>
+          <div class="map-wrap">
+            <div class="map" id="map" role="region" aria-label="Map of the cities visitors came from. The same cities are listed under Cities."></div>
+            <p class="map-empty" id="map-empty" hidden><span id="map-empty-text"></span></p>
+          </div>
+          <p class="map-note" id="map-note"></p>
+        </section>
+
         <section class="panel">
           <h2>Last 30 days</h2>
           <div class="chart" id="chart"></div>
@@ -214,6 +279,7 @@
         </section>
 
         <div class="grid">
+          <section class="panel"><h2>Cities</h2><ul class="rows" id="l-places"></ul></section>
           <section class="panel"><h2>Pages</h2><ul class="rows" id="l-paths"></ul></section>
           <section class="panel"><h2>Came from</h2><ul class="rows" id="l-refs"></ul></section>
           <section class="panel"><h2>Time zones</h2><ul class="rows" id="l-zones"></ul></section>
@@ -228,7 +294,7 @@
           <h2>Latest opens</h2>
           <div class="scroll">
             <table>
-              <thead><tr><th>When</th><th>Page</th><th>Device</th><th>Time zone</th><th>Came from</th><th>Visitor</th></tr></thead>
+              <thead><tr><th>When</th><th>Page</th><th>Device</th><th>Where</th><th>Came from</th><th>Visitor</th></tr></thead>
               <tbody id="recent"></tbody>
             </table>
           </div>
@@ -238,7 +304,15 @@
           An open is one page view; a visitor is one browser on one network. No IP address or cookie is kept for visitors. Each
           visitor is a keyed hash of their network and browser: a pseudonym that stays the same while they keep both, so one
           person on a phone and a laptop counts twice. Bots, automated browsers and signed-in browsers are not counted. Times
-          are India time. Opens are kept for <span id="keep">120</span> days.<span id="capped"></span>
+          are India time. Opens are kept for <span id="keep">120</span> days.<span id="capped"></span> A city is a city of
+          100,000 people or more near where the visitor's internet provider places them, looked up when the open arrives; the
+          address itself is never kept.
+        </p>
+        <p class="credits">
+          IP geolocation by <a href="https://db-ip.com" target="_blank" rel="noopener noreferrer">DB-IP</a> · City data ©
+          <a href="https://www.geonames.org" target="_blank" rel="noopener noreferrer">GeoNames</a>, both
+          <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a> · Map ©
+          <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors
         </p>
       </section>
     </main>
@@ -251,6 +325,7 @@
       const when = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
       const dayLabel = new Intl.DateTimeFormat("en-IN", { timeZone: "UTC", day: "numeric", month: "short" });
       const since = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", year: "numeric" });
+      const regions = new Intl.DisplayNames(["en"], { type: "region" });
 
       function el(tag, props, ...kids) {
         const n = document.createElement(tag);
@@ -275,6 +350,101 @@
         if (s < 3600) return `${Math.round(s / 60)} min ago`;
         return when.format(t);
       }
+
+      function placeName(city, cc) {
+        let country = cc;
+        try {
+          country = regions.of(cc) ?? cc;
+        } catch {}
+        return city ? `${city}, ${country}` : country; // no city: a country with no city of 100,000 people
+      }
+
+      // The map (Leaflet 1.9.4 from cdnjs, checked by its hash) loads only after sign-in. Its tiles come from
+      // OpenStreetMap, which asks for a referrer: tiles send this site's origin, never the private path.
+      const NONCE = "__NONCE__";
+      const LEAFLET = "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/";
+      const INDIA = [[6.5, 68], [35.6, 97.4]];
+      let leaflet = null;
+      let map = null;
+      let layer = null;
+      let mapView = null;
+      let mapPoints = [];
+
+      function loadLeaflet() {
+        if (!leaflet) {
+          leaflet = new Promise((resolve, reject) => {
+            const css = el("link", { rel: "stylesheet", href: `${LEAFLET}leaflet.min.css`, integrity: "sha384-c6Rcwz4e4CITMbu/NBmnNS8yN2sC3cUElMEMfP3vqqKFp7GOYaaBBCqmaWBjmkjb", crossOrigin: "anonymous", nonce: NONCE });
+            const js = el("script", { src: `${LEAFLET}leaflet.min.js`, integrity: "sha384-NElt3Op+9NBMCYaef5HxeJmU4Xeard/Lku8ek6hoPTvYkQPh3zLIrJP7KiRocsxO", crossOrigin: "anonymous", nonce: NONCE });
+            js.onload = () => (window.L ? resolve(window.L) : reject(new Error("no Leaflet")));
+            js.onerror = () => {
+              css.remove();
+              js.remove();
+              reject(new Error("the map library did not load"));
+            };
+            document.head.append(css, js);
+          });
+          leaflet.catch(() => (leaflet = null)); // try again on the next refresh
+        }
+        return leaflet;
+      }
+
+      function showView(view) {
+        mapView = view;
+        for (const b of document.querySelectorAll(".seg button")) b.setAttribute("aria-pressed", String(b.dataset.view === view));
+        if (!map) return;
+        if (view === "india") map.fitBounds(INDIA);
+        else if (mapPoints.length) map.fitBounds(window.L.latLngBounds(mapPoints.map((p) => [p.lat, p.lon])), { padding: [30, 30], maxZoom: 3 });
+        else map.setView([22, 30], $("map").clientWidth < 600 ? 1 : 2);
+      }
+
+      function tip(p, now) {
+        const box = el("div", null, el("b", { textContent: placeName(p.city, p.cc) }), el("br"), `${plural(p.visitors, "visitor", "visitors")} · ${plural(p.opens, "open", "opens")}`, el("br"), el("span", { className: "muted", textContent: `Last open ${ago(p.last, now)}` }));
+        if (p.here) box.append(el("br"), el("span", { className: "here", textContent: `${nf.format(p.here)} here now` }));
+        return box;
+      }
+
+      async function drawMap(s) {
+        const points = s.places;
+        mapPoints = points;
+        const empty = !points.length;
+        $("map-note").textContent = s.cityLookup
+          ? "Approximate: each dot is a city, sized by its visitors. A green ring means someone is there now."
+          : "The city lookup is off on the server, so new opens keep no city. Run scripts/geo-update.sh there.";
+        $("map-empty-text").textContent = s.cityLookup ? "No cities yet. A dot appears here when someone opens the site." : "No cities: the city lookup is off.";
+        $("map-empty").hidden = !empty;
+        let L;
+        try {
+          L = await loadLeaflet();
+        } catch (e) {
+          $("map-empty-text").textContent = "The map could not load. The cities are listed under Cities.";
+          $("map-empty").hidden = false;
+          return;
+        }
+        if (!map) {
+          // On a phone, one finger scrolls the page, not the map; two fingers and the buttons still zoom it.
+          map = L.map($("map"), { scrollWheelZoom: false, dragging: !L.Browser.mobile, worldCopyJump: true, minZoom: 1, maxZoom: 10 });
+          L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+            maxZoom: 10,
+            referrerPolicy: "origin",
+            attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a>',
+          }).addTo(map);
+          layer = L.layerGroup().addTo(map);
+          const india = points.filter((p) => p.cc === "IN").reduce((a, p) => a + p.visitors, 0);
+          const all = points.reduce((a, p) => a + p.visitors, 0);
+          showView(all === 0 || india * 2 >= all ? "india" : "world");
+        }
+        layer.clearLayers();
+        const max = Math.max(1, ...points.map((p) => p.visitors));
+        for (const p of points) {
+          const r = 5 + 14 * Math.sqrt(p.visitors / max);
+          L.circleMarker([p.lat, p.lon], { radius: r, className: "place" })
+            .bindTooltip(tip(p, s.now), { className: "tip", direction: "top", offset: [0, -r] })
+            .addTo(layer);
+          if (p.here) L.marker([p.lat, p.lon], { interactive: false, keyboard: false, icon: L.divIcon({ className: "pulse", html: '<span class="ring"></span><span class="ring r2"></span>', iconSize: [0, 0] }) }).addTo(layer);
+        }
+      }
+
+      for (const b of document.querySelectorAll(".seg button")) b.addEventListener("click", () => showView(b.dataset.view));
 
       function rows(id, items, label = (k) => k) {
         const list = $(id);
@@ -345,6 +515,8 @@
         $("keep").textContent = s.keptDays;
         $("capped").textContent = s.capped ? ` ${nf.format(s.capped)} opens were not stored since the server started, because a daily cap was full: someone may be flooding the count.` : "";
         chart(s.series);
+        drawMap(s);
+        rows("l-places", s.places.slice(0, 10).map((p) => ({ key: placeName(p.city, p.cc), n: p.visitors })));
         rows("l-paths", s.paths);
         rows("l-refs", s.referrers);
         rows("l-zones", s.zones, zoneName);
@@ -367,7 +539,7 @@
                 el("td", { className: "when", textContent: ago(v.t, s.now), title: when.format(v.t) }),
                 el("td", { className: "path", textContent: v.p }),
                 el("td", { textContent: `${v.d[0].toUpperCase() + v.d.slice(1)} · ${v.b} · ${v.o}` }),
-                el("td", { textContent: zoneName(v.z) }),
+                v.cc ? el("td", { textContent: placeName(v.ci, v.cc) }) : el("td", null, el("span", { className: "muted", textContent: zoneName(v.z), title: "No city: this is the browser's time zone" })),
                 el("td", { textContent: v.r ?? "—" }),
                 who,
               );
