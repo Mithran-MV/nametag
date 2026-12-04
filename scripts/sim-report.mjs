@@ -86,16 +86,23 @@ function flatPoint(st, nt, fl, flatDiff) {
   const hGap = mean(nt.net.honest) - mean(fl.net.honest);
   const paidFl = mean(fl.fees.honest);
   const paidNt = mean(nt.fees.honest);
-  const mostlyHonest = flatDiff !== 0n && Number(hGap) / Number(flatDiff) > 0.5;
+  // The discount is a fee gap, so test the fee gap, not the net gap, before calling the difference "mostly the discount".
+  const feeGap = paidFl - paidNt;
+  const mostlyDiscount = flatDiff < 0n && feeGap > 0n && Number(feeGap) / Number(-flatDiff) > 0.5;
+  const blocked = Number(nt.grades.honestBlocked);
+  const tiers =
+    blocked === 0
+      ? "The honest agents pay 1.00% in the flat pool, and in the Nametag pool 0.30% as enrolled agents or 0.05% inside an allowance they earned"
+      : `The honest agents pay 1.00% in the flat pool. In the Nametag pool they pay 0.30% as enrolled agents or 0.05% inside an allowance they earned, and 1.00% once blocked (${count(blocked)} were)`;
   const head =
     flatDiff === 0n
       ? `- The flat 1.00% pool's LP and the Nametag pool's LP had the same mean net.`
       : `- Against the flat 1.00% pool, the honest agents' row is ${usd(hGap < 0n ? -hGap : hGap)} ntUSD ${hGap < 0n ? "lower" : "higher"} in the Nametag pool: ${pct(Number(hGap), Number(flatDiff))} of the difference between the two.`;
   const so =
-    flatDiff < 0n && mostlyHonest
-      ? ` So, with the flow held fixed, a flat 1.00% pool earns the LP more than the Nametag pool, and the difference is mostly the discount Nametag gives named agents with good records. Nametag's case against a flat 1.00% pool is that named, benign flow would choose the cheaper fee, or avoid a pool that charges it 1.00%. The simulation holds flow fixed, so it does not test that.`
+    mostlyDiscount
+      ? ` So, with the flow held fixed, a flat 1.00% pool earns the LP more than the Nametag pool, and the difference is mostly the lower fees Nametag charges enrolled agents. Nametag's case against a flat 1.00% pool is that named, benign flow would choose the cheaper fee, or avoid a pool that charges it 1.00%. The simulation holds flow fixed, so it does not test that.`
       : "";
-  return `${head} The honest agents pay 1.00% in the flat pool and their named tier's 0.30% or 0.05% in the Nametag pool: they paid ${usd(paidFl)} ntUSD in fees a run in the flat pool and ${usd(paidNt)} in the Nametag pool, ${pct(Number(paidFl - paidNt), Number(paidFl))} less. The arbitrageur's row was ${usd(mean(nt.net.arbitrageur))} in the Nametag pool and ${usd(mean(fl.net.arbitrageur))} in the flat pool, and the anonymous trader's ${usd(mean(nt.net.anonymous))} and ${usd(mean(fl.net.anonymous))}: both pay 1.00% in both pools. The informed agent's row was ${usd(mean(nt.net.informed))} and ${usd(mean(fl.net.informed))}.${so}`;
+  return `${head} ${tiers}: they paid ${usd(paidFl)} ntUSD in fees a run in the flat pool and ${usd(paidNt)} in the Nametag pool, ${pct(Number(paidFl - paidNt), Number(paidFl))} less. The arbitrageur's row was ${usd(mean(nt.net.arbitrageur))} in the Nametag pool and ${usd(mean(fl.net.arbitrageur))} in the flat pool, and the anonymous trader's ${usd(mean(nt.net.anonymous))} and ${usd(mean(fl.net.anonymous))}: both pay 1.00% in both pools. The informed agent's row was ${usd(mean(nt.net.informed))} and ${usd(mean(fl.net.informed))}.${so}`;
 }
 
 /** What the flat pool's informed agent did, when the news was too small to beat its fee. */
@@ -123,13 +130,20 @@ function headline(name, s) {
   const lossNt = mean(nt.totalFees) - mean(nt.totalNet);
   const honestSaved = mean(st.fees.honest) - mean(nt.fees.honest);
   const flatDiff = mean(nt.totalNet) - mean(fl.totalNet);
-  const runsWhere = (d, a, b) => (d >= 0n ? `better in ${count(a.filter((x, i) => x > b[i]).length)}` : `worse in ${count(a.filter((x, i) => x < b[i]).length)}`);
+  // "did better than X by …" or "worse", with the runs that agree; a zero mean difference says so instead.
+  const versus = (d, a, b, what) => {
+    const up = a.filter((x, i) => x > b[i]).length;
+    const down = a.filter((x, i) => x < b[i]).length;
+    if (d === 0n) return `had the same mean net result as ${what}, and was better in ${count(up)} and worse in ${count(down)} of ${count(n)} runs`;
+    return d > 0n
+      ? `did better than ${what} by ${usd(d)} ntUSD a run on average, and better in ${count(up)} of ${count(n)} runs`
+      : `did worse than ${what} by ${usd(-d)} ntUSD a run on average, and worse in ${count(down)} of ${count(n)} runs`;
+  };
   const lossFl = mean(fl.totalFees) - mean(fl.totalNet);
-  const cmp = (d) => (d >= 0n ? "better" : "worse");
   const abs = (d) => (d >= 0n ? d : -d);
   const lines = [];
   lines.push(
-    `**${SETTINGS[name]}.** Over ${count(n)} runs of ${count(c.blocks)} blocks each, the LP's net result was a mean of ${usd(mean(st.totalNet))} ntUSD a run in the static 0.30% pool, ${usd(mean(nt.totalNet))} in the Nametag pool and ${usd(mean(fl.totalNet))} in the flat 1.00% pool (runs ranged from ${usd(min(st.totalNet))} to ${usd(max(st.totalNet))}, from ${usd(min(nt.totalNet))} to ${usd(max(nt.totalNet))}, and from ${usd(min(fl.totalNet))} to ${usd(max(fl.totalNet))}). The Nametag pool's LP did ${cmp(diff)} than the static pool's by ${usd(abs(diff))} ntUSD a run on average, and ${runsWhere(diff, nt.totalNet, st.totalNet)} of ${count(n)} runs. It did ${cmp(flatDiff)} than the flat pool's by ${usd(abs(flatDiff))} ntUSD a run, and ${runsWhere(flatDiff, nt.totalNet, fl.totalNet)} of ${count(n)} runs.`,
+    `**${SETTINGS[name]}.** Over ${count(n)} runs of ${count(c.blocks)} blocks each, the LP's net result was a mean of ${usd(mean(st.totalNet))} ntUSD a run in the static 0.30% pool, ${usd(mean(nt.totalNet))} in the Nametag pool and ${usd(mean(fl.totalNet))} in the flat 1.00% pool (runs ranged from ${usd(min(st.totalNet))} to ${usd(max(st.totalNet))}, from ${usd(min(nt.totalNet))} to ${usd(max(nt.totalNet))}, and from ${usd(min(fl.totalNet))} to ${usd(max(fl.totalNet))}). The Nametag pool's LP ${versus(diff, nt.totalNet, st.totalNet, "the static pool's")}. It ${versus(flatDiff, nt.totalNet, fl.totalNet, "the flat pool's")}.`,
   );
   if (diff !== 0n) {
     lines.push(
