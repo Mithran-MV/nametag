@@ -1,7 +1,7 @@
 import { useEffect, useState, type AnchorHTMLAttributes, type MouseEvent } from "react";
 
 /**
- * A small path router: "/" is the landing page and "/app/..." the app. The server answers every path with
+ * A small path router: "/" is the game, "/classic" the landing page and "/app/..." the app. The server answers every path with
  * index.html (server/src/http.ts), so a shared or reloaded link opens the right view.
  */
 export function navigate(to: string) {

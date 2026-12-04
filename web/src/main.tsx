@@ -13,11 +13,14 @@ const loadApp = () => import("./app/AppRoot.tsx");
 const AppRoot = lazy(loadApp);
 const PlayRoot = lazy(() => import("./play/PlayRoot.tsx"));
 
-/** "/" is the landing page; "/app/..." the app; "/play" the village. Any other path shows the landing page. */
+/**
+ * "/" is the game (ADR-0009), and "/play" with it; "/classic" is the landing page; "/app/..." the classic app.
+ * Any other path shows the landing page.
+ */
 function Root() {
   const { path } = usePath();
   const inApp = path === "/app" || path.startsWith("/app/");
-  const inPlay = path === "/play";
+  const inPlay = path === "/" || path === "/play";
   useEffect(() => {
     if (inApp || inPlay) return;
     document.title = "Nametag: every swap wears a name tag";
@@ -27,7 +30,13 @@ function Root() {
   }, [inApp, inPlay]);
   if (inPlay)
     return (
-      <Suspense fallback={<div className="app-loading" aria-busy="true" />}>
+      <Suspense
+        fallback={
+          <div className="game-loading" aria-busy="true">
+            <p>Opening the town gate…</p>
+          </div>
+        }
+      >
         <PlayRoot />
       </Suspense>
     );

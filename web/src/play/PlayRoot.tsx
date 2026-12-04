@@ -1,36 +1,40 @@
-import { useEffect, useRef, useState } from "react";
+import "@fontsource/pixelify-sans/500.css";
+import "@fontsource/pixelify-sans/700.css";
+
+import { useEffect, useMemo, useRef, useState } from "react";
 import type * as Phaser from "phaser";
 
-import { LiveView } from "../app/LiveView.tsx";
-import { NameTagFlow } from "../app/NameTagFlow.tsx";
-import { SwapPanel } from "../app/SwapPanel.tsx";
-import { AgentsView, McpView } from "../app/Views.tsx";
-import { NetworkPill, WalletButton, WalletPickerProvider } from "../app/WalletButton.tsx";
+import { api } from "../api.ts";
+import { WalletPickerProvider } from "../app/WalletButton.tsx";
 import { explorerOf, useLive } from "../data.tsx";
-import { DemoSwap } from "../DemoSwap.tsx";
-import { RefusalCheck } from "../Fleet.tsx";
-import { ago, short } from "../format.ts";
-import { Link } from "../router.tsx";
-import { Logo } from "../Shell.tsx";
+import { navigate } from "../router.tsx";
 import { useWallet, WalletProvider } from "../walletContext.tsx";
-import { COLS, HOME, PLACES, ROWS, SPOT, placeById, type Cell, type PlaceId } from "./village/map.ts";
+import { Dialogue } from "./Dialogue.tsx";
+import { Crier, PlaceMenu, PlayerCard, Purse, QuestTracker, Toast, type LogItem } from "./Hud.tsx";
+import { Panel, PANEL_TITLE } from "./Panels.tsx";
+import { currentQuest, type Quest } from "./quests.ts";
+import { Stick } from "./Stick.tsx";
+import { agentTalk, keeperTalk, PROMPT, promptOfWho, type Choice, type Me, type PanelId, type Talk } from "./talk.ts";
+import { keepLook, recallLook, Title } from "./Title.tsx";
+import { useQuests } from "./useQuests.ts";
+import { COLS, HOME, PLACES, ROWS, SPARE, SPOT, placeById, type Cell } from "./village/map.ts";
 import { Overlay } from "./village/overlay.ts";
-import { accountsOf, ANON, beatOf, blockedNames, fleetWho, lastTiers, lineOf, MOVER, replayOf, rowId, unseen, type Cast, type Who } from "./village/story.ts";
-import { startVillage, type Dir, type VillageScene } from "./village/VillageScene.ts";
+import { accountsOf, ANON, beatOf, blockedNames, fleetWho, lastTiers, lineOf, MOVER, replayOf, rowId, unseen, type Beat, type Cast, type Who } from "./village/story.ts";
+import { startVillage, type Dir, type Target, type VillageScene } from "./village/VillageScene.ts";
 
 /**
- * /play: the pool as a pixel village (ADR-0008). Phaser draws the village; React keeps the wallet, the
- * panels and the text. Every panel is the one the app at /app shows, and every move in the village is an
- * event the hook emitted on Sepolia.
+ * The game (ADR-0009): Nametag's front door. Phaser draws the town; React keeps the wallet, the HUD, the
+ * conversations and the app's own panels. Every move in town is an event the hook emitted on Sepolia, and
+ * every quest is finished by a transaction, never by a click.
  */
 export default function PlayRoot() {
   useEffect(() => {
-    document.title = "The village · Nametag";
+    document.title = "Nametag: a town where every swap wears a name tag";
   }, []);
   return (
     <WalletProvider>
       <WalletPickerProvider>
-        <Village />
+        <Game />
       </WalletPickerProvider>
     </WalletProvider>
   );
@@ -46,14 +50,8 @@ const KEYS: Record<string, Dir> = {
   ArrowRight: "right",
   KeyD: "right",
 };
-/** Spots for fleet agents the map has no home for (a clone grown after a block). */
-const SPARE: Cell[] = [
-  { x: 6, y: 10 },
-  { x: 16, y: 10 },
-  { x: 13, y: 11 },
-];
 
-type LogItem = { id: string; line: string; tx: string; time?: number; replay: boolean };
+type Open = Talk & { key: string };
 
 function useReducedMotion(): boolean {
   const query = "(prefers-reduced-motion: reduce)";
@@ -67,51 +65,79 @@ function useReducedMotion(): boolean {
   return reduced;
 }
 
-/** A row's own block time, as a clock time: a beat that plays late (held behind a panel, or indexed a poll late) still says when it happened. */
-function clockOf(time?: number): string {
-  return time ? new Date(time * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
-}
-
-function Village() {
+function Game() {
   const { status, statusError, feed, refresh } = useLive();
-  const { account, myName } = useWallet();
+  const { account, myName, balances } = useWallet();
   const hostRef = useRef<HTMLDivElement>(null);
-  const overlayRef = useRef<HTMLDivElement>(null);
+  const worldRef = useRef<HTMLDivElement>(null);
+  const tagsRef = useRef<HTMLDivElement>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [scene, setScene] = useState<VillageScene>();
-  const [near, setNear] = useState<PlaceId | null>(null);
-  const [open, setOpen] = useState<PlaceId | null>(null);
+  const [near, setNear] = useState<Target | null>(null);
+  const [talk, setTalk] = useState<Open | null>(null);
+  const [panel, setPanel] = useState<PanelId | null>(null);
   const [log, setLog] = useState<LogItem[]>([]);
-  const [failed, setFailed] = useState(false);
-  /** The beat on the map is a replay of an earlier swap, not a live one. */
   const [replaying, setReplaying] = useState(false);
+  const [entered, setEntered] = useState(false);
+  const [look, setLook] = useState(recallLook);
+  const [questsOpen, setQuestsOpen] = useState(false);
+  const [toast, setToast] = useState<Quest | null>(null);
   const seen = useRef<Set<string> | null>(null);
+  /** Each conversation opened gets a number; an answer that arrives after it closed is dropped. */
+  const talkSeq = useRef(0);
+  /** The transactions of the visitor's own demo swap: its beat on the map finishes the first quest. */
+  const demoSent = useRef(new Set<string>());
   const reduced = useReducedMotion();
   const reducedRef = useRef(reduced);
-  useEffect(() => {
-    reducedRef.current = reduced;
-  }, [reduced]);
+  reducedRef.current = reduced;
+
+  const explorer = explorerOf(status);
+  const { quests, see } = useQuests({ status, feed, account, balances, myName }, setToast);
+  const quest = currentQuest(quests);
+
+  const me = useMemo((): Me => {
+    const a = account?.toLowerCase();
+    const last = a ? feed?.rows.find((r) => r.kind === "swap" && r.sender?.toLowerCase() === a) : undefined;
+    return { name: myName?.enrolled ? myName.name : undefined, tier: last?.kind === "swap" ? last.tier : undefined };
+  }, [account, feed, myName]);
+
+  // Handlers the scene calls are read through refs: the game is made once and must always reach the latest state.
+  const onBeat = useRef<(b: Beat, skipped?: boolean) => void>(() => {});
+  onBeat.current = (b, skipped) => {
+    setLog((l) => [{ id: b.id, line: lineOf(b), tx: b.tx, time: b.time, replay: b.replay }, ...l.filter((x) => x.id !== b.id)].slice(0, 8));
+    if (!skipped) setReplaying(b.replay);
+    if (!b.replay && demoSent.current.has(b.tx.toLowerCase())) {
+      demoSent.current.clear();
+      see({ watched: b.tx });
+    }
+  };
+  const onOpen = useRef<(t: Target) => void>(() => {});
+  onOpen.current = (t) => openTalk(t);
+  const closeTalkRef = useRef<() => void>(() => {});
 
   // The game is made once; everything that changes reaches it through the scene's methods.
   useEffect(() => {
     const host = hostRef.current;
-    const layer = overlayRef.current;
-    if (!host || !layer) return;
-    const overlay = new Overlay(layer);
+    const layer = worldRef.current;
+    const tags = tagsRef.current;
+    if (!host || !layer || !tags) return;
+    const overlay = new Overlay(tags, layer);
     let game: Phaser.Game | undefined;
     let dead = false;
     // Phaser cancels mousedown on its canvas, so a click would not focus the map by itself; the arrow keys need it.
-    const focusMap = () => host.focus({ preventScroll: true });
-    host.addEventListener("pointerdown", focusMap);
+    // Walking off also ends a conversation.
+    const press = () => {
+      host.focus({ preventScroll: true });
+      closeTalkRef.current();
+    };
+    host.addEventListener("pointerdown", press);
     try {
       const started = startVillage(host, {
         overlay,
+        layer,
         onNear: setNear,
-        onOpen: setOpen,
-        onBeat: (b, skipped) => {
-          setLog((l) => [{ id: b.id, line: lineOf(b), tx: b.tx, time: b.time, replay: b.replay }, ...l.filter((x) => x.id !== b.id)].slice(0, 6));
-          if (!skipped) setReplaying(b.replay);
-        },
+        onOpen: (t) => onOpen.current(t),
+        onBeat: (b, skipped) => onBeat.current(b, skipped),
         onIdle: () => setReplaying(false),
         reduced: () => reducedRef.current,
       });
@@ -120,17 +146,19 @@ function Village() {
       (host as HTMLElement & { __game?: Phaser.Game }).__game = game;
       void started.ready.then((s) => !dead && setScene(s));
     } catch {
-      setFailed(true);
+      // No way to draw the town in this browser: the classic site has everything the game has.
+      history.replaceState(null, "", "/classic");
+      window.dispatchEvent(new PopStateEvent("popstate"));
     }
     return () => {
       dead = true;
-      host.removeEventListener("pointerdown", focusMap);
+      host.removeEventListener("pointerdown", press);
       game?.destroy(true);
       overlay.clear();
     };
   }, []);
 
-  // The canvas follows the frame's size, at the screen's pixel density.
+  // The canvas fills the screen, at the screen's pixel density.
   useEffect(() => {
     const host = hostRef.current;
     if (!scene || !host) return;
@@ -179,27 +207,28 @@ function Village() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scene, feed]);
 
-  // The visitor's own character wears their name, once they have one.
+  // Your character: the one you picked, wearing your name once the hook has enrolled it.
+  useEffect(() => {
+    scene?.setLook(look);
+  }, [scene, look]);
   useEffect(() => {
     scene?.setYou(myName?.enrolled ? myName.label : "You");
   }, [scene, myName]);
 
-  // A panel open: the village holds its beats, so nothing plays unseen behind it, and the visitor stops
-  // walking, so a walk started before cannot arrive somewhere and swap this panel for another.
+  // A panel open: the town holds its beats, so nothing plays unseen behind it, and the visitor stops walking.
   useEffect(() => {
-    scene?.pause(open !== null);
-    if (open) scene?.halt();
+    scene?.pause(panel !== null);
+    if (panel) scene?.halt();
     const d = dialogRef.current;
     if (!d) return;
-    if (open && !d.open) d.showModal();
-    if (!open && d.open) {
+    if (panel && !d.open) d.showModal();
+    if (!panel && d.open) {
       d.close();
-      // The dialog hands focus back to what opened it; the "Open the …" prompt is gone by then, so the map takes it.
       if (!document.activeElement || document.activeElement === document.body) hostRef.current?.focus({ preventScroll: true });
     }
-  }, [scene, open]);
+  }, [scene, panel]);
 
-  // Arrow keys or WASD walk, Enter, E or Space opens the place the visitor stands at. Only while the map has focus.
+  // Arrow keys or WASD walk, Enter, E or Space talks to whoever the visitor stands beside. Only while the map has focus.
   useEffect(() => {
     if (!scene) return;
     const held: Dir[] = [];
@@ -228,11 +257,11 @@ function Village() {
       held.length = 0;
       sync();
     };
+    const host = hostRef.current;
     window.addEventListener("keydown", down);
     window.addEventListener("keyup", up);
     window.addEventListener("blur", release);
-    hostRef.current?.addEventListener("blur", release);
-    const host = hostRef.current;
+    host?.addEventListener("blur", release);
     return () => {
       window.removeEventListener("keydown", down);
       window.removeEventListener("keyup", up);
@@ -241,195 +270,168 @@ function Village() {
     };
   }, [scene]);
 
-  function close() {
-    setOpen(null);
+  // Into the town: the map takes focus so the keys walk at once.
+  useEffect(() => {
+    if (entered) hostRef.current?.focus({ preventScroll: true });
+  }, [entered]);
+
+  function openTalk(t: Target) {
+    scene?.halt();
+    setQuestsOpen(false);
+    const seq = ++talkSeq.current;
+    let n = 0;
+    const show = (x: Talk) => talkSeq.current === seq && setTalk({ ...x, key: `${seq}.${n++}` });
+    if (t.kind === "place" && t.id !== "lockup") show(keeperTalk(t.id, status, me));
+    else if (t.kind === "place") {
+      // The lock-up runs the refusal live: a dry run of the blocked agent's swap, from its own account.
+      show({ ...keeperTalk("lockup", status, me), lines: ["…"] });
+      api.refusal().then(
+        (r) => {
+          show(keeperTalk("lockup", status, me, r));
+          if (r.refused) see({ refusal: true });
+        },
+        () => show(keeperTalk("lockup", status, me)),
+      );
+    } else {
+      const who = t.who;
+      show(agentTalk(who, undefined, status));
+      if (who.role === "fleet" && who.name)
+        api.agent(who.name).then(
+          (a) => show(agentTalk(who, a, status)),
+          () => show({ ...agentTalk(who, undefined, status), lines: ["I can't read my own record right now. The archivist in the hall keeps it."] }),
+        );
+    }
+  }
+
+  function closeTalk() {
+    if (!talk) return;
+    talkSeq.current++;
+    setTalk(null);
+    hostRef.current?.focus({ preventScroll: true });
+  }
+  closeTalkRef.current = closeTalk;
+
+  function choose(c: Choice) {
+    if ("open" in c) {
+      talkSeq.current++;
+      setTalk(null);
+      setPanel(c.open);
+    } else if ("say" in c) setTalk((t) => t && { ...t, lines: c.say, key: `${t.key}+` });
+    else if ("href" in c) {
+      if (c.href.startsWith("/")) navigate(c.href);
+      else window.open(c.href, "_blank", "noopener,noreferrer");
+    } else if ("quests" in c) {
+      closeTalk();
+      setQuestsOpen(true);
+    } else closeTalk();
+  }
+
+  function closePanel() {
+    setPanel(null);
     refresh();
     hostRef.current?.focus({ preventScroll: true });
   }
 
-  const explorer = explorerOf(status);
-  const at = near ? placeById(near) : undefined;
+  function enter() {
+    keepLook(look);
+    setEntered(true);
+  }
+
+  const prompt = !entered || talk || panel || !near ? null : near.kind === "place" ? PROMPT[near.id] : promptOfWho(near.who);
+  const marker = entered && quest ? placeById(quest.place).label : undefined;
+  const empty = !status && statusError ? "The server did not answer, so the town is quiet for now. It tries again on its own." : feed?.ready === false ? "Reading the hook's events…" : "Waiting for the hook's next event…";
 
   return (
-    <div className="app village">
-      <header className="app-bar">
-        <div className="app-bar-row">
-          <Logo />
-          <nav className="app-tabs" aria-label="Views">
-            <Link to="/play" className="app-tab" aria-current="page">
-              Village
-            </Link>
-            <Link to="/app" className="app-tab">
-              Classic app
-            </Link>
-          </nav>
-          <div className="app-bar-end">
-            <NetworkPill />
-            <WalletButton />
-          </div>
-        </div>
-      </header>
-
-      <main className="village-main">
-        <div className="village-stage">
-          <div className="village-head">
-            <h1>The village</h1>
-            <p>
-              The pool on Sepolia, as a street. The knight at the gate is the hook: every agent that trades walks up to him, gets its fee stamped, and its LP fee drops into
-              the well. Nobody here moves unless the hook emitted an event.
-            </p>
-          </div>
-
-          <div className="village-frame">
-            <div
-              ref={hostRef}
-              className="village-map"
-              tabIndex={0}
-              role="application"
-              aria-roledescription="village map"
-              aria-label="The village. Walk with the arrow keys or W A S D. Enter opens the place you stand at."
-              aria-describedby="village-help"
-            />
-            <div ref={overlayRef} className="village-overlay" />
-            <div className="village-labels">
-              {PLACES.map((p) => (
-                <button
-                  key={p.id}
-                  type="button"
-                  tabIndex={-1}
-                  className={`v-label${near === p.id ? " v-label-near" : ""}`}
-                  style={{ left: `${(p.label.x / COLS) * 100}%`, top: `${(p.label.y / ROWS) * 100}%` }}
-                  onClick={() => {
-                    scene?.goTo(p.id);
-                    hostRef.current?.focus({ preventScroll: true });
-                  }}
-                >
-                  {p.name}
-                </button>
-              ))}
-            </div>
-            {replaying && (
-              <p className="village-replay" aria-hidden="true">
-                Replay of earlier swaps
-              </p>
-            )}
-            {at && !open && (
-              <button type="button" className="village-prompt" onClick={() => setOpen(at.id)}>
-                Open the {at.name.replace(/^The /, "").toLowerCase()} <kbd>E</kbd>
+    <div className={`game${entered ? " is-in" : ""}${talk ? " is-talking" : ""}`}>
+      <div
+        ref={hostRef}
+        className="game-map"
+        tabIndex={entered ? 0 : -1}
+        inert={!entered}
+        role="application"
+        aria-roledescription="town map"
+        aria-label="The town. Walk with the arrow keys or W A S D. Press E to talk to whoever you stand next to. The Map button lists every place."
+      />
+      <div className="game-world-clip" aria-hidden="true" inert={!entered}>
+        <div ref={worldRef} className="game-world">
+          <div className="game-labels">
+            {PLACES.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                tabIndex={-1}
+                className={`v-label${near?.kind === "place" && near.id === p.id ? " v-label-near" : ""}`}
+                style={{ left: `${(p.label.x / COLS) * 100}%`, top: `${(p.label.y / ROWS) * 100}%` }}
+                onClick={() => {
+                  scene?.goTo(p.id);
+                  hostRef.current?.focus({ preventScroll: true });
+                }}
+              >
+                {p.name}
               </button>
-            )}
-            {failed && (
-              <p className="village-failed" role="alert">
-                The village could not start in this browser. Every place is in the list beside it.
-              </p>
-            )}
+            ))}
           </div>
-          <p className="visually-hidden" aria-live="polite">
-            {at && !open ? `You are at the ${at.name.replace(/^The /, "").toLowerCase()}. Press E to open it.` : ""}
-          </p>
-          <p id="village-help" className="village-help">
-            Click the village, then walk with the arrow keys or WASD, or click where to go. Walk into a place, or press E beside it, to open it.
-            {reduced && " Your system asks for less motion, so the cast moves without walking."}
-          </p>
+          {marker && <span className="g-marker" style={{ left: `${(marker.x / COLS) * 100}%`, top: `${(marker.y / ROWS) * 100}%` }} />}
+          <div ref={tagsRef} className="game-tags" />
+          {/* Under the visitor's feet, as games show what a key does here. Screen readers hear it from the live line below. */}
+          {prompt && near && (
+            <button type="button" tabIndex={-1} className="g-prompt" onClick={() => openTalk(near)}>
+              {prompt} <kbd>E</kbd>
+            </button>
+          )}
         </div>
+      </div>
 
-        <aside className="village-side">
-          <nav className="village-places" aria-labelledby="village-places-title">
-            <h2 id="village-places-title">Places</h2>
-            <ul>
-              {PLACES.map((p) => (
-                <li key={p.id}>
-                  <button type="button" className={`village-place${near === p.id ? " is-near" : ""}`} onClick={() => setOpen(p.id)}>
-                    <span className="village-place-name">{p.name}</span>
-                    <span className="village-place-does">{p.does}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </nav>
+      {entered && (
+        <div className="game-hud">
+          <div className="hud-tl">
+            <PlayerCard look={look} tier={me.tier} />
+            <QuestTracker
+              quests={quests}
+              explorer={explorer}
+              open={questsOpen}
+              onToggle={setQuestsOpen}
+              onGo={(id) => {
+                setQuestsOpen(false);
+                scene?.goTo(id);
+                hostRef.current?.focus({ preventScroll: true });
+              }}
+            />
+            {toast && <Toast quest={toast} explorer={explorer} onDone={() => setToast(null)} />}
+          </div>
+          <div className="hud-tr">
+            <Purse />
+            <PlaceMenu near={near?.kind === "place" ? near.id : undefined} quest={quest?.place} onPick={(id) => openTalk({ kind: "place", id })} onChangeLook={() => setEntered(false)} />
+          </div>
+          <div className="hud-bl">
+            <Crier log={log} explorer={explorer} empty={empty} replaying={replaying} />
+          </div>
+          <Stick onDir={(d) => scene?.setHeld(d)} />
+        </div>
+      )}
 
-          <section className="village-log" aria-labelledby="village-log-title">
-            <h2 id="village-log-title">In the village</h2>
-            {/* Always in the page, so the first line is announced too. */}
-            <div aria-live="polite">
-              {log.length === 0 ? (
-                <p className="village-log-empty">
-                  {!status && statusError
-                    ? "The server did not answer, so the village is empty for now. It tries again on its own."
-                    : feed?.ready === false
-                      ? "The server is still reading the hook's events…"
-                      : "Waiting for the hook's next event…"}
-                </p>
-              ) : (
-                <ol>
-                  {log.map((i) => (
-                    <li key={i.id}>
-                      <p>{i.line}</p>
-                      <a href={`${explorer}/tx/${i.tx}`} target="_blank" rel="noreferrer">
-                        {i.replay ? `Replayed, ${ago(i.time) || "earlier"}` : i.time ? `At ${clockOf(i.time)}` : "Just now"} · {short(i.tx, 4)} on Etherscan
-                      </a>
-                    </li>
-                  ))}
-                </ol>
-              )}
-            </div>
-          </section>
-        </aside>
-      </main>
+      {talk && <Dialogue key={talk.key} talk={talk} reduced={reduced} onChoose={choose} onClose={closeTalk} />}
+      {!entered && <Title look={look} onLook={setLook} onEnter={enter} />}
 
-      <dialog
-        ref={dialogRef}
-        className="village-dialog"
-        aria-labelledby="village-dialog-title"
-        onClose={() => open && close()}
-        onClick={(e) => e.target === e.currentTarget && close()}
-      >
-        {open && (
+      <p className="visually-hidden" aria-live="polite">
+        {prompt ? `${prompt}: press E.` : ""}
+      </p>
+
+      <dialog ref={dialogRef} className="village-dialog" aria-labelledby="village-dialog-title" onClose={() => panel && closePanel()} onClick={(e) => e.target === e.currentTarget && closePanel()}>
+        {panel && (
           <>
             <div className="village-dialog-head">
-              <p id="village-dialog-title">{placeById(open).name}</p>
-              <button type="button" className="button button-quiet button-small" onClick={close} autoFocus>
-                Back to the village
+              <p id="village-dialog-title">{PANEL_TITLE[panel]}</p>
+              <button type="button" className="button button-quiet button-small" onClick={closePanel} autoFocus>
+                Back to town
               </button>
             </div>
             <div className="village-dialog-body">
-              <Panel id={open} />
+              <Panel id={panel} onDemoSent={(hashes) => hashes.forEach((h) => demoSent.current.add(h.toLowerCase()))} />
             </div>
           </>
         )}
       </dialog>
     </div>
   );
-}
-
-function Panel({ id }: { id: PlaceId }) {
-  const { status } = useLive();
-  switch (id) {
-    case "gate":
-      return <SwapPanel />;
-    case "shop":
-      return <NameTagFlow />;
-    case "board":
-      return <LiveView />;
-    case "hall":
-      return <AgentsView />;
-    case "oracle":
-      return <McpView />;
-    case "lockup":
-      return (
-        <div className="view">
-          <RefusalCheck status={status} />
-        </div>
-      );
-    case "demo":
-      return (
-        <div className="view">
-          <div className="view-head">
-            <h1>Demo swaps</h1>
-            <p>No wallet needed. Each button sends one real swap on Sepolia from one of our demo agents. Go back to the village to watch it walk up to the gate.</p>
-          </div>
-          <DemoSwap showEmpty />
-        </div>
-      );
-  }
 }
