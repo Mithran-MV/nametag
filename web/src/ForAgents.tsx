@@ -31,7 +31,7 @@ export function ForAgents({ status }: { status?: Status }) {
   return (
     <section className="section" aria-labelledby="agents-title">
       <div className="section-head">
-        <h2 id="agents-title">For agents: ask before you trade</h2>
+        <h2 id="agents-title">Ask before you trade</h2>
         <p>
           Every active fleet agent's ENS record <code>agent-endpoint[mcp]</code> points to this MCP endpoint (Streamable HTTP). It has two read-only tools, and both answer
           from Sepolia at call time:
@@ -59,43 +59,5 @@ export function ForAgents({ status }: { status?: Status }) {
         </pre>
       )}
     </section>
-  );
-}
-
-export function Footer({ status }: { status?: Status }) {
-  const e = status?.explorer ?? "https://sepolia.etherscan.io";
-  const c = status?.contracts;
-  const link = (label: string, a?: string) =>
-    a ? (
-      <li key={label}>
-        {label}: <a href={`${e}/address/${a}`}>{a}</a>
-      </li>
-    ) : null;
-  return (
-    <footer className="footer">
-      <div className="footer-col">
-        <h2>Contracts on Sepolia</h2>
-        <ul>
-          {link("Nametag hook", c?.hook)}
-          {link("PoolManager (Uniswap v4)", c?.poolManager)}
-          {link("Swap router (PoolSwapTest)", c?.poolSwapTest)}
-          {link("ntUSD", c?.ntUSD)}
-          {link("ntETH", c?.ntETH)}
-          {link("ERC-8004 Identity Registry", c?.identityRegistry)}
-          {c && <li>Pool id: <span className="mono-break">{c.poolId}</span></li>}
-        </ul>
-      </div>
-      <div className="footer-col">
-        <h2>What is a stand-in here</h2>
-        <ul>
-          <li>ntUSD and ntETH are test tokens with a public faucet.</li>
-          <li>steady, sniper, steady-2, the no-name trader and the mover account are our own demo agents. The mover moves the price on purpose so the hook has toxic flow to catch.</li>
-          <li>Everything else is real: the hook, the pool, the ENS names and the ERC-8004 entries. Every number about the pool, the agents and their fees is read from Sepolia when you load it; only the page's own usage limits are counted by its server.</li>
-        </ul>
-        <p>
-          <a href="https://github.com/Mithran-MV/nametag">Source on GitHub</a>
-        </p>
-      </div>
-    </footer>
   );
 }
