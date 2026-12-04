@@ -416,3 +416,26 @@ Every finished module gets an independent, fresh-context review of its diff agai
   - In the browser on the dev server, the snow map draws snowy ground and trees while the bank's doors, the signs and the trunks keep their brown. No new console errors.
   - Live, at `adf0ac2`: `/`, `/play`, `/classic`, `/app`, `/api/status` and `/api/feed` return 200. The served game chunk is the same file as the local build and contains the gate, motion and path-only recolour code. The other sites on the host answered as before the deploy.
   - Not checked in a browser: turning reduced motion on while playing (it can't be toggled here), and a map change mid-swap. Both are covered by reading the code.
+
+### module-6: gas per swap (2026-12-04)
+
+- **Scope:** `1a9541e..29085fb`. `npm run gas` (`agents/src/gas.ts`) measures gas per swap on a local anvil fork of Sepolia. It sends real transactions from the agents' own accounts, impersonated, through the live Nametag pool and through a plain 0.30% v4 pool that it creates on the fork with the same tokens, price and liquidity. docs/PROOF.md has a "Gas per swap" section, and the README has a Limits line and a Quickstart command.
+- **Reviewer:** hostile-reviewer, fresh context, on `86cc461..2442168`. It ran typecheck and `forge test --match-contract GasTest -vv`, checked the arithmetic against the run's output, and read the live pool's state with `cast`.
+- **Findings and fixes:**
+  - [MAJOR] The headline understated a name-tag swap. A name's record keeps its allowance and pending amount in one slot, which `enroll` leaves empty. So a new name's first trade writes a third empty slot. And while the hook has fewer than R = 64 snapshots, each block's first swap writes one more. Fixed in `d0fcdbf` and `29085fb`:
+    - the script measures a new name's first trade, with its record set on the fork to what `enroll` leaves and read back through `agentOf`: 593,220 gas, three empty slots;
+    - the docs give the snapshot case from source, and the live `snapCount()` (175);
+    - the docs relate both one-time cases to the first-day receipts, which are about 108k above the fork's numbers.
+  - [MAJOR] Grading was measured over empty blocks (1 to 3 snapshots a trade), and a grade that blocks was not covered. Fixed in `d0fcdbf` and `29085fb`:
+    - three trades are queued in one block, with a swap in each of the next W blocks, so the measured swap grades each over W + 1 block prices: 365,499 gas, about 54k a trade;
+    - a grade that blocks its agent is measured: 575,091 gas, three empty slots;
+    - the 1.3M worst case (three blocking grades in one swap) is stated as arithmetic, not measured.
+  - [MINOR] The chain-id check sat inside a `try` that swallowed it, and an exited anvil went unnoticed. Fixed in `d0fcdbf`: the check runs outside the `try`, and the script stops with anvil's last error output if anvil exits. It still uses a free port from the OS, so it cannot reach the other anvil on 8547.
+  - [MINOR] `RPC_URL` went on anvil's command line (visible in `ps`), and anvil's error output was passed through. Fixed in `d0fcdbf`: anvil forks a local relay that forwards to `RPC_URL`, and its error output is captured.
+  - [MINOR] A public-RPC error while reading the recorded receipts threw away the fork's results. Fixed in `d0fcdbf`: the fork's table prints first, and each receipt is read on its own.
+  - [MINOR] Row labels were fixed text. Fixed in `d0fcdbf`: each name-tag row must be priced as the name and add one queued trade, each grading row must emit the expected `Graded` and `AgentBlocked` events, and the blocked row must revert. Otherwise the script stops.
+  - [MINOR] The claim about a queue that reuses its slots left out the refunds lost and what happens when the ring is full. Fixed in `29085fb`: both are stated, and the claim is labelled not built or measured. "Anvil charges Sepolia's live schedule" now quotes the check it rests on: an `approve` at 128k on the fork, 129k on Sepolia.
+- **Verified:**
+  - `npm run gas` at block 12268071: every case's preconditions held, and anvil exited at the end. The figures in PROOF.md and the README are this run's.
+  - The `RPC_URL` relay path: with `RPC_URL` set to the public endpoint, a second run at block 12268092 gave the same gas for every case, and anvil exited at the end.
+  - Typecheck is clean and `npm run test:ts` passes 115 of 115. `forge test --match-contract GasTest -vv` passes. check-secrets reports 0 errors, and `node scripts/check-proof.mjs` passes 41 of 41.
