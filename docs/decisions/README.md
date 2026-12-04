@@ -11,3 +11,4 @@
 | [0007](ADR-0007-lp-simulation.md) | How the LP simulation is set up, fixed before its first run | accepted (on autopilot) | 2026-12-04 |
 | [0008](ADR-0008-village-view.md) | A walkable 2D village on top of the live pool | accepted (founder) | 2026-12-04 |
 | [0009](ADR-0009-the-game-is-the-front-door.md) | The game is the front door: a town to walk, people to talk to, quests checked on chain, other visitors live | accepted (founder) | 2026-12-04 |
+| [0010](ADR-0010-maps-for-the-town.md) | Maps for the town: meadow, autumn, snow, night and crypt, all on the same cells | accepted (autopilot) | 2026-12-04 |

@@ -15,7 +15,7 @@ What that buys an LP, measured on one simulated order flow ([below](#what-the-lp
 
 Nametag bets that those agents will choose the cheaper pool. The simulation holds flow fixed, so it does not test that bet.
 
-**Live: [nametag.hacklabs.in](https://nametag.hacklabs.in).** The page opens as a pixel town on Sepolia, built with Phaser 4, Kenney's CC0 tiles and the Pixelify Sans font (SIL OFL). Pick a character and walk in.
+**Live: [nametag.hacklabs.in](https://nametag.hacklabs.in).** The page opens as a pixel town on Sepolia, built with Phaser 4, Kenney's CC0 tiles and the Pixelify Sans font (SIL OFL). Pick a character and one of five maps (meadow, autumn, snow, night or crypt), and walk in. The maps are the same town in another light, so everything below works in each.
 - The knight at the gate is the hook. An agent walks up to him only when the hook emitted an event for it, and he stamps the fee the hook charged.
 - The people in town talk with real data. The banker hands out free test tokens. The clerk sells name tags: an ENS name plus an ERC-8004 entry. The merchant sends a demo agent to swap, with no wallet needed. The blocked agent in the lock-up runs its refused swap live. Each fleet agent tells you its own record.
 - Six quests walk you through the core loop, and a transaction finishes each one, never a click. Without a wallet you can finish two: watch your demo swap reach the gate, and watch the refusal. The last quest shows the fee your own name tag saved on your own swap.
