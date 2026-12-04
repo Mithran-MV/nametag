@@ -31,6 +31,8 @@ export function usePresence(scene: VillageScene | undefined, look: number, on: b
     let retry = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const ids = new Set<string>();
+    // This page's own id: a tick goes to everyone, so your own moves and emotes come back and are skipped.
+    let self = "";
     const count = () => setOthers(ids.size);
 
     const connect = () => {
@@ -44,6 +46,7 @@ export function usePresence(scene: VillageScene | undefined, look: number, on: b
         switch (m.t) {
           case "welcome":
             retry = 0;
+            self = m.id;
             setState("live");
             for (const p of m.peers) {
               ids.add(p.id);
@@ -54,11 +57,9 @@ export function usePresence(scene: VillageScene | undefined, look: number, on: b
             ids.add(m.peer.id);
             scene.addPeer(m.peer.id, m.peer.look, m.peer);
             break;
-          case "move":
-            scene.movePeer(m.id, m);
-            break;
-          case "emote":
-            scene.emote(m.id, EMOTES[m.e]);
+          case "tick":
+            for (const [id, x, y] of m.moves) if (id !== self) scene.movePeer(id, { x, y });
+            for (const [id, e] of m.emotes) if (id !== self) scene.emote(id, EMOTES[e]);
             break;
           case "leave":
             ids.delete(m.id);

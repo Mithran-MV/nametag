@@ -18,7 +18,14 @@ export const EMOTE_GAP_MS = 800;
 export type Peer = { id: string; look: number; x: number; y: number };
 
 export type ToServer = { t: "hello"; look: number; x: number; y: number } | { t: "move"; x: number; y: number } | { t: "emote"; e: Emote };
-export type ToClient = { t: "welcome"; id: string; peers: Peer[] } | { t: "join"; peer: Peer } | { t: "move"; id: string; x: number; y: number } | { t: "emote"; id: string; e: Emote } | { t: "leave"; id: string };
+/** One tick's moves and emotes: `[id, x, y]` and `[id, emote]`. Everyone gets the same tick; a page skips its own id. */
+export type Tick = { t: "tick"; moves: [string, number, number][]; emotes: [string, Emote][] };
+export type ToClient = { t: "welcome"; id: string; peers: Peer[] } | { t: "join"; peer: Peer } | Tick | { t: "leave"; id: string };
+
+/** How often the server sends what moved: one message per tick for the whole town, not one per step per visitor. */
+export const TICK_MS = 200;
+/** The most visitors the server lets in; a tick never lists more moves or emotes than this. */
+export const MAX_TOWN = 150;
 
 /** The longest message either side sends, in characters. Anything longer is dropped unread. */
 export const MAX_MESSAGE = 200;
@@ -67,10 +74,12 @@ export function parseToClient(raw: unknown): ToClient | null {
       const peer = peerOf(o.peer);
       return peer ? { t: "join", peer } : null;
     }
-    case "move":
-      return isId(o.id) && isCell(o.x, o.y) ? { t: "move", id: o.id, x: o.x, y: o.y as number } : null;
-    case "emote":
-      return isId(o.id) && isEmote(o.e) ? { t: "emote", id: o.id, e: o.e } : null;
+    case "tick": {
+      if (!Array.isArray(o.moves) || !Array.isArray(o.emotes) || o.moves.length > MAX_TOWN || o.emotes.length > MAX_TOWN) return null;
+      const moves = o.moves.filter((m): m is [string, number, number] => Array.isArray(m) && m.length === 3 && isId(m[0]) && isCell(m[1], m[2]));
+      const emotes = o.emotes.filter((m): m is [string, Emote] => Array.isArray(m) && m.length === 2 && isId(m[0]) && isEmote(m[1]));
+      return { t: "tick", moves, emotes };
+    }
     case "leave":
       return isId(o.id) ? { t: "leave", id: o.id } : null;
     default:

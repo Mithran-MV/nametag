@@ -189,10 +189,11 @@ Test-only code, never deployed:
   - Each wallet stops serving below a gas floor, and the page shows why.
 - Every number on the page about the pool, the agents and their fees is read from Sepolia through the server's JSON API. Only the usage-limit counters are the server's own.
 - The town's presence socket (`/ws`) relays two things: where each visitor stands, and an emote from a fixed list of six. It carries no names and no text, and none of it is on chain. Its limits, in `server/src/presence.ts`:
-  - 4 connections per IP and 150 in all;
-  - 40 messages per 5 seconds per connection;
+  - 4 connections per IP (an IPv6 /64), 12 per IPv6 /48, and 150 in all;
+  - 80 messages per 5 seconds per connection;
   - 200 characters per message;
   - only pages from the site itself.
+  - Moves and emotes go out in one message per 200 ms tick for the whole town, so a burst of steps costs the server one cell per visitor.
 - Quest progress lives in the browser (localStorage). The proof is the transaction each quest links.
 
 ## License

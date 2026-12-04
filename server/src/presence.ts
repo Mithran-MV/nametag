@@ -4,21 +4,26 @@ import type { Duplex } from "node:stream";
 
 import { WebSocketServer, type RawData, type WebSocket } from "ws";
 
-import { EMOTE_GAP_MS, MAX_MESSAGE, parseToServer, type Peer, type ToClient } from "../../web/src/play/presence-protocol.ts";
+import { EMOTE_GAP_MS, MAX_MESSAGE, MAX_TOWN, parseToServer, TICK_MS, type Emote, type Peer, type ToClient } from "../../web/src/play/presence-protocol.ts";
 import { clientIp, requestUrl } from "./http.ts";
 
 /**
  * Other visitors, live (ADR-0009): a WebSocket at /ws on the page's own server. It relays where each
  * visitor stands and the emotes they pick from a fixed list, and nothing else: no names, no free text, no
  * chain access, no keys. Every limit is here, because the port is public through the proxy:
- * - a few connections per IP and a cap for the whole town;
+ * - a few connections per IP (an IPv6 /64), a few more per IPv6 /48, and a cap for the whole town;
  * - a message rate limit per connection, and a size cap on each message;
+ * - moves and emotes go out once per tick for the whole town, so the work per second does not grow with
+ *   every step of every visitor;
  * - a page from another site cannot connect (Origin check);
  * - a connection that never says hello, or stops answering pings, is closed.
  */
 export type PresenceOptions = {
   maxPerIp?: number;
+  /** Connections per IPv6 /48: one site can hand its machines many /64s. */
+  maxPerNet?: number;
   maxTotal?: number;
+  tickMs?: number;
   /** Messages allowed per connection in each window; past it the connection is closed. */
   perWindow?: number;
   windowMs?: number;
@@ -40,8 +45,9 @@ export function originAllowed(origin: string | undefined, host: string | undefin
     return false;
   }
   if (o.hostname === "localhost" || o.hostname === "127.0.0.1") return true;
-  const fwd = Array.isArray(forwardedHost) ? forwardedHost[0] : forwardedHost;
-  const served = (fwd ?? host ?? "").split(",")[0].trim().toLowerCase();
+  // The proxy appends the host it served, so the last entry is the proxy's; earlier ones are the client's.
+  const fwd = Array.isArray(forwardedHost) ? forwardedHost.join(",") : forwardedHost;
+  const served = ((fwd ?? host ?? "").split(",").at(-1) ?? "").trim().toLowerCase();
   return served !== "" && o.host.toLowerCase() === served;
 }
 
@@ -49,19 +55,37 @@ function refuse(socket: Duplex, status: number) {
   socket.end(`HTTP/1.1 ${status} ${STATUS_CODES[status]}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
 }
 
+/** The IPv6 /48 a /64 limit key belongs to, or null for IPv4. */
+export function netOf(ipKey: string): string | null {
+  return ipKey.endsWith("::/64") ? `${ipKey.split(":").slice(0, 3).join(":")}::/48` : null;
+}
+
 export function attachPresence(server: Server, opts: PresenceOptions = {}) {
-  const { maxPerIp = 4, maxTotal = 150, perWindow = 40, windowMs = 5_000, heartbeatMs = 25_000, helloMs = 10_000, emoteGapMs = EMOTE_GAP_MS } = opts;
+  // Walking sends about 7 moves a second; the limit leaves room for emotes and for a burst after a network stall.
+  const { maxPerIp = 4, maxPerNet = 12, maxTotal = MAX_TOWN, tickMs = TICK_MS, perWindow = 80, windowMs = 5_000, heartbeatMs = 25_000, helloMs = 10_000, emoteGapMs = EMOTE_GAP_MS } = opts;
   // The library's own cap is a backstop: a frame over 1 KB closes the connection before it is read.
   const wss = new WebSocketServer({ noServer: true, maxPayload: 1024, perMessageDeflate: false, clientTracking: false });
   const conns = new Map<WebSocket, Conn>();
   const perIp = new Map<string, number>();
+  const moved = new Map<string, [string, number, number]>();
+  const emoted: [string, Emote][] = [];
+  const bump = (key: string | null, by: number) => {
+    if (key === null) return;
+    const n = (perIp.get(key) ?? 0) + by;
+    if (n > 0) perIp.set(key, n);
+    else perIp.delete(key);
+  };
 
   const send = (ws: WebSocket, m: ToClient) => {
+    sendText(ws, JSON.stringify(m));
+  };
+  const sendText = (ws: WebSocket, text: string) => {
     // A visitor too slow to keep up misses moves rather than holding the server's memory.
-    if (ws.readyState === ws.OPEN && ws.bufferedAmount < 64 * 1024) ws.send(JSON.stringify(m));
+    if (ws.readyState === ws.OPEN && ws.bufferedAmount < 64 * 1024) ws.send(text);
   };
   const others = (from: WebSocket, m: ToClient) => {
-    for (const [ws, c] of conns) if (ws !== from && c.ready) send(ws, m);
+    const text = JSON.stringify(m);
+    for (const [ws, c] of conns) if (ws !== from && c.ready) sendText(ws, text);
   };
 
   server.on("upgrade", (req: IncomingMessage, socket: Duplex, head: Buffer) => {
@@ -72,16 +96,17 @@ export function attachPresence(server: Server, opts: PresenceOptions = {}) {
     if (url.pathname !== "/ws") return refuse(socket, 404);
     if (!originAllowed(req.headers.origin, req.headers.host, req.headers["x-forwarded-host"])) return refuse(socket, 403);
     const ip = clientIp(req.socket.remoteAddress, req.headers["x-forwarded-for"]);
-    if (conns.size >= maxTotal || (perIp.get(ip) ?? 0) >= maxPerIp) return refuse(socket, 429);
+    const net = netOf(ip);
+    if (conns.size >= maxTotal || (perIp.get(ip) ?? 0) >= maxPerIp || (net !== null && (perIp.get(net) ?? 0) >= maxPerNet)) return refuse(socket, 429);
     // Counted now, before the handshake finishes, so a burst of upgrades from one IP cannot slip past the cap.
-    perIp.set(ip, (perIp.get(ip) ?? 0) + 1);
+    bump(ip, 1);
+    bump(net, 1);
     let counted = true;
     const uncount = () => {
       if (!counted) return;
       counted = false;
-      const n = (perIp.get(ip) ?? 1) - 1;
-      if (n > 0) perIp.set(ip, n);
-      else perIp.delete(ip);
+      bump(ip, -1);
+      bump(net, -1);
     };
     socket.once("close", uncount);
     wss.handleUpgrade(req, socket, head, (ws) => join(ws, ip, uncount));
@@ -113,21 +138,31 @@ export function attachPresence(server: Server, opts: PresenceOptions = {}) {
         if (m.x === c.x && m.y === c.y) return;
         c.x = m.x;
         c.y = m.y;
-        others(ws, { t: "move", id: c.id, x: c.x, y: c.y });
+        moved.set(c.id, [c.id, c.x, c.y]);
       } else if (m.t === "emote") {
         if (now - c.lastEmote < emoteGapMs) return;
         c.lastEmote = now;
-        others(ws, { t: "emote", id: c.id, e: m.e });
+        if (emoted.length < maxTotal) emoted.push([c.id, m.e]);
       }
     });
     ws.on("close", () => {
       clearTimeout(hello);
       conns.delete(ws);
       uncount();
+      moved.delete(c.id);
       if (c.ready) others(ws, { t: "leave", id: c.id });
     });
     ws.on("error", () => ws.terminate());
   }
+
+  // Once per tick: everything that moved or emoted since the last one, in one message, serialized once.
+  const tick = setInterval(() => {
+    if (moved.size === 0 && emoted.length === 0) return;
+    const text = JSON.stringify({ t: "tick", moves: [...moved.values()], emotes: emoted.splice(0) } satisfies ToClient);
+    moved.clear();
+    for (const [ws, c] of conns) if (c.ready) sendText(ws, text);
+  }, tickMs);
+  tick.unref();
 
   // A connection that stops answering pings (a closed laptop, a dropped phone) is let go.
   const beat = setInterval(() => {
@@ -147,6 +182,7 @@ export function attachPresence(server: Server, opts: PresenceOptions = {}) {
     count: () => [...conns.values()].filter((c) => c.ready).length,
     close: () => {
       clearInterval(beat);
+      clearInterval(tick);
       for (const ws of conns.keys()) ws.terminate();
       wss.close();
     },

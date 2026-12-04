@@ -6,7 +6,7 @@ import { after, test } from "node:test";
 import { WebSocket } from "ws";
 
 import { parseToClient, parseToServer, type ToClient } from "../../web/src/play/presence-protocol.ts";
-import { attachPresence, originAllowed, type PresenceOptions } from "../src/presence.ts";
+import { attachPresence, netOf, originAllowed, type PresenceOptions } from "../src/presence.ts";
 
 const servers: { server: Server; close: () => void }[] = [];
 after(() => {
@@ -18,7 +18,7 @@ after(() => {
 
 async function town(opts: PresenceOptions = {}) {
   const server = createServer((_req, res) => res.end("ok"));
-  const presence = attachPresence(server, opts);
+  const presence = attachPresence(server, { tickMs: 20, ...opts });
   servers.push({ server, close: presence.close });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   const { port } = server.address() as AddressInfo;
@@ -98,16 +98,23 @@ test("visitors see each other arrive, walk, wave and leave", async () => {
   assert.deepEqual(await a.next((m) => m.t === "join"), { t: "join", peer: { id: wb.id, look: 110, x: 18, y: 20 } });
   assert.equal(presence.count(), 2);
 
+  type Tick = Extract<ToClient, { t: "tick" }>;
+  const moves = (got: ToClient[]) => got.filter((m): m is Tick => m.t === "tick").flatMap((m) => m.moves);
   b.send({ t: "move", x: 18, y: 19 });
-  assert.deepEqual(await a.next((m) => m.t === "move"), { t: "move", id: wb.id, x: 18, y: 19 });
+  assert.deepEqual(((await a.next((m) => m.t === "tick" && m.moves.length > 0)) as Tick).moves, [[wb.id, 18, 19]]);
   b.send({ t: "emote", e: "wave" });
-  assert.deepEqual(await a.next((m) => m.t === "emote"), { t: "emote", id: wb.id, e: "wave" });
-  // An invalid move is dropped, and the sender never hears its own moves back.
+  assert.deepEqual(((await a.next((m) => m.t === "tick" && m.emotes.length > 0)) as Tick).emotes, [[wb.id, "wave"]]);
+  // An invalid move is dropped; within one tick only the last cell is sent.
   b.send({ t: "move", x: 10, y: 11 });
   b.send({ t: "move", x: 18, y: 18 });
-  await a.next((m) => m.t === "move" && m.y === 18);
-  assert.equal(a.got.filter((m) => m.t === "move").length, 2);
-  assert.equal(b.got.filter((m) => m.t === "move").length, 0);
+  await a.next((m) => m.t === "tick" && m.moves.some(([, , y]) => y === 18));
+  assert.deepEqual(
+    moves(a.got).map(([, x, y]) => [x, y]),
+    [
+      [18, 19],
+      [18, 18],
+    ],
+  );
 
   b.ws.close();
   assert.deepEqual(await a.next((m) => m.t === "leave"), { t: "leave", id: wb.id });
@@ -160,4 +167,45 @@ test("an upgrade with a URL that does not parse is refused, and the server stays
   assert.match(reply, /^HTTP\/1\.1 400 /);
   const after = await visitor(`ws://127.0.0.1:${port}/ws`);
   after.ws.close();
+});
+
+test("a tick is serialized once for the whole town, and a burst of steps is one cell per visitor", async () => {
+  const { url } = await town({ tickMs: 60 });
+  const people = await Promise.all([0, 1, 2].map(() => visitor(url)));
+  people.forEach((p, i) => p.send({ t: "hello", look: 85, x: 18, y: 21 - i }));
+  await Promise.all(people.map((p) => p.next((m) => m.t === "welcome")));
+  const stringify = JSON.stringify;
+  let ticks = 0;
+  JSON.stringify = ((v: unknown, ...rest: []) => {
+    if (v && typeof v === "object" && (v as { t?: string }).t === "tick") ticks++;
+    return stringify(v, ...rest);
+  }) as typeof JSON.stringify;
+  try {
+    for (const y of [20, 19, 18]) people[0].send({ t: "move", x: 18, y });
+    people[1].send({ t: "emote", e: "heart" });
+    const seen = await Promise.all(people.map((p) => p.next((m) => m.t === "tick" && m.moves.length > 0)));
+    for (const t of seen) assert.equal((t as Extract<ToClient, { t: "tick" }>).moves.length, 1, "three steps in one tick go out as the last cell");
+  } finally {
+    JSON.stringify = stringify;
+  }
+  assert.equal(ticks, 1, "one tick, three receivers, one JSON.stringify");
+  for (const p of people) p.ws.close();
+});
+
+test("IPv6 visitors are also capped per /48, and the forwarded host the proxy wrote is the last one", () => {
+  assert.equal(netOf("2001:db8:1:2::/64"), "2001:db8:1::/48");
+  assert.equal(netOf("203.0.113.9"), null);
+  // A browser cannot set X-Forwarded-Host, but a script can: the proxy's own entry is the one that counts.
+  assert.equal(originAllowed("https://evil.example", "127.0.0.1:3310", "evil.example, nametag.example"), false);
+  assert.equal(originAllowed("https://nametag.example", "127.0.0.1:3310", "evil.example, nametag.example"), true);
+});
+
+test("one IPv6 /48 cannot take many slots by spreading over its /64s", async () => {
+  const { url } = await town({ maxPerIp: 4, maxPerNet: 2 });
+  const from = (ip: string) => ({ "x-forwarded-for": ip });
+  const a = await visitor(url, from("2001:db8:1:1::5"));
+  const b = await visitor(url, from("2001:db8:1:2::5"));
+  assert.equal(await refusedWith(url, from("2001:db8:1:3::5")), 429);
+  const other = await visitor(url, from("2001:db8:2:1::5")); // another /48 is not affected
+  for (const v of [a, b, other]) v.ws.close();
 });
