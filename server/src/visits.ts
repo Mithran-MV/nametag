@@ -4,6 +4,7 @@ import type { ServerResponse } from "node:http";
 import { join } from "node:path";
 
 import type { Route } from "./app.ts";
+import type { Place } from "./geo.ts";
 import { HttpError, ReadLimiter, readJson, requireJson, sendJson } from "./http.ts";
 
 /**
@@ -11,8 +12,8 @@ import { HttpError, ReadLimiter, readJson, requireJson, sendJson } from "./http.
  * private page behind a PIN. Both the page's path and the PIN come from the server's env file, never from the repo.
  *
  * What is kept per open: the time, the path, a pseudonymous visitor id, the device, browser and system read from the user
- * agent, the browser's time zone and language, and the referring site's host. No IP address and no cookie is kept for a
- * visitor. The id is a keyed hash of the network address (IPv6 cut to its /64) and the user agent, under a salt that never
+ * agent, the browser's time zone and language, the referring site's host, and the nearest big city (geo.ts). No IP
+ * address and no cookie is kept for a visitor: the address is looked up when the beacon arrives and then dropped. The id is a keyed hash of the network address (IPv6 cut to its /64) and the user agent, under a salt that never
  * leaves the server: it stays the same while a visitor keeps that network and browser, which is what "returning" needs.
  * Bots, automated browsers and the founder's own signed-in browser are not counted.
  *
@@ -59,7 +60,20 @@ export type Visit = {
   l?: string;
   /** The referring site's host, only on the first open of a visit and only when it is another site. */
   r?: string;
+  /** The nearest big city (geo.ts), its country code and its centre: never finer than a city, never the address. */
+  ci?: string;
+  cc?: string;
+  la?: number;
+  lo?: number;
 };
+
+/** Who is here now: their last open or heartbeat, its page, and their place's key ("" once looked up and not placed). */
+export type Live = { at: number; p: string; g?: string };
+
+/** A place's key: its city, country and centre, so two cities of one name stay two places. */
+export function placeKey(city: string, cc: string, lat: number, lon: number): string {
+  return `${city}|${cc}|${lat}|${lon}`;
+}
 
 /** What the page's beacon sends. */
 export type Beacon = { k?: unknown; p?: unknown; r?: unknown; z?: unknown; l?: unknown; touch?: unknown; brave?: unknown; wd?: unknown };
@@ -146,8 +160,11 @@ function top(counts: Map<string, number>, limit: number): Count[] {
 
 export type Summary = ReturnType<typeof summarize>;
 
-/** Totals for the private page. Devices, browsers, systems, zones and languages count each visitor once, by their latest open. */
-export function summarize(visits: Visit[], live: Map<string, { at: number; p: string }>, now: number, zone = ZONE, capped = 0) {
+/**
+ * Totals for the private page. Devices, browsers, systems, zones and languages count each visitor once, by their latest
+ * open. Places count each visitor once per city, and carry the city's centre for the map.
+ */
+export function summarize(visits: Visit[], live: Map<string, Live>, now: number, zone = ZONE, capped = 0, cityLookup = false) {
   const day = dayFormat(zone);
   const today = day(now);
   const week = now - 7 * DAY;
@@ -167,6 +184,7 @@ export function summarize(visits: Visit[], live: Map<string, { at: number; p: st
   const latest = new Map<string, Visit>();
   const paths = new Map<string, number>();
   const refs = new Map<string, number>();
+  const places = new Map<string, { city: string; cc: string; lat: number; lon: number; opens: number; visitors: Set<string>; last: number }>();
 
   for (const v of visits) {
     const date = day(v.t);
@@ -191,6 +209,14 @@ export function summarize(visits: Visit[], live: Map<string, { at: number; p: st
     latest.set(v.v, v);
     paths.set(v.p, (paths.get(v.p) ?? 0) + 1);
     if (v.r) refs.set(v.r, (refs.get(v.r) ?? 0) + 1);
+    if (typeof v.ci === "string" && typeof v.cc === "string" && typeof v.la === "number" && typeof v.lo === "number") {
+      const k = placeKey(v.ci, v.cc, v.la, v.lo);
+      const pl = places.get(k) ?? { city: v.ci, cc: v.cc, lat: v.la, lon: v.lo, opens: 0, visitors: new Set<string>(), last: 0 };
+      pl.opens++;
+      pl.visitors.add(v.v);
+      pl.last = Math.max(pl.last, v.t);
+      places.set(k, pl);
+    }
   }
 
   const tally = (pick: (v: Visit) => string | undefined) => {
@@ -204,7 +230,11 @@ export function summarize(visits: Visit[], live: Map<string, { at: number; p: st
 
   const here = [...live.entries()].filter(([, x]) => now - x.at <= LIVE_MS);
   const herePaths = new Map<string, number>();
-  for (const [, x] of here) herePaths.set(x.p, (herePaths.get(x.p) ?? 0) + 1);
+  const herePlaces = new Map<string, number>();
+  for (const [, x] of here) {
+    herePaths.set(x.p, (herePaths.get(x.p) ?? 0) + 1);
+    if (x.g) herePlaces.set(x.g, (herePlaces.get(x.g) ?? 0) + 1);
+  }
 
   return {
     now,
@@ -225,10 +255,17 @@ export function summarize(visits: Visit[], live: Map<string, { at: number; p: st
     systems: top(tally((v) => v.o), 8),
     zones: top(tally((v) => v.z), 10),
     languages: top(tally((v) => v.l), 8),
+    /** Whether the server has its city data; without it, opens keep no place. */
+    cityLookup,
+    /** One point per city for the map, most visitors first. `here` counts visitors in that city right now. */
+    places: [...places.entries()]
+      .map(([k, pl]) => ({ city: pl.city, cc: pl.cc, lat: pl.lat, lon: pl.lon, opens: pl.opens, visitors: pl.visitors.size, last: pl.last, here: herePlaces.get(k) ?? 0 }))
+      .sort((a, b) => b.visitors - a.visitors || b.opens - a.opens || a.city.localeCompare(b.city))
+      .slice(0, 500),
     recent: visits
       .slice(-60)
       .reverse()
-      .map((v) => ({ t: v.t, p: v.p, d: v.d, b: v.b, o: v.o, z: v.z ?? null, r: v.r ?? null, id: v.v.slice(0, 6), first: firstSeen.get(v.v) === v.t })),
+      .map((v) => ({ t: v.t, p: v.p, d: v.d, b: v.b, o: v.o, z: v.z ?? null, ci: v.ci ?? null, cc: v.cc ?? null, r: v.r ?? null, id: v.v.slice(0, 6), first: firstSeen.get(v.v) === v.t })),
   };
 }
 
@@ -241,6 +278,8 @@ export type VisitsOptions = {
   path?: string;
   now?: () => number;
   caps?: Caps;
+  /** The city lookup (geo.ts). Without it, opens keep no place. */
+  geo?: { lookup(ip: string): Place | undefined } | null;
 };
 
 const PRIVATE_PATH_RE = /^\/[A-Za-z0-9_-]{16,64}$/;
@@ -260,7 +299,7 @@ export class Visits {
   enabled: boolean;
   problem: string | null;
   private visits: Visit[] = [];
-  private live = new Map<string, { at: number; p: string }>();
+  private live = new Map<string, Live>();
   private readonly file: string;
   private readonly locksFile: string;
   private salt: Buffer = Buffer.alloc(32);
@@ -400,8 +439,20 @@ export class Visits {
     const now = this.now();
     const id = this.visitorId(ctx.ip, ctx.ua);
     if (this.live.size >= MAX_LIVE) for (const [k, x] of this.live) if (now - x.at > LIVE_MS) this.live.delete(k);
-    if (this.live.has(id) || this.live.size < MAX_LIVE) this.live.set(id, { at: now, p });
-    if (body.k === "beat") return "beat";
+    const prev = this.live.get(id);
+    const here = (g: string | undefined) => {
+      if (prev || this.live.size < MAX_LIVE) this.live.set(id, g === undefined ? { at: now, p } : { at: now, p, g });
+    };
+    // The address is looked up here and goes no further: only the city it gives is kept. A heartbeat reuses what its
+    // visitor already has, so a visitor is looked up once while they stay, and an open past a cap is not looked up.
+    const lookup = () => {
+      const place = this.opts.geo?.lookup(ctx.ip);
+      return { place, g: this.opts.geo ? (place ? placeKey(place.city, place.cc, place.lat, place.lon) : "") : undefined };
+    };
+    if (body.k === "beat") {
+      here(prev?.g ?? lookup().g);
+      return "beat";
+    }
 
     const day = Math.floor(now / DAY);
     if (day !== this.capDay) {
@@ -411,11 +462,14 @@ export class Visits {
     }
     const mine = this.capPerVisitor.get(id) ?? 0;
     if (this.capOpens >= this.caps.perDay || mine >= this.caps.perVisitorDay) {
+      here(prev?.g);
       this.capped++;
       return "capped";
     }
     this.capOpens++;
     this.capPerVisitor.set(id, mine + 1);
+    const { place, g } = lookup();
+    here(g);
 
     const touch = body.touch === true;
     const v: Visit = { t: now, v: id, p, d: deviceOf(ctx.ua, touch), b: browserOf(ctx.ua, body.brave === true), o: osOf(ctx.ua, touch) };
@@ -423,6 +477,7 @@ export class Visits {
     if (typeof body.l === "string" && LANG_RE.test(body.l)) v.l = body.l;
     const r = referrerHost(body.r, ctx.host);
     if (r) v.r = r;
+    if (place) Object.assign(v, { ci: place.city, cc: place.cc, la: place.lat, lo: place.lon });
     this.visits.push(v);
     this.cache = null;
     try {
@@ -446,7 +501,7 @@ export class Visits {
 
   summary(): Summary {
     const now = this.now();
-    if (!this.cache || now - this.cache.at > 5_000) this.cache = { at: now, value: summarize(this.visits, this.live, now, ZONE, this.capped) };
+    if (!this.cache || now - this.cache.at > 5_000) this.cache = { at: now, value: summarize(this.visits, this.live, now, ZONE, this.capped, !!this.opts.geo) };
     return this.cache.value;
   }
 
@@ -553,7 +608,13 @@ export class Visits {
   }
 }
 
-/** The private page: no caching, no indexing, no framing, and only its own inline script (by nonce) may run. */
+/** The map library's stylesheet. The page pins it by hash too; naming the one file here covers browsers that skip a nonce on a link. */
+const LEAFLET_CSS = "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css";
+
+/**
+ * The private page: no caching, no indexing, no framing, and only scripts carrying the response's nonce may run: its own,
+ * and the map library it adds after sign-in (pinned by hash). Map tiles come from OpenStreetMap.
+ */
 function sendPage(res: ServerResponse, template: string): void {
   const nonce = randomBytes(16).toString("base64");
   res.writeHead(200, {
@@ -563,7 +624,7 @@ function sendPage(res: ServerResponse, template: string): void {
     "x-content-type-options": "nosniff",
     "x-frame-options": "DENY",
     "referrer-policy": "no-referrer",
-    "content-security-policy": `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+    "content-security-policy": `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}' ${LEAFLET_CSS}; connect-src 'self'; img-src 'self' data: https://tile.openstreetmap.org; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
   });
   res.end(template.replaceAll("__NONCE__", nonce));
 }

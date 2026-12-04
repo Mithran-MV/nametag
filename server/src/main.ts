@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { startApp } from "./app.ts";
+import { Geo } from "./geo.ts";
 import { Limits } from "./limits.ts";
 import { Runner } from "./runner.ts";
 import { Visits } from "./visits.ts";
@@ -24,8 +25,11 @@ const limits = new Limits(fileURLToPath(new URL("../.state/limits.json", import.
 const runner = new Runner(limits);
 runner.startRegrowth();
 // The founder's private visit count (ADR-0011): its page's path and PIN live only in the server's env file.
-const visits = new Visits({ dir: fileURLToPath(new URL("../.state", import.meta.url)), pin: process.env.NAMETAG_VISITS_PIN, path: process.env.NAMETAG_VISITS_PATH });
+// Its city lookup reads DB-IP City Lite and GeoNames from server/.state/geo, put there by scripts/geo-update.sh.
+const city = Geo.open(fileURLToPath(new URL("../.state/geo", import.meta.url)));
+const visits = new Visits({ dir: fileURLToPath(new URL("../.state", import.meta.url)), pin: process.env.NAMETAG_VISITS_PIN, path: process.env.NAMETAG_VISITS_PATH, geo: city.geo });
 const visitsPage = readFileSync(new URL("./visits-page.html", import.meta.url), "utf8");
 startApp({ host: "127.0.0.1", port, routes: [visits.routes(() => visitsPage), runner.routes()] });
 console.log(`nametag server on http://127.0.0.1:${port}`);
 console.log(visits.enabled ? "visit count on" : `visit count off: ${visits.problem}`);
+if (visits.enabled) console.log(city.geo ? "city lookup on" : `city lookup off: ${city.problem}`);

@@ -6,7 +6,8 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import { HttpError, requestUrl, sendJson } from "../src/http.ts";
-import { browserOf, cleanPath, configProblem, deviceOf, floodKey, isBot, LIVE_MS, MAX_WRONG_PINS, osOf, referrerHost, summarize, Visits, type Caps, type Visit } from "../src/visits.ts";
+import type { Place } from "../src/geo.ts";
+import { browserOf, cleanPath, configProblem, deviceOf, floodKey, isBot, LIVE_MS, MAX_WRONG_PINS, osOf, placeKey, referrerHost, summarize, Visits, type Caps, type Visit, type VisitsOptions } from "../src/visits.ts";
 
 const MIN = 60_000;
 const DAY = 24 * 60 * MIN;
@@ -20,9 +21,9 @@ const EDGE_WIN = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (
 const FIREFOX_LINUX = "Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0";
 const HEADLESS = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.0.0 Safari/537.36";
 
-function fresh(now: () => number, opts: { pin?: string; path?: string; caps?: Caps } = {}) {
+function fresh(now: () => number, opts: { pin?: string; path?: string; caps?: Caps; geo?: VisitsOptions["geo"] } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "nametag-visits-"));
-  return { dir, v: new Visits({ dir, pin: "pin" in opts ? opts.pin : PIN, path: "path" in opts ? opts.path : PATH, now, caps: opts.caps }) };
+  return { dir, v: new Visits({ dir, pin: "pin" in opts ? opts.pin : PIN, path: "path" in opts ? opts.path : PATH, now, caps: opts.caps, geo: opts.geo }) };
 }
 
 test("the user agent gives the device, browser and system; an iPad asking for the desktop site is a tablet", () => {
@@ -130,6 +131,68 @@ test("the summary counts today and the week in India time, returning visitors, a
   assert.equal(s.recent[0].first, true);
   assert.equal(s.recent.find((r) => r.t === Date.parse("2026-12-04T19:00:00Z"))?.first, false);
   assert.equal(s.since, Date.parse("2026-11-01T10:00:00Z"));
+});
+
+test("an open keeps the city its address gives and never the address; a heartbeat reuses its visitor's city", () => {
+  let t = Date.parse("2026-12-04T10:00:00Z");
+  const asked: string[] = [];
+  const CHENNAI: Place = { city: "Chennai", cc: "IN", lat: 13.0878, lon: 80.2785 };
+  const geo = { lookup: (ip: string) => (asked.push(ip), ip === "81.2.69.7" ? CHENNAI : undefined) };
+  const { dir, v } = fresh(() => t, { geo });
+  const ctx = (ip: string, extra: Partial<{ ua: string; admin: boolean }> = {}) => ({ ip, ua: CHROME_MAC, host: "nametag.hacklabs.in", admin: false, ...extra });
+
+  assert.equal(v.record({ k: "open", p: "/" }, ctx("81.2.69.7")), "open");
+  t += 60_000;
+  assert.equal(v.record({ k: "beat", p: "/" }, ctx("81.2.69.7")), "beat");
+  assert.deepEqual(asked, ["81.2.69.7"], "the heartbeat reused the city from the open");
+  v.record({ k: "open", p: "/app" }, ctx("2001:db8:1:2::/64", { ua: SAFARI_IPHONE }));
+  v.record({ k: "beat", p: "/app" }, ctx("2001:db8:1:2::/64", { ua: SAFARI_IPHONE }));
+  v.record({ k: "open", p: "/" }, ctx("81.2.69.7", { ua: HEADLESS }));
+  v.record({ k: "open", p: "/" }, ctx("81.2.69.7", { admin: true }));
+  assert.deepEqual(asked, ["81.2.69.7", "2001:db8:1:2::/64"], "an unplaced visitor's heartbeat, bots and the signed-in founder are not looked up");
+
+  const file = readFileSync(join(dir, "visits.jsonl"), "utf8");
+  assert.ok(!file.includes("81.2.69") && !file.includes("2001:db8"), "no address in the file");
+  const [first, second] = file.trim().split("\n").map((l) => JSON.parse(l) as Visit);
+  assert.deepEqual([first.ci, first.cc, first.la, first.lo], ["Chennai", "IN", 13.0878, 80.2785]);
+  assert.equal(second.ci, undefined, "an address the lookup cannot place keeps no place");
+
+  const s = v.summary();
+  assert.equal(s.cityLookup, true);
+  assert.deepEqual(s.places, [{ city: "Chennai", cc: "IN", lat: 13.0878, lon: 80.2785, opens: 1, visitors: 1, last: Date.parse("2026-12-04T10:00:00Z"), here: 1 }]);
+  assert.deepEqual([s.recent[0].ci, s.recent[1].ci, s.recent[1].cc], [null, "Chennai", "IN"]);
+  assert.equal(fresh(() => t).v.summary().cityLookup, false);
+
+  // An open past a cap is not stored, so it is not looked up either.
+  const capped = fresh(() => t, { geo, caps: { perDay: 100, perVisitorDay: 1, kept: 100 } }).v;
+  asked.length = 0;
+  capped.record({ k: "open", p: "/" }, ctx("81.2.69.8"));
+  assert.equal(capped.record({ k: "open", p: "/" }, ctx("81.2.69.8")), "capped");
+  assert.deepEqual(asked, ["81.2.69.8"]);
+});
+
+test("places count each visitor once per city, most visitors first, with who is there now", () => {
+  const now = Date.parse("2026-12-04T12:00:00Z");
+  const at = (h: number, id: string, ci: string, cc: string, la: number, lo: number): Visit => ({ t: now - h * 3_600_000, v: id, p: "/", d: "phone", b: "Chrome", o: "Android", ci, cc, la, lo });
+  const visits = [
+    at(5, "a000000000000000", "Berlin", "DE", 52.52, 13.405),
+    at(4, "b000000000000000", "Chennai", "IN", 13.0878, 80.2785),
+    at(3, "b000000000000000", "Chennai", "IN", 13.0878, 80.2785),
+    at(2, "c000000000000000", "Chennai", "IN", 13.0878, 80.2785),
+    at(2, "e000000000000000", "Aurora", "US", 39.7294, -104.8319), // Colorado
+    at(2, "f000000000000000", "Aurora", "US", 41.7606, -88.3201), // Illinois: same name, another city
+    { t: now - 3_600_000, v: "d000000000000000", p: "/", d: "desktop", b: "Safari", o: "macOS" } as Visit,
+  ];
+  const live = new Map([
+    ["c000000000000000", { at: now - 10_000, p: "/", g: placeKey("Chennai", "IN", 13.0878, 80.2785) }],
+    ["a000000000000000", { at: now - LIVE_MS - 1, p: "/", g: placeKey("Berlin", "DE", 52.52, 13.405) }],
+  ]);
+  const s = summarize(visits, live, now);
+  assert.deepEqual(
+    s.places.map((p) => [p.city, p.visitors, p.opens, p.here]),
+    [["Chennai", 2, 3, 1], ["Aurora", 1, 1, 0], ["Aurora", 1, 1, 0], ["Berlin", 1, 1, 0]],
+  );
+  assert.equal(s.places[0].last, now - 2 * 3_600_000);
 });
 
 test("opens older than the keeping window are dropped when the file is read", () => {
