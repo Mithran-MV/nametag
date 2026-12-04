@@ -439,3 +439,23 @@ Every finished module gets an independent, fresh-context review of its diff agai
   - `npm run gas` at block 12268071: every case's preconditions held, and anvil exited at the end. The figures in PROOF.md and the README are this run's.
   - The `RPC_URL` relay path: with `RPC_URL` set to the public endpoint, a second run at block 12268092 gave the same gas for every case, and anvil exited at the end.
   - Typecheck is clean and `npm run test:ts` passes 115 of 115. `forge test --match-contract GasTest -vv` passes. check-secrets reports 0 errors, and `node scripts/check-proof.mjs` passes 41 of 41.
+
+### module-6: the submit check: demo script, what is reused, and gas against the discount (2026-12-04)
+
+- **Scope:** `3d056a3..7fcccdf`, after two fresh-context passes at `498b4ac`: a judge simulation on `docs/DEMO.md`, and a prize-clause audit of the repo against the event's rules and each partner prize's clauses, read literally.
+- **Findings and fixes:**
+  - [MAJOR] Beat 2 said "the record that blocked it is in ENS". The hook's storage blocked it; ENS holds the keeper's mirror (SPEC section 5). Fixed in `3d056a3`: "the hook's record that blocked it is mirrored in ENS".
+  - [MAJOR] Beat 6 read steady-2's allowance but not what is still pending, and TRUSTED needs `pending0 + amount ≤ allowance0` (SPEC section 4). Its fallback line was wrong on the day (100 was under the allowance). Fixed in `3d056a3`: the line names both numbers, and the pre-roll check reads `pending0` and waits for steady-2's last trade to be graded.
+  - [MAJOR] The README did not separate what was built during the event from what was reused. Fixed in `456f8db`: a "Built here, and what is reused" section lists the submodules at their pins, `BaseHook`, `HookMiner`, the npm packages, Kenney's CC0 tiles, the three OFL fonts, and the two scripts and doc headings from our own pre-event kit.
+  - [MINOR] At 3:46 the video had 14 seconds before the 4:00 cap, with two beats spoken at about 170 words a minute. Fixed in `3d056a3`: 3:38, the simulation beat cut to 57 words, and the town beat to 40.
+  - [MINOR] The simulation's numbers were only spoken, over a page that does not show them. Fixed in `3d056a3`: beat 9 shows the README's "What the LP gets" chart and numbers.
+  - [MINOR] The script never mentioned gas, and neither the repo nor PROOF said when a name tag's discount pays for its extra gas. Fixed in `3d056a3` (one spoken line) and `7fcccdf` (PROOF, "Gas per swap": the break-even trade size as arithmetic on the measured table, with the assumed gas and ETH prices named).
+  - [MINOR] The video ended on 48 seconds of static page. Fixed in `3d056a3`: the simulation comes before the town, and the video ends on the lock-up's live `AgentBlocked`.
+  - [MINOR] The town replays the last four swaps when it opens, so "that one is the swap I just sent" could point at a replay. Fixed in `3d056a3`: wait for the replay to finish before sending.
+  - [MINOR] SPEC section 7's beat table had drifted from the script. Fixed in `3d056a3`: it matches, and it says `docs/DEMO.md` wins if the two disagree.
+  - [MINOR] The README linked the hook's address only through PROOF. Fixed in `456f8db`: the hook and the PoolManager are shown inline with Etherscan links.
+- **Not fixed, and why:**
+  - The only LP is our own position, and every named swap we can prove came from our fleet or our browser test's wallets. Letting visitors add liquidity is a scope change that was declined; PROOF states the limit.
+  - Three commits from the town's build each change 1,500 to 3,200 lines (most of one is a stylesheet). Splitting them would rewrite history, which this repo never does.
+  - ENSIP-28-style accounts with signed consent are not built (PROOF, Honest limits).
+- **Verified:** check-secrets and check-public 0 errors; `node scripts/check-proof.mjs` 41 of 41; the README's 21 permalinks land on their functions; `/`, `/classic`, `/play`, `/app`, `/api/status`, `/api/feed` and `/mcp` answer on the live site.
