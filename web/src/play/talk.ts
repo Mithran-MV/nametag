@@ -122,7 +122,7 @@ export function keeperTalk(place: PlaceId, status: Status | undefined, me: Me, r
               ? `A dry run of my swap, just now, from my own account: it reverts with ${refusal.reason.split("(")[0]}. Nothing was sent.`
               : `A dry run of my swap just now did not revert: ${refusal.reason}.`
             : "Every swap under my name reverts.",
-          "The keeper cleared my agent records in ENS, so my name no longer links to an agent. The name itself stays, with my last score, for anyone to check. A new agent grew in my place. Without my name I can still trade, at the stranger's fee.",
+          "The keeper cleared my agent link, context and endpoint in ENS, so my name no longer links to an agent. The name itself stays, with my address and last score, for anyone to check. A new agent grew in my place. Without my name I can still trade, at the stranger's fee.",
         ],
         choices: [{ label: "See the refusal", open: "refusal" }, LEAVE],
       };
