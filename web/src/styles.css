@@ -1441,10 +1441,278 @@ img {
   padding-left: 1.1rem;
 }
 
+/* ---------------------------------------------------------------- app shell */
+
+.app {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+}
+.app-bar {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-sticky);
+  border-bottom: 1px solid var(--line);
+  background: oklch(1 0 0 / 0.9);
+  backdrop-filter: saturate(1.4) blur(10px);
+}
+.app-bar-row {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  max-width: 1200px;
+  margin-inline: auto;
+  padding: 0.7rem clamp(16px, 3vw, 32px);
+}
+.app-tabs {
+  display: flex;
+  gap: 0.2rem;
+  margin-left: 0.8rem;
+}
+.app-tab {
+  padding: 0.5rem 0.85rem;
+  border-radius: 10px;
+  color: var(--ink-2);
+  font-size: 0.96rem;
+  font-weight: 650;
+  text-decoration: none;
+  white-space: nowrap;
+  transition:
+    background 0.15s,
+    color 0.15s;
+}
+.app-tab:hover {
+  background: var(--sunken);
+  color: var(--ink);
+}
+.app-tab[aria-current="page"] {
+  background: var(--ink);
+  color: oklch(1 0 0);
+}
+.app-bar-end {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin-left: auto;
+}
+.app-main {
+  flex: 1;
+  width: 100%;
+  max-width: 1200px;
+  margin-inline: auto;
+  padding: clamp(20px, 4vw, 48px) clamp(16px, 3vw, 32px) 72px;
+}
+
+.net-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-height: 36px;
+  padding: 0.35rem 0.8rem;
+  border: 0;
+  border-radius: 999px;
+  background: var(--sunken);
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--ink-2);
+  font: inherit;
+  font-size: 0.86rem;
+  font-weight: 650;
+}
+.net-pill.is-wrong {
+  background: oklch(0.95 0.05 60);
+  box-shadow: inset 0 0 0 1px oklch(0.8 0.1 60);
+  color: oklch(0.42 0.12 50);
+  cursor: pointer;
+}
+
+.wallet {
+  position: relative;
+}
+.wallet-connect {
+  min-height: 42px;
+  padding-block: 0.5rem;
+}
+.wallet-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 42px;
+  padding: 0.35rem 0.7rem 0.35rem 0.4rem;
+  border: 0;
+  border-radius: 999px;
+  background: var(--card);
+  box-shadow: inset 0 0 0 1px var(--line-2);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.wallet-chip:hover {
+  background: var(--sunken);
+}
+.wallet-avatar {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: conic-gradient(
+    from calc(var(--hue) * 1deg),
+    oklch(0.7 0.15 calc(var(--hue))),
+    oklch(0.58 0.18 calc(var(--hue) + 120)),
+    oklch(0.78 0.12 calc(var(--hue) + 240)),
+    oklch(0.7 0.15 calc(var(--hue)))
+  );
+}
+.wallet-addr {
+  font-variant-numeric: tabular-nums;
+}
+.wallet-menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: var(--z-menu);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.8rem;
+  width: min(320px, calc(100vw - 32px));
+  padding: 1rem;
+  border-radius: var(--r);
+  background: oklch(1 0 0);
+  box-shadow:
+    0 0 0 1px var(--line),
+    0 24px 48px -20px oklch(0.2 0.03 265 / 0.35);
+  animation: menu-in 0.18s var(--ease-out) both;
+}
+.wallet-menu-via {
+  color: var(--ink-2);
+  font-size: 0.85rem;
+}
+.wallet-menu-addr {
+  padding: 0.5rem 0.6rem;
+  border-radius: 8px;
+  background: var(--sunken);
+  font-size: 0.8rem;
+  overflow-wrap: anywhere;
+}
+.wallet-menu-actions {
+  display: flex;
+  gap: 0.5rem;
+}
+.wallet-balances {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0;
+  padding-top: 0.7rem;
+  border-top: 1px solid var(--line);
+}
+.wallet-balances div {
+  display: flex;
+  justify-content: space-between;
+}
+.wallet-balances dt {
+  color: var(--ink-2);
+}
+.wallet-balances dd {
+  margin: 0;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.wallet-menu-name {
+  font-size: 0.88rem;
+}
+.wallet-disconnect {
+  justify-self: start;
+}
+
+.picker {
+  width: min(420px, calc(100vw - 32px));
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-lg);
+  color: var(--ink);
+  box-shadow: 0 40px 80px -30px oklch(0.15 0.03 265 / 0.5);
+}
+.picker[open] {
+  animation: dialog-in 0.22s var(--ease-out) both;
+}
+.picker::backdrop {
+  background: oklch(0.2 0.03 265 / 0.45);
+  backdrop-filter: blur(3px);
+}
+.picker-inner {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  padding: 1.3rem;
+}
+.picker-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.picker-head h2 {
+  font-size: 1.3rem;
+  font-weight: 800;
+  font-stretch: 108%;
+}
+.picker-list {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.picker-wallet {
+  display: grid;
+  grid-template-columns: 32px 1fr auto;
+  align-items: center;
+  gap: 0.8rem;
+  width: 100%;
+  padding: 0.8rem 0.9rem;
+  border: 0;
+  border-radius: 12px;
+  background: var(--sunken);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+.picker-wallet:hover:not(:disabled) {
+  background: oklch(0.93 0.006 265);
+}
+.picker-wallet:disabled {
+  cursor: wait;
+}
+.picker-wallet img {
+  border-radius: 8px;
+}
+.picker-noicon {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: var(--line-2);
+}
+.picker-name {
   font-weight: 700;
 }
-.receipt-tx {
-  margin: 0;
+.picker-state {
+  color: var(--ink-2);
+  font-size: 0.82rem;
+}
+.picker-none p {
+  color: var(--ink-2);
+}
+.picker-none ul {
+  margin: 0.6rem 0;
+  padding-left: 1.2rem;
+}
+.picker-foot {
+  padding-top: 0.9rem;
+  border-top: 1px solid var(--line);
+  color: var(--ink-2);
+  font-size: 0.82rem;
+}
+
   font-size: 0.92rem;
 }
 
