@@ -220,6 +220,8 @@ The code in `src/`, `test/`, `script/`, `scripts/`, `agents/`, `ens/`, `keeper/`
   - `scripts/check-secrets.mjs` and `scripts/lib/secret-shapes.mjs`, unchanged. They block a commit that contains a key.
   - The empty headings that SPEC.md and the files in `docs/` started from. Their content was written here.
 
+How the build was directed: [docs/AGENT_RULES.md](docs/AGENT_RULES.md) holds the rules the coding agent worked under. The spec it built to is SPEC.md, the plan is docs/BUILD_PLAN.md, the decisions are in docs/decisions/, and docs/REVIEWS.md logs the review of every module.
+
 ## License
 
 MIT, see [LICENSE](LICENSE).
