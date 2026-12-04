@@ -67,8 +67,13 @@ function useReducedMotion(): boolean {
   return reduced;
 }
 
+/** A row's own block time, as a clock time: a beat that plays late (held behind a panel, or indexed a poll late) still says when it happened. */
+function clockOf(time?: number): string {
+  return time ? new Date(time * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
+}
+
 function Village() {
-  const { status, feed, refresh } = useLive();
+  const { status, statusError, feed, refresh } = useLive();
   const { account, myName } = useWallet();
   const hostRef = useRef<HTMLDivElement>(null);
   const overlayRef = useRef<HTMLDivElement>(null);
@@ -78,6 +83,8 @@ function Village() {
   const [open, setOpen] = useState<PlaceId | null>(null);
   const [log, setLog] = useState<LogItem[]>([]);
   const [failed, setFailed] = useState(false);
+  /** The beat on the map is a replay of an earlier swap, not a live one. */
+  const [replaying, setReplaying] = useState(false);
   const seen = useRef<Set<string> | null>(null);
   const reduced = useReducedMotion();
   const reducedRef = useRef(reduced);
@@ -93,12 +100,19 @@ function Village() {
     const overlay = new Overlay(layer);
     let game: Phaser.Game | undefined;
     let dead = false;
+    // Phaser cancels mousedown on its canvas, so a click would not focus the map by itself; the arrow keys need it.
+    const focusMap = () => host.focus({ preventScroll: true });
+    host.addEventListener("pointerdown", focusMap);
     try {
       const started = startVillage(host, {
         overlay,
         onNear: setNear,
         onOpen: setOpen,
-        onBeat: (b) => setLog((l) => [{ id: b.id, line: lineOf(b), tx: b.tx, time: b.time, replay: b.replay }, ...l.filter((x) => x.id !== b.id)].slice(0, 6)),
+        onBeat: (b, skipped) => {
+          setLog((l) => [{ id: b.id, line: lineOf(b), tx: b.tx, time: b.time, replay: b.replay }, ...l.filter((x) => x.id !== b.id)].slice(0, 6));
+          if (!skipped) setReplaying(b.replay);
+        },
+        onIdle: () => setReplaying(false),
         reduced: () => reducedRef.current,
       });
       game = started.game;
@@ -110,6 +124,7 @@ function Village() {
     }
     return () => {
       dead = true;
+      host.removeEventListener("pointerdown", focusMap);
       game?.destroy(true);
       overlay.clear();
     };
@@ -169,13 +184,19 @@ function Village() {
     scene?.setYou(myName?.enrolled ? myName.label : "You");
   }, [scene, myName]);
 
-  // A panel open: the village holds its beats, so nothing plays unseen behind it.
+  // A panel open: the village holds its beats, so nothing plays unseen behind it, and the visitor stops
+  // walking, so a walk started before cannot arrive somewhere and swap this panel for another.
   useEffect(() => {
     scene?.pause(open !== null);
+    if (open) scene?.halt();
     const d = dialogRef.current;
     if (!d) return;
     if (open && !d.open) d.showModal();
-    if (!open && d.open) d.close();
+    if (!open && d.open) {
+      d.close();
+      // The dialog hands focus back to what opened it; the "Open the …" prompt is gone by then, so the map takes it.
+      if (!document.activeElement || document.activeElement === document.body) hostRef.current?.focus({ preventScroll: true });
+    }
   }, [scene, open]);
 
   // Arrow keys or WASD walk, Enter, E or Space opens the place the visitor stands at. Only while the map has focus.
@@ -287,6 +308,11 @@ function Village() {
                 </button>
               ))}
             </div>
+            {replaying && (
+              <p className="village-replay" aria-hidden="true">
+                Replay of earlier swaps
+              </p>
+            )}
             {at && !open && (
               <button type="button" className="village-prompt" onClick={() => setOpen(at.id)}>
                 Open the {at.name.replace(/^The /, "").toLowerCase()} <kbd>E</kbd>
@@ -298,6 +324,9 @@ function Village() {
               </p>
             )}
           </div>
+          <p className="visually-hidden" aria-live="polite">
+            {at && !open ? `You are at the ${at.name.replace(/^The /, "").toLowerCase()}. Press E to open it.` : ""}
+          </p>
           <p id="village-help" className="village-help">
             Click the village, then walk with the arrow keys or WASD, or click where to go. Walk into a place, or press E beside it, to open it.
             {reduced && " Your system asks for less motion, so the cast moves without walking."}
@@ -321,20 +350,29 @@ function Village() {
 
           <section className="village-log" aria-labelledby="village-log-title">
             <h2 id="village-log-title">In the village</h2>
-            {log.length === 0 ? (
-              <p className="village-log-empty">{feed?.ready === false ? "The server is still reading the hook's events…" : "Waiting for the hook's next event…"}</p>
-            ) : (
-              <ol aria-live="polite">
-                {log.map((i) => (
-                  <li key={i.id}>
-                    <p>{i.line}</p>
-                    <a href={`${explorer}/tx/${i.tx}`} target="_blank" rel="noreferrer">
-                      {i.replay ? `Replayed, ${ago(i.time) || "earlier"}` : "Just now"} · {short(i.tx, 4)} on Etherscan
-                    </a>
-                  </li>
-                ))}
-              </ol>
-            )}
+            {/* Always in the page, so the first line is announced too. */}
+            <div aria-live="polite">
+              {log.length === 0 ? (
+                <p className="village-log-empty">
+                  {!status && statusError
+                    ? "The server did not answer, so the village is empty for now. It tries again on its own."
+                    : feed?.ready === false
+                      ? "The server is still reading the hook's events…"
+                      : "Waiting for the hook's next event…"}
+                </p>
+              ) : (
+                <ol>
+                  {log.map((i) => (
+                    <li key={i.id}>
+                      <p>{i.line}</p>
+                      <a href={`${explorer}/tx/${i.tx}`} target="_blank" rel="noreferrer">
+                        {i.replay ? `Replayed, ${ago(i.time) || "earlier"}` : i.time ? `At ${clockOf(i.time)}` : "Just now"} · {short(i.tx, 4)} on Etherscan
+                      </a>
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </div>
           </section>
         </aside>
       </main>

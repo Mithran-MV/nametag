@@ -15,8 +15,10 @@ export type Hooks = {
   onNear: (id: PlaceId | null) => void;
   /** The visitor walked into a place, or pressed to use the one they stand at. */
   onOpen: (id: PlaceId) => void;
-  /** A beat starts playing: React adds its line to the log. */
-  onBeat: (b: Beat) => void;
+  /** A beat starts playing, or was skipped in a burst: React adds its line to the log either way. */
+  onBeat: (b: Beat, skipped?: boolean) => void;
+  /** Every queued beat has played. */
+  onIdle: () => void;
   /** prefers-reduced-motion: the cast then moves without walking and no coins fly. */
   reduced: () => boolean;
 };
@@ -47,6 +49,8 @@ export class VillageScene extends Phaser.Scene {
   private gate: Phaser.GameObjects.Image[] = [];
   private knight?: Phaser.GameObjects.Image;
   private held: Dir | null = null;
+  /** The last direction pressed: a tap shorter than a frame still takes one step. */
+  private tap: Dir | null = null;
   private route: Cell[] = [];
   private openOnArrival: PlaceId | null = null;
   private moving = false;
@@ -107,6 +111,7 @@ export class VillageScene extends Phaser.Scene {
   setHeld(d: Dir | null) {
     this.held = d;
     if (d) {
+      this.tap = d;
       this.route = [];
       this.openOnArrival = null;
     }
@@ -124,12 +129,22 @@ export class VillageScene extends Phaser.Scene {
 
   /** Enter, E or Space: opens the place the visitor stands at. */
   use() {
-    if (this.near) this.hooks.onOpen(this.near);
+    if (this.near && !this.paused) this.hooks.onOpen(this.near);
+  }
+
+  /** Stops wherever the visitor was walking to, so a walk started before a panel opened cannot open another. */
+  halt() {
+    this.held = null;
+    this.tap = null;
+    this.route = [];
+    this.openOnArrival = null;
   }
 
   setYou(label: string, tier?: Tier) {
-    this.player.tier = tier;
-    this.hooks.overlay.tag("you", label, tier);
+    // The label lives on the character, so a tier change after the visitor's own swap keeps their name.
+    this.player.who = { ...this.player.who, label };
+    if (tier) this.player.tier = tier;
+    this.hooks.overlay.tag("you", label, this.player.tier);
   }
 
   private onPointer(p: Phaser.Input.Pointer) {
@@ -149,8 +164,10 @@ export class VillageScene extends Phaser.Scene {
     }
     if (this.moving || this.youBusy) return;
     let next = this.route.shift();
-    if (!next && this.held) {
-      const d = DIRS[this.held];
+    const dir = this.held ?? this.tap;
+    if (!next && dir) {
+      this.tap = null;
+      const d = DIRS[dir];
       const n = { x: this.player.cell.x + d.x, y: this.player.cell.y + d.y };
       if (walkable(n)) next = n;
       else if (d.x !== 0) this.player.sprite.setFlipX(d.x < 0);
@@ -172,7 +189,7 @@ export class VillageScene extends Phaser.Scene {
     if (this.route.length === 0 && this.openOnArrival) {
       const id = this.openOnArrival;
       this.openOnArrival = null;
-      if (at === id) this.hooks.onOpen(id);
+      if (at === id && !this.paused) this.hooks.onOpen(id);
     }
   }
 
@@ -192,10 +209,16 @@ export class VillageScene extends Phaser.Scene {
     this.paused = paused;
   }
 
-  /** Queues beats to play one after another. */
+  /** Queues beats to play one after another. In a burst the oldest are skipped, but never the visitor's own,
+   * and a skipped beat still reaches the log. */
   play(beats: Beat[]) {
     this.queue.push(...beats);
-    if (this.queue.length > QUEUE_MAX) this.queue.splice(0, this.queue.length - QUEUE_MAX);
+    while (this.queue.length > QUEUE_MAX) {
+      const i = this.queue.findIndex((b) => b.who.key !== "you");
+      if (i < 0) break;
+      const [skipped] = this.queue.splice(i, 1);
+      this.hooks.onBeat(skipped, true);
+    }
     void this.run();
   }
 
@@ -210,15 +233,24 @@ export class VillageScene extends Phaser.Scene {
   private async run() {
     if (this.playing) return;
     this.playing = true;
-    while (this.queue.length > 0) {
-      while (this.paused) await this.wait(200);
-      const b = this.queue.shift();
-      if (!b) break;
-      this.hooks.onBeat(b);
-      await this.perform(b);
-      await this.wait(this.hooks.reduced() ? 400 : 700);
+    try {
+      while (this.queue.length > 0) {
+        while (this.paused) await this.wait(200);
+        const b = this.queue.shift();
+        if (!b) break;
+        this.hooks.onBeat(b);
+        try {
+          await this.perform(b);
+        } catch (e) {
+          // One beat that fails to draw must not stop the ones after it; its line is already in the log.
+          console.error("village: a beat failed to play", e);
+        }
+        await this.wait(this.hooks.reduced() ? 400 : 700);
+      }
+    } finally {
+      this.playing = false;
+      this.hooks.onIdle();
     }
-    this.playing = false;
   }
 
   private async perform(b: Beat) {
@@ -369,6 +401,8 @@ export class VillageScene extends Phaser.Scene {
   }
 
   private setTier(a: Actor, tier: Tier) {
+    // A block is permanent (SPEC §2): a later swap from the same account, priced as a stranger, keeps the tag.
+    if (a.tier === "BLOCKED" && tier !== "BLOCKED") return;
     a.tier = tier;
     this.hooks.overlay.tag(a.who.key, a.who.label, tier);
   }

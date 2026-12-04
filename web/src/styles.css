@@ -3019,6 +3019,22 @@ table.feed {
   color: oklch(1 0 0);
 }
 
+/* A replay is labelled on the map itself, so earlier swaps never pass for live ones. */
+.village-replay {
+  position: absolute;
+  top: 3%;
+  left: 2%;
+  z-index: 3;
+  margin: 0;
+  padding: 0.35em 0.8em;
+  border-radius: 999px;
+  background: oklch(0.2 0.03 265 / 0.82);
+  color: oklch(1 0 0);
+  font-size: clamp(11px, 1.3cqi, 14px);
+  font-weight: 750;
+  pointer-events: none;
+}
+
 .village-prompt {
   position: absolute;
   bottom: 4%;
