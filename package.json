@@ -6,7 +6,7 @@
     "node": ">=22.12"
   },
   "scripts": {
-    "test:ts": "node --import tsx --test 'ens/test/*.test.ts' 'agents/test/*.test.ts' 'server/test/*.test.ts'",
+    "test:ts": "node --import tsx --test 'ens/test/*.test.ts' 'agents/test/*.test.ts' 'server/test/*.test.ts' 'web/test/*.test.ts'",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p web/tsconfig.json",
     "ens:setup": "node --import tsx ens/src/setup.ts",
     "fleet:fund": "node --import tsx agents/src/fund.ts",
