@@ -11,18 +11,26 @@ import { usePath } from "./router.tsx";
 
 const loadApp = () => import("./app/AppRoot.tsx");
 const AppRoot = lazy(loadApp);
+const PlayRoot = lazy(() => import("./play/PlayRoot.tsx"));
 
-/** "/" is the landing page; "/app/..." the app. Any other path shows the landing page. */
+/** "/" is the landing page; "/app/..." the app; "/play" the village. Any other path shows the landing page. */
 function Root() {
   const { path } = usePath();
   const inApp = path === "/app" || path.startsWith("/app/");
+  const inPlay = path === "/play";
   useEffect(() => {
-    if (inApp) return;
+    if (inApp || inPlay) return;
     document.title = "Nametag: every swap wears a name tag";
     // Fetch the app's code while the visitor reads, so "Launch app" opens at once.
     const idle = window.requestIdleCallback ?? ((f: () => void) => setTimeout(f, 1500));
     idle(() => void loadApp());
-  }, [inApp]);
+  }, [inApp, inPlay]);
+  if (inPlay)
+    return (
+      <Suspense fallback={<div className="app-loading" aria-busy="true" />}>
+        <PlayRoot />
+      </Suspense>
+    );
   if (!inApp) return <Landing />;
   return (
     <Suspense fallback={<div className="app-loading" aria-busy="true" />}>

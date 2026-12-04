@@ -2821,3 +2821,374 @@ table.feed {
   min-height: 100dvh;
   background: var(--bg);
 }
+
+/* ---------------------------------------------------------------- the village (/play) */
+
+.village-main {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr) minmax(280px, 330px);
+  gap: clamp(16px, 2vw, 28px);
+  align-items: start;
+  width: 100%;
+  max-width: 1440px;
+  margin-inline: auto;
+  padding: clamp(16px, 2.5vw, 32px) clamp(12px, 3vw, 32px) 64px;
+}
+.village-stage {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  min-width: 0;
+}
+.village-head h1 {
+  font-size: clamp(1.7rem, 1.3rem + 1.6vw, 2.5rem);
+  font-weight: 850;
+  font-stretch: 112%;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+.village-head p {
+  max-width: 70ch;
+  margin-top: 0.4rem;
+  color: var(--ink-2);
+  text-wrap: pretty;
+}
+
+.village-frame {
+  container-type: inline-size;
+  position: relative;
+  aspect-ratio: 22 / 13;
+  overflow: hidden;
+  border-radius: var(--r-lg);
+  background: #3e8948;
+  box-shadow:
+    0 0 0 3px var(--ink),
+    0 24px 50px -28px oklch(0.2 0.03 265 / 0.55);
+}
+.village-frame:has(.village-map:focus-visible) {
+  box-shadow:
+    0 0 0 3px var(--ink),
+    0 0 0 7px var(--t-probation);
+}
+.village-map {
+  position: absolute;
+  inset: 0;
+  outline: none;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.village-map canvas {
+  display: block;
+}
+.village-overlay,
+.village-labels {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+/* Tags and bubbles over the place labels: what is happening reads over what is where. */
+.village-overlay {
+  z-index: 2;
+}
+.village-labels {
+  z-index: 1;
+}
+
+/* A character's name tag: the band is its last tier, as on the big tags. */
+.v-tag {
+  position: absolute;
+  left: -100px;
+  padding: 0.05em 0.5em 0.1em;
+  border-top: 0.32em solid var(--tier, var(--t-anon));
+  border-radius: 0.4em;
+  background: var(--card);
+  color: var(--ink);
+  font-size: clamp(8px, 1.05cqi, 12px);
+  font-weight: 750;
+  line-height: 1.25;
+  white-space: nowrap;
+  box-shadow: 0 0 0 1.5px var(--ink);
+  transform: translate(-50%, -100%);
+  transition: opacity 0.2s;
+}
+.v-tag.tier-blocked {
+  text-decoration: line-through;
+  border-top-color: var(--red);
+}
+.v-tag-you {
+  background: var(--ink);
+  color: oklch(1 0 0);
+  box-shadow: 0 0 0 1.5px oklch(1 0 0);
+}
+
+.v-bubble {
+  position: absolute;
+  z-index: 2;
+  padding: 0.25em 0.7em 0.3em;
+  border-radius: 0.6em;
+  background: var(--ink);
+  color: oklch(1 0 0);
+  font-size: clamp(9px, 1.25cqi, 14px);
+  font-weight: 750;
+  white-space: nowrap;
+  box-shadow: 0 0 0 1.5px var(--ink), 0 6px 14px -6px oklch(0.15 0.03 265 / 0.6);
+  transform: translate(-50%, -100%);
+  animation: v-rise var(--life, 2600ms) var(--ease-out) both;
+}
+.v-good {
+  background: var(--t-trusted);
+}
+.v-bad {
+  background: var(--red);
+}
+.v-lp {
+  background: var(--t-probation);
+  color: var(--ink);
+}
+/* The knight's stamp: the fee, in the tier's colour, set at an angle like the stamp on a name tag. */
+.v-stamp {
+  padding: 0.2em 0.7em;
+  border: 0.18em solid var(--ink);
+  background: var(--tier);
+  color: var(--on-tier);
+  font-size: clamp(11px, 1.7cqi, 19px);
+  font-weight: 900;
+  font-stretch: 112%;
+  letter-spacing: 0.01em;
+  animation-name: v-stamp;
+}
+.v-stamp.tier-blocked {
+  background: var(--red);
+}
+@keyframes v-rise {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -70%);
+  }
+  12%,
+  78% {
+    opacity: 1;
+    transform: translate(-50%, -100%);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -135%);
+  }
+}
+@keyframes v-stamp {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -100%) rotate(-6deg) scale(1.6);
+  }
+  10%,
+  85% {
+    opacity: 1;
+    transform: translate(-50%, -100%) rotate(-6deg) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -100%) rotate(-6deg) scale(1);
+  }
+}
+
+.v-label {
+  position: absolute;
+  padding: 0.2em 0.75em 0.25em;
+  border: 0;
+  border-radius: 999px;
+  background: oklch(1 0 0 / 0.94);
+  color: var(--ink);
+  font: inherit;
+  font-size: clamp(9px, 1.2cqi, 13px);
+  font-weight: 750;
+  white-space: nowrap;
+  box-shadow:
+    0 0 0 1.5px var(--ink),
+    0 2px 0 1.5px var(--ink);
+  cursor: pointer;
+  pointer-events: auto;
+  transform: translate(-50%, -100%);
+  transition:
+    background 0.15s,
+    color 0.15s;
+}
+.v-label:hover,
+.v-label-near {
+  background: var(--ink);
+  color: oklch(1 0 0);
+}
+
+.village-prompt {
+  position: absolute;
+  bottom: 4%;
+  left: 50%;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6em;
+  padding: 0.55em 0.6em 0.55em 1.1em;
+  border: 0;
+  border-radius: 999px;
+  background: var(--ink);
+  color: oklch(1 0 0);
+  font: inherit;
+  font-size: clamp(12px, 1.5cqi, 16px);
+  font-weight: 750;
+  box-shadow: 0 10px 24px -10px oklch(0.15 0.03 265 / 0.7);
+  cursor: pointer;
+  transform: translateX(-50%);
+  animation: dialog-in 0.2s var(--ease-out) both;
+}
+.village-prompt kbd {
+  padding: 0.1em 0.5em;
+  border-radius: 6px;
+  background: oklch(1 0 0);
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: 0.85em;
+}
+.village-failed {
+  position: absolute;
+  inset: auto 1rem 1rem;
+  padding: 0.8rem 1rem;
+  border-radius: var(--r);
+  background: var(--card);
+  color: var(--ink);
+}
+.village-help {
+  max-width: 75ch;
+  color: var(--ink-2);
+  font-size: 0.92rem;
+}
+
+/* On a phone-sized map the labels and tags would cover the street: the list below names every place, the log every event. */
+@container (max-width: 560px) {
+  .village-labels,
+  .village-prompt kbd,
+  .v-tag:not(.v-tag-you) {
+    display: none;
+  }
+}
+
+.village-side {
+  display: grid;
+  gap: 1.4rem;
+}
+.village-side h2 {
+  margin-bottom: 0.6rem;
+  font-size: 1.05rem;
+  font-weight: 800;
+  font-stretch: 108%;
+}
+.village-places ul,
+.village-log ol {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.village-place {
+  display: grid;
+  gap: 0.1rem;
+  width: 100%;
+  padding: 0.6rem 0.85rem;
+  border: 0;
+  border-radius: 12px;
+  background: var(--card);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  box-shadow: 0 0 0 1px var(--line-2);
+  cursor: pointer;
+  transition:
+    box-shadow 0.15s,
+    background 0.15s;
+}
+.village-place:hover {
+  box-shadow: 0 0 0 2px var(--ink);
+}
+.village-place.is-near {
+  background: var(--ink);
+  color: oklch(1 0 0);
+  box-shadow: none;
+}
+.village-place-name {
+  font-weight: 750;
+}
+.village-place-does {
+  color: var(--ink-2);
+  font-size: 0.86rem;
+  line-height: 1.35;
+}
+.village-place.is-near .village-place-does {
+  color: var(--on-ink-2);
+}
+.village-log li {
+  padding: 0.6rem 0.1rem 0.7rem;
+  border-bottom: 1px solid var(--line);
+  font-size: 0.9rem;
+}
+.village-log li p {
+  text-wrap: pretty;
+}
+.village-log li a {
+  display: inline-block;
+  margin-top: 0.2rem;
+  color: var(--ink-2);
+  font-size: 0.82rem;
+}
+.village-log-empty {
+  color: var(--ink-2);
+  font-size: 0.92rem;
+}
+
+.village-dialog {
+  width: min(1000px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  padding: 0;
+  overflow: auto;
+  border: 0;
+  border-radius: var(--r-lg);
+  background: var(--bg);
+  color: var(--ink);
+  box-shadow: 0 40px 80px -30px oklch(0.15 0.03 265 / 0.55);
+  overscroll-behavior: contain;
+}
+.village-dialog[open] {
+  animation: dialog-in 0.22s var(--ease-out) both;
+}
+.village-dialog::backdrop {
+  background: oklch(0.2 0.03 265 / 0.5);
+}
+.village-dialog-head {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.7rem 0.9rem 0.7rem 1.3rem;
+  border-bottom: 1px solid var(--line);
+  background: var(--card);
+}
+.village-dialog-head p {
+  font-weight: 800;
+}
+.village-dialog-body {
+  padding: clamp(16px, 3vw, 36px);
+}
+
+@media (max-width: 980px) {
+  .village-main {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  /* The bubbles stay put for their life instead of rising; the page removes them. */
+  .v-bubble,
+  .v-stamp {
+    animation: none !important;
+  }
+}
