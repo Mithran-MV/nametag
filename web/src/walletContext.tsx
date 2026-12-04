@@ -99,6 +99,14 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   const [balances, setBalances] = useState<Balances>();
   const [connecting, setConnecting] = useState(false);
   const [myName, setMyName] = useState<MyName>();
+  // A switch of account clears the old account's balances and name in the same render, so nothing below ever
+  // sees the new account next to the old one's numbers (a quest could otherwise be kept for the wrong account).
+  const [shownFor, setShownFor] = useState<Address>();
+  if (shownFor !== account) {
+    setShownFor(account);
+    setBalances(undefined);
+    setMyName(undefined);
+  }
   const tried = useRef(false);
   // The account right now: a read that finishes after the visitor switched accounts must not land on the new one.
   const current = useRef<Address | undefined>(undefined);
