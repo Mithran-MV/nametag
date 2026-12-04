@@ -3052,30 +3052,417 @@ table.feed {
   }
 }
 
-/* A replay is labelled on the map itself, so earlier swaps never pass for live ones. */
-.village-replay {
+/* ---- the HUD */
+
+.game-hud {
   position: absolute;
-  top: 3%;
-  left: 2%;
-  z-index: 3;
-  margin: 0;
-  padding: 0.35em 0.8em;
-  border-radius: 999px;
-  background: oklch(0.2 0.03 265 / 0.82);
-  color: oklch(1 0 0);
-  font-size: clamp(11px, 1.3cqi, 14px);
-  font-weight: 750;
+  inset: 0;
+  z-index: var(--z-hud);
   pointer-events: none;
 }
-
-.village-prompt {
+.game-hud > *,
+.hud-tl > *,
+.hud-tr > * {
+  pointer-events: auto;
+}
+.hud-tl,
+.hud-tr,
+.hud-bl {
   position: absolute;
-  bottom: 4%;
-  left: 50%;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  pointer-events: none;
+}
+.hud-tl {
+  top: var(--hud-pad);
+  left: max(12px, env(safe-area-inset-left));
+  width: min(320px, calc(100vw - 24px));
+}
+.hud-tr {
+  top: var(--hud-pad);
+  right: max(12px, env(safe-area-inset-right));
+  align-items: flex-end;
+}
+.hud-bl {
+  bottom: max(12px, env(safe-area-inset-bottom));
+  left: max(12px, env(safe-area-inset-left));
+  width: min(430px, calc(100vw - 24px));
+}
+.g-card {
+  border-radius: 12px;
+  background: var(--card);
+  color: var(--ink);
+  box-shadow:
+    0 0 0 2px var(--ink),
+    0 4px 0 2px var(--ink);
+}
+.g-mini,
+.g-link {
+  font: inherit;
+  cursor: pointer;
+}
+.g-mini {
+  padding: 0.3em 0.75em 0.35em;
+  border: 0;
+  border-radius: 999px;
+  background: var(--sunken);
+  color: var(--ink);
+  font-size: 0.82rem;
+  font-weight: 700;
+  box-shadow: inset 0 0 0 1.5px var(--line-2);
+}
+.g-mini:hover {
+  box-shadow: inset 0 0 0 1.5px var(--ink);
+}
+.g-mini.is-main {
+  background: var(--ink);
+  color: oklch(1 0 0);
+  box-shadow: none;
+}
+.g-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+
+.g-player {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px 8px 8px;
+}
+.g-player-face {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 9px;
+  background: oklch(0.62 0.12 145);
+  box-shadow: inset 0 0 0 2px var(--ink);
+}
+.g-player-text {
+  display: grid;
+  gap: 3px;
+  justify-items: start;
+  min-width: 0;
+}
+.g-player-name {
+  max-width: 100%;
+  overflow: hidden;
+  font-family: var(--pixel);
+  font-size: 1.05rem;
+  font-weight: 700;
+  line-height: 1.1;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.g-player-sub {
+  color: var(--ink-2);
+  font-size: 0.8rem;
+}
+
+.g-quest {
+  position: relative;
+  padding: 11px 14px 12px;
+}
+.g-quest-count {
+  color: var(--ink-2);
+  font-size: 0.78rem;
+  font-weight: 650;
+}
+.g-quest-title {
+  margin-top: 2px;
+  font-family: var(--pixel);
+  font-size: 1.18rem;
+  font-weight: 700;
+  line-height: 1.15;
+}
+.g-quest-hint {
+  margin-top: 4px;
+  color: var(--ink-2);
+  font-size: 0.86rem;
+  line-height: 1.38;
+  text-wrap: pretty;
+}
+.g-quest-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 9px;
+}
+.g-quest-list {
+  display: grid;
+  gap: 8px;
+  max-height: min(48vh, 420px);
+  margin: 12px 0 0;
+  padding: 12px 0 0;
+  overflow: auto;
+  border-top: 1px solid var(--line);
+  list-style: none;
+  font-size: 0.84rem;
+  line-height: 1.38;
+}
+.g-quest-list li {
+  display: grid;
+  grid-template-columns: 16px 1fr;
+  gap: 9px;
+  align-items: start;
+}
+.g-quest-list strong {
+  font-weight: 750;
+}
+.g-quest-list li.is-done {
+  color: var(--ink-2);
+}
+.g-quest-list a {
+  color: var(--ink-2);
+  font-family: var(--mono);
+  font-size: 0.78rem;
+}
+.g-check {
+  position: relative;
+  width: 16px;
+  height: 16px;
+  margin-top: 1px;
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 2px var(--ink);
+}
+.is-done .g-check {
+  background: var(--t-trusted);
+  box-shadow: inset 0 0 0 2px var(--t-trusted);
+}
+.is-done .g-check::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 5px;
+  width: 4px;
+  height: 8px;
+  border: solid oklch(1 0 0);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+.g-purse {
+  padding: 6px;
+}
+.g-purse-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.g-purse-coins {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px 12px;
+  padding: 6px 6px 2px;
+  color: var(--ink-2);
+  font-family: var(--mono);
+  font-size: 0.76rem;
+}
+
+.g-menu {
+  position: relative;
+}
+.g-menu-button {
   display: inline-flex;
   align-items: center;
-  gap: 0.6em;
-  padding: 0.55em 0.6em 0.55em 1.1em;
+  gap: 7px;
+  padding: 0.5em 0.95em;
+  border: 0;
+  font-family: var(--pixel);
+  font-size: 1rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.g-menu-button[aria-expanded="true"] {
+  background: var(--ink);
+  color: oklch(1 0 0);
+}
+.g-menu-panel {
+  position: absolute;
+  top: calc(100% + 12px);
+  right: 0;
+  width: min(350px, calc(100vw - 24px));
+  max-height: min(70vh, 620px);
+  padding: 10px;
+  overflow: auto;
+  animation: dialog-in 0.18s var(--ease-out) both;
+}
+.g-menu-panel ul {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.g-place {
+  display: grid;
+  gap: 1px;
+  width: 100%;
+  padding: 0.5rem 0.7rem;
+  border: 0;
+  border-radius: 9px;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.g-place:hover {
+  background: var(--sunken);
+}
+.g-place.is-near {
+  background: var(--ink);
+  color: oklch(1 0 0);
+}
+.g-place-name {
+  font-family: var(--pixel);
+  font-size: 1rem;
+  font-weight: 700;
+}
+.g-place-quest {
+  color: var(--t-probation-text);
+}
+.g-place.is-near .g-place-quest {
+  color: var(--t-probation);
+}
+.g-place-does {
+  color: var(--ink-2);
+  font-size: 0.8rem;
+  line-height: 1.35;
+}
+.g-place.is-near .g-place-does {
+  color: var(--on-ink-2);
+}
+.g-menu-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin-top: 8px;
+  padding: 10px 0.7rem 2px;
+  border-top: 1px solid var(--line);
+  font-size: 0.84rem;
+}
+.g-menu-links a {
+  color: inherit;
+}
+
+.g-crier {
+  padding: 10px 14px 11px;
+}
+.g-crier-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-family: var(--pixel);
+  font-size: 0.92rem;
+  font-weight: 700;
+}
+.g-crier-title::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--red);
+  box-shadow: 0 0 0 3px var(--red-soft);
+}
+.g-crier-line {
+  display: -webkit-box;
+  margin-top: 4px;
+  overflow: hidden;
+  font-size: 0.88rem;
+  line-height: 1.4;
+  text-wrap: pretty;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.g-crier-meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin-top: 5px;
+  color: var(--ink-2);
+  font-size: 0.78rem;
+}
+.g-crier-meta a {
+  color: inherit;
+}
+.g-crier-list {
+  display: grid;
+  gap: 8px;
+  max-height: min(38vh, 320px);
+  margin: 10px 0 0;
+  padding: 10px 0 0;
+  overflow: auto;
+  border-top: 1px solid var(--line);
+  list-style: none;
+  font-size: 0.84rem;
+  line-height: 1.38;
+}
+.g-crier-list a {
+  color: var(--ink-2);
+  font-size: 0.76rem;
+}
+
+.g-crier-replay {
+  margin-left: auto;
+  padding: 0.15em 0.6em 0.2em;
+  border-radius: 999px;
+  background: var(--ink);
+  color: oklch(1 0 0);
+  font-family: var(--font);
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+/* A finished quest, under the tracker: where the eye already is for quests. */
+.g-toast {
+  display: grid;
+  gap: 3px;
+  justify-items: center;
+  padding: 12px 18px 14px;
+  border-top: 6px solid var(--t-trusted);
+  border-radius: 12px;
+  background: var(--card);
+  text-align: center;
+  box-shadow:
+    0 0 0 2px var(--ink),
+    0 4px 0 2px var(--ink),
+    0 24px 40px -18px oklch(0.15 0.03 265 / 0.6);
+  animation: g-toast 0.5s var(--ease-out) both;
+}
+.g-toast-kicker {
+  color: var(--t-trusted);
+  font-size: 0.78rem;
+  font-weight: 800;
+}
+.g-toast-title {
+  font-family: var(--pixel);
+  font-size: 1.35rem;
+  font-weight: 700;
+}
+.g-toast-note {
+  color: var(--ink-2);
+  font-size: 0.88rem;
+  text-wrap: pretty;
+}
+.g-toast a {
+  color: var(--ink-2);
+  font-size: 0.8rem;
+}
+@keyframes g-toast {
+  from {
+    opacity: 0;
+    transform: translateY(-12px) scale(0.96);
+  }
+}
+
   border: 0;
   border-radius: 999px;
   background: var(--ink);
