@@ -351,6 +351,14 @@ function Game() {
     scene?.setTheme(map);
   }, [scene, map]);
 
+  // Turning reduced motion on or off while playing redraws the light and weather to match.
+  const drawnMotion = useRef(reduced);
+  useEffect(() => {
+    if (!scene || drawnMotion.current === reduced) return;
+    drawnMotion.current = reduced;
+    scene.motionChanged();
+  }, [scene, reduced]);
+
   function enter() {
     keepLook(look);
     keepMap(map);

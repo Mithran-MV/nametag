@@ -65,6 +65,7 @@ export class VillageScene extends Phaser.Scene {
   private peers = new Map<string, Peer>();
   private player!: Actor;
   private gate: Phaser.GameObjects.Image[] = [];
+  private gateOpen = false;
   /** Everything standing on the ground, with the piece it was drawn from, so a map can re-skin it in place. */
   private pieces: { piece: Piece; img: Phaser.GameObjects.Image }[] = [];
   private ground?: Phaser.Tilemaps.Tilemap;
@@ -598,6 +599,11 @@ export class VillageScene extends Phaser.Scene {
     this.applyTheme();
   }
 
+  /** The visitor's reduced-motion setting changed: draw the light and weather again, still or moving. */
+  motionChanged() {
+    this.drawFx(themeById(this.themeId));
+  }
+
   /** The Tiny Town sheet this map draws with: the original, or a copy recoloured once, colour by colour. */
   private townKey(theme: Theme): string {
     if (!theme.palette) return "town";
@@ -640,6 +646,8 @@ export class VillageScene extends Phaser.Scene {
       const l = pieceLook(theme.id, piece, piece.x, piece.y);
       img.setTexture(keyOf(l.sheet), l.frame);
     }
+    // A re-skin draws the gate shut; if an agent is passing through it, keep it open.
+    this.setGate(this.gateOpen);
     this.cameras.main.setBackgroundColor(theme.id === "crypt" ? "#3b2a2a" : theme.id === "snow" ? "#e4ecf4" : "#3e8948");
     this.drawFx(theme);
   }
@@ -723,7 +731,8 @@ export class VillageScene extends Phaser.Scene {
     };
     const [texture, config] = configs[kind];
     const emitter = this.add.particles(0, 0, texture, config).setDepth(DEPTH.weather);
-    emitter.fastForward(kind === "snow" || kind === "leaves" ? 16_000 : 5000);
+    // Steps of 100 ms rather than one frame: the same spread of particles in a sixth of the work.
+    emitter.fastForward(kind === "snow" || kind === "leaves" ? 16_000 : 5000, 100);
     return emitter;
   }
 
@@ -733,6 +742,7 @@ export class VillageScene extends Phaser.Scene {
   }
 
   private setGate(open: boolean) {
+    this.gateOpen = open;
     const frames = open ? GATE_TOP.open : GATE_TOP.shut;
     this.gate.forEach((img, i) => img.setFrame(frames[i]));
   }
