@@ -1,6 +1,6 @@
 # Uniswap v4: developer feedback from building Nametag
 
-Nametag is a v4 hook on Sepolia that prices each swap from the swapper's ENS agent identity and its graded record: `beforeInitialize`, `beforeSwap` with `OVERRIDE_FEE_FLAG`, and `afterSwap`. These are the places where v4, its template or its docs cost us time while building it. Each one was hit in this repo; the file and line it touched are linked where there is one.
+Nametag is a v4 hook on Sepolia that prices each swap from the swapper's ENS agent identity and its graded record: `beforeInitialize`, `beforeSwap` with `OVERRIDE_FEE_FLAG`, and `afterSwap`. These are the places where v4, its template or its docs cost us time while building it. Most were hit in this repo. Two were found while reading the pinned source before writing the deploy script, and say so: section 1, and the first bullet of section 2. The file and line each one touched are linked where there is one.
 
 Versions:
 - v4-core `a7cf038`, v4-periphery `eeb3eff`, OpenZeppelin uniswap-hooks `e59fe72` and hookmate `33408fb`: the submodules pinned by `uniswapfoundation/v4-template`, checked on 2026-12-03
@@ -9,7 +9,7 @@ Versions:
 
 ## 1. A failed pool initialization looks like success through PositionManager
 
-`PositionManager.initializePool(key, sqrtPriceX96)` wraps `poolManager.initialize` in `try/catch` and returns `type(int24).max` when it fails (`v4-periphery/src/base/PoolInitializer_v4.sol:13-19` at `eeb3eff`). The template creates the pool and mints the first position in one `multicall`, and that pattern ignores the return value. If the hook's `beforeInitialize` refuses the key (ours reverts `WrongPool` for a wrong tick spacing, a static fee or a second pool), the multicall's first call returns quietly. The mint that follows then reverts with `PoolNotInitialized()`, which points away from the hook's own error.
+Found while reading the source. `PositionManager.initializePool(key, sqrtPriceX96)` wraps `poolManager.initialize` in `try/catch` and returns `type(int24).max` when it fails (`v4-periphery/src/base/PoolInitializer_v4.sol:13-19` at `eeb3eff`). The template creates the pool and mints the first position in one `multicall`, and that pattern ignores the return value. If the hook's `beforeInitialize` refuses the key (ours reverts `WrongPool` for a wrong tick spacing, a static fee or a second pool), the multicall's first call returns quietly. The mint that follows then reverts with `PoolNotInitialized()`, which points away from the hook's own error.
 
 What we did: after the multicall, [`script/Deploy.s.sol`](script/Deploy.s.sol) checks that the pool exists at the start price and that the hook bound it, before writing any address down.
 
@@ -17,7 +17,7 @@ Suggestion: document the `try/catch` on `initializePool` and its sentinel, and h
 
 ## 2. The template and the docs disagree with the source they pin
 
-- The v4-template's `main` encodes `initializePool.selector, poolKey, startingPrice, hookData`, which is three arguments. The v4-periphery the template pins (`eeb3eff`) takes two: `initializePool(PoolKey, uint160)`. Copying the template's call compiles against a newer periphery and fails against the pinned one.
+- Found while reading the source. The v4-template's `main` builds the pool-creation call as `abi.encodeWithSelector(positionManager.initializePool.selector, poolKey, startingPrice, hookData)` (`script/01_CreatePoolAndAddLiquidity.s.sol:69`, read 2026-12-04). `initializePool` takes two arguments, `(PoolKey, uint160)`, both at the pinned `eeb3eff` and on v4-periphery `main`. `encodeWithSelector` is not type-checked and the decoder ignores the extra bytes, so the call compiles and runs, and `hookData` is silently dropped. It reads as if hook data reaches `beforeInitialize` through this path; it never does. Our deploy script passes the two arguments.
 - The HookMiner import path in the docs, `v4-periphery/src/utils/HookMiner.sol`, returns 404 on v4-periphery `main`, where only `test/shared/HookMiner.sol` exists. The pinned submodule still has the `src/utils` path, so the template builds, but a project that bumps the submodule loses the file.
 - `SwapParams` lives in `v4-core/src/types/PoolOperation.sol` at `a7cf038`, not on `IPoolManager`, where older guides import it from.
 - There are two `LiquidityAmounts` with the same name: `v4-periphery/src/libraries/LiquidityAmounts.sol` and `v4-core/test/utils/LiquidityAmounts.sol`. The template imports the test copy.
