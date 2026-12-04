@@ -649,6 +649,429 @@ img {
   color: var(--ink);
 }
 
+/* ---------------------------------------------------------------- landing: hero */
+
+.lp-hero {
+  position: relative;
+  overflow: hidden;
+  padding: 0 var(--gutter) clamp(20px, 3vw, 32px);
+  background:
+    radial-gradient(110% 80% at 85% 0%, oklch(0.6 0.21 30 / 0.65), transparent 60%),
+    var(--red);
+  color: oklch(1 0 0);
+}
+.lp-hero :focus-visible,
+.lp-denied :focus-visible,
+.site-footer :focus-visible {
+  outline-color: oklch(1 0 0);
+}
+.lp-nav,
+.lp-hero-grid,
+.lp-strip {
+  max-width: 1200px;
+  margin-inline: auto;
+}
+.lp-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.5rem;
+  padding: 18px 0;
+}
+.lp-nav-links {
+  display: flex;
+  gap: 1.6rem;
+  margin-left: auto;
+}
+.lp-nav-links a {
+  font-weight: 600;
+  text-decoration: none;
+}
+.lp-nav-links a:hover {
+  text-decoration: underline;
+}
+.lp-hero-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+  align-items: center;
+  gap: clamp(32px, 5vw, 72px);
+  padding: clamp(24px, 5vw, 64px) 0 clamp(28px, 4vw, 48px);
+}
+.lp-hero h1 {
+  font-size: clamp(2.7rem, 1.3rem + 5.4vw, 5.6rem);
+  font-weight: 850;
+  font-stretch: 112%;
+  line-height: 0.93;
+  letter-spacing: -0.025em;
+}
+.lp-rules {
+  display: grid;
+  gap: 0.4rem;
+  margin: 1.7rem 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: clamp(1.2rem, 1rem + 0.8vw, 1.6rem);
+  font-stretch: 105%;
+}
+.lp-rules li {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+.lp-rules li::before {
+  content: "";
+  flex: none;
+  width: 0.7em;
+  height: 0.7em;
+  border-radius: 3px;
+  background: var(--m);
+  box-shadow: 0 0 0 2px oklch(1 0 0);
+}
+.lp-rules li:nth-child(1) {
+  --m: var(--t-anon);
+}
+.lp-rules li:nth-child(2) {
+  --m: var(--t-trusted);
+}
+.lp-rules li:nth-child(3) {
+  --m: var(--ink);
+}
+.lp-lede {
+  max-width: 48ch;
+  margin-top: 1.4rem;
+  font-size: 1.08rem;
+}
+.lp-cta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.8rem;
+  margin-top: 2rem;
+}
+.lp-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 1.4rem;
+  padding-top: 1.1rem;
+  border-top: 1px solid oklch(1 0 0 / 0.3);
+  font-size: 0.92rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.lp-strip .live-dot {
+  background: oklch(1 0 0);
+  animation-name: pulse-white;
+}
+
+/* ---------------------------------------------------------------- landing: the door */
+
+.door {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  gap: 0.9rem;
+  margin: 0;
+}
+.door-stage {
+  position: relative;
+  width: min(100%, 470px);
+  aspect-ratio: 6 / 5;
+}
+.door-frame {
+  position: absolute;
+  top: 3%;
+  right: 0;
+  bottom: 0;
+  width: 46%;
+  border-radius: 50% 50% 12px 12px / 96px 96px 12px 12px;
+  background: var(--ink);
+  box-shadow:
+    inset 0 0 0 10px oklch(0.28 0.03 265),
+    0 30px 60px -30px oklch(0.15 0.06 27 / 0.7);
+}
+.door-frame::after {
+  content: "";
+  position: absolute;
+  top: 58%;
+  left: 18%;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: oklch(0.78 0.1 80);
+}
+.door-sign {
+  position: absolute;
+  top: 26%;
+  width: 100%;
+  color: oklch(0.95 0.05 27);
+  font-size: 0.78rem;
+  font-weight: 800;
+  font-stretch: 125%;
+  letter-spacing: 0.22em;
+  text-align: center;
+  text-shadow: 0 0 12px oklch(0.7 0.2 27 / 0.9);
+  text-transform: uppercase;
+}
+.door-light {
+  position: absolute;
+  top: 15%;
+  left: calc(50% - 7px);
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--lamp, oklch(0.78 0.17 150));
+  box-shadow: 0 0 18px 3px var(--lamp, oklch(0.78 0.17 150));
+  transition:
+    background 0.4s,
+    box-shadow 0.4s;
+}
+.door-stage:has(.is-denied) .door-light {
+  --lamp: oklch(0.7 0.22 30);
+}
+.door-guest {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: 64%;
+  transform: translateY(-50%) rotate(-4deg);
+  animation: guest-in 0.7s var(--ease-out) both;
+}
+.door-guest .tag-stamp {
+  animation: stamp 0.45s 0.55s var(--ease-out) both;
+}
+.door-guest.is-denied {
+  animation:
+    guest-in 0.7s var(--ease-out) both,
+    deny 0.55s 1.15s ease-in-out forwards;
+}
+.door-guest.is-still,
+.door-guest.is-still .tag-stamp {
+  animation: none;
+}
+.door-loading {
+  width: min(100%, 470px);
+  aspect-ratio: 6 / 5;
+  position: relative;
+}
+.door-caption {
+  display: grid;
+  gap: 0.15rem;
+  min-height: 4.8rem;
+  text-align: center;
+}
+.door-who {
+  font-size: 1.15rem;
+  font-weight: 800;
+  font-stretch: 110%;
+}
+.door-tx {
+  font-size: 0.88rem;
+}
+.door-dots {
+  display: flex;
+  gap: 0.15rem;
+}
+.door-dots button {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+.door-dots button::before {
+  content: "";
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  background: oklch(1 0 0 / 0.45);
+  transition:
+    width 0.3s var(--ease-out),
+    background 0.3s;
+}
+.door-dots button.is-on::before {
+  width: 22px;
+  background: oklch(1 0 0);
+}
+
+/* ---------------------------------------------------------------- landing: sections */
+
+.lp-section {
+  padding: clamp(56px, 8vw, 112px) var(--gutter);
+}
+.lp-section > * {
+  max-width: 1200px;
+  margin-inline: auto;
+}
+.lp-head {
+  margin-bottom: clamp(28px, 4vw, 48px);
+}
+.lp-head h2,
+.lp-denied h2 {
+  font-size: clamp(2rem, 1.3rem + 2.6vw, 3.4rem);
+  font-weight: 850;
+  font-stretch: 112%;
+  line-height: 1;
+  letter-spacing: -0.02em;
+}
+.lp-head p {
+  max-width: 56ch;
+  margin-top: 0.8rem;
+  color: var(--ink-2);
+  font-size: 1.1rem;
+}
+.lp-head .button {
+  margin-top: 1.4rem;
+}
+.lp-head-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.lp-head-row .button {
+  margin-top: 0;
+}
+
+/* the door policy */
+.policy {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+  gap: clamp(20px, 3vw, 40px);
+}
+.policy-picks {
+  display: grid;
+  align-content: start;
+  gap: 0.6rem;
+}
+.policy-pick {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 1rem;
+  padding: 1rem 1.1rem;
+  border: 0;
+  border-radius: var(--r);
+  background: var(--card);
+  box-shadow: inset 0 0 0 1px var(--line-2);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    box-shadow 0.2s,
+    transform 0.3s var(--ease-out);
+}
+.policy-pick:hover {
+  box-shadow: inset 0 0 0 1px var(--ink-3);
+}
+.policy-pick.is-on {
+  box-shadow:
+    inset 0 0 0 2px var(--ink),
+    var(--shadow-card);
+  transform: translateX(6px);
+}
+.policy-band {
+  position: relative;
+  width: 34px;
+  height: 24px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: oklch(1 0 0);
+  box-shadow: inset 0 0 0 2px var(--tier);
+}
+.policy-band::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 9px;
+  background: var(--tier);
+}
+.policy-who {
+  font-size: 1.1rem;
+  font-weight: 700;
+}
+.policy-fee {
+  color: var(--tier-text);
+  font-size: 1.15rem;
+  font-weight: 800;
+  font-stretch: 110%;
+  font-variant-numeric: tabular-nums;
+}
+.policy-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 1rem;
+  min-height: 300px;
+  padding: clamp(24px, 3vw, 40px);
+  border-radius: var(--r-lg);
+  background: var(--ink);
+  color: oklch(1 0 0);
+  animation: fade-up 0.35s var(--ease-out) both;
+}
+.policy-stamp {
+  justify-self: start;
+  margin: 0.2rem 0 0.6rem;
+  padding: 0.05em 0.3em;
+  border: 4px solid currentColor;
+  border-radius: 14px;
+  font-size: clamp(2.8rem, 1.8rem + 4vw, 5.2rem);
+  font-weight: 900;
+  font-stretch: 115%;
+  line-height: 1;
+  transform: rotate(-6deg);
+  animation: stamp-flat 0.45s 0.1s var(--ease-out) both;
+}
+.policy-stamp.tier-anon {
+  color: oklch(0.84 0.01 265);
+}
+.policy-stamp.tier-probation {
+  color: var(--t-probation);
+}
+.policy-stamp.tier-trusted {
+  color: oklch(0.8 0.16 152);
+}
+.policy-stamp.tier-blocked {
+  color: oklch(0.68 0.21 27);
+}
+.policy-story {
+  max-width: 54ch;
+  font-size: 1.15rem;
+  line-height: 1.5;
+}
+.policy-math {
+  color: var(--on-ink-2);
+}
+.policy-left {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 1.4rem;
+}
+.policy-grading {
+  max-width: 60ch;
+  color: var(--ink-2);
+  font-size: 0.94rem;
+}
+
+/* try it */
+.lp-try {
+  background: var(--sunken);
+}
+.lp-try-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+  align-items: start;
+  gap: clamp(24px, 4vw, 64px);
+}
+.lp-try .lp-head {
+  margin-bottom: 0;
+}
+
 .receipt-head {
   font-weight: 700;
   font-size: 1.15rem;
