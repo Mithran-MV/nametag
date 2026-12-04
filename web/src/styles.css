@@ -271,202 +271,384 @@ img {
   animation: pulse 2s ease-out infinite;
 }
 
+/* ---------------------------------------------------------------- logo */
+
+.logo {
   display: inline-flex;
   align-items: center;
-  gap: 12px;
-  padding: 13px 18px 13px 13px;
-  background: var(--sheet);
+  gap: 0.6rem;
+  font-size: 1.25rem;
+  font-weight: 800;
+  font-stretch: 118%;
+  letter-spacing: -0.01em;
+  text-decoration: none;
+}
+.logo-mark {
+  position: relative;
+  width: 30px;
+  height: 22px;
+  overflow: hidden;
+  border-radius: 5px;
+  background: oklch(1 0 0);
+  box-shadow: inset 0 0 0 2px var(--ink);
+  transform: rotate(-6deg);
+  transition: transform 0.3s var(--ease-out);
+}
+.logo:hover .logo-mark {
+  transform: rotate(4deg);
+}
+.logo-mark-band {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 9px;
+  background: var(--red);
+}
+.logo-mark::after {
+  content: "";
+  position: absolute;
+  left: 7px;
+  right: 7px;
+  bottom: 4px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--ink);
+}
+.logo-light {
   color: var(--ink);
-  border-color: var(--ink);
 }
-.button-demo:hover:not(:disabled) {
-  background: #f6f8fb;
+.logo-red {
+  color: oklch(1 0 0);
 }
-.button-band {
-  width: 10px;
-  align-self: stretch;
-  border-radius: 3px;
-  background: var(--tier);
+.logo-red .logo-mark {
+  box-shadow: none;
 }
-.button-quiet {
-  background: transparent;
-  color: var(--ink);
-  border-color: var(--rule);
-  font-weight: 400;
-}
-.button-quiet:hover:not(:disabled) {
-  background: var(--sheet);
-}
-.button-small {
-  padding: 6px 12px;
-  font-size: 0.9rem;
+.logo-red .logo-mark-band {
+  background: var(--ink);
 }
 
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  font-size: 0.9rem;
+/* ---------------------------------------------------------------- the name tag (landing, door, name flow) */
+
+.tag {
+  position: relative;
+  width: 100%;
+  border-radius: 16px;
+  background: oklch(1 0 0);
+  color: var(--ink);
+  box-shadow:
+    0 0 0 1px oklch(0.2 0.03 265 / 0.08),
+    0 24px 44px -22px oklch(0.15 0.06 27 / 0.75);
+}
+.tag::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 12px;
+  border-radius: 0 0 16px 16px;
+  background: var(--tier, var(--red));
+}
+.tag-band {
+  padding: 0.8rem 1rem 0.6rem;
+  border-radius: 16px 16px 0 0;
+  background: var(--tier, var(--red));
+  color: var(--on-tier, oklch(1 0 0));
+  text-align: center;
+}
+.tag-hello {
+  display: block;
+  font-size: clamp(1.7rem, 1.2rem + 1.6vw, 2.4rem);
+  font-weight: 900;
+  font-stretch: 125%;
+  line-height: 0.95;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+.tag-my {
+  display: block;
+  margin-top: 0.2rem;
+  font-size: 0.78rem;
+  font-weight: 650;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+.tag-body {
+  display: grid;
+  align-content: center;
+  gap: 0.35rem;
+  min-height: 7.6rem;
+  padding: 1rem 1rem 1.6rem;
+  text-align: center;
+}
+.tag-name {
+  font-family: var(--marker);
+  font-size: clamp(2rem, 1.4rem + 2vw, 2.9rem);
+  line-height: 1.05;
+  overflow-wrap: anywhere;
+  transform: rotate(-2deg);
+}
+.tag-noname {
+  color: var(--ink-3);
+}
+.tag-full {
   color: var(--ink-2);
+  font-family: var(--mono);
+  font-size: 0.8rem;
+  overflow-wrap: anywhere;
 }
-.field input {
-  font: inherit;
-  font-size: 1rem;
-  color: var(--ink);
-  background: var(--sheet);
-  border: 2px solid var(--rule);
-  border-radius: var(--radius-control);
-  padding: 9px 12px;
-  min-width: 0;
+.tag-stamp {
+  position: absolute;
+  z-index: 1;
+  right: -6%;
+  bottom: -11%;
+  padding: 0.15rem 0.6rem;
+  border: 3px solid currentColor;
+  border-radius: 10px;
+  background: oklch(1 0 0 / 0.88);
+  color: var(--tier-text, var(--ink));
+  font-size: clamp(1.15rem, 0.9rem + 0.8vw, 1.55rem);
+  font-weight: 900;
+  font-stretch: 112%;
+  letter-spacing: 0.02em;
+  box-shadow: 0 8px 18px -10px oklch(0.15 0.05 27 / 0.6);
+  transform: rotate(-10deg);
 }
-.field input:focus-visible {
-  border-color: var(--ink);
-  outline-offset: 1px;
+.tier-blocked .tag-stamp {
+  color: var(--red);
+}
+.tier-blocked .tag-name {
+  text-decoration: line-through;
+  text-decoration-color: var(--red);
+  text-decoration-thickness: 4px;
+}
+.tag-xl {
+  max-width: 380px;
 }
 
-.notice {
-  color: var(--ink-2);
-  margin: 12px 0;
-}
-.notice-error {
-  color: #9d1f25;
-  font-weight: 700;
-}
-
-/* ---------------------------------------------------------------- the badge */
+/* ---------------------------------------------------------------- the conference badge (app, receipts) */
 
 .badge {
-  margin: 0;
-  background: var(--sheet);
-  border-radius: var(--radius-badge);
-  overflow: hidden;
+  display: flex;
+  flex-direction: column;
   width: 100%;
   max-width: 300px;
+  margin: 0;
+  overflow: hidden;
+  border-radius: 14px;
+  background: oklch(1 0 0);
+  color: var(--ink);
   box-shadow:
-    0 0 0 1px rgba(21, 33, 59, 0.1),
-    0 14px 28px -18px rgba(21, 33, 59, 0.55);
-  display: flex;
-  flex-direction: column;
+    0 0 0 1px oklch(0.2 0.03 265 / 0.1),
+    0 14px 28px -18px oklch(0.2 0.03 265 / 0.55);
 }
 .badge-band {
+  padding: 0.55rem 0.9rem 0.5rem;
   background: var(--tier);
   color: var(--on-tier);
-  padding: 12px 16px 10px;
   text-align: center;
-  display: flex;
-  flex-direction: column;
-  line-height: 1;
 }
 .badge-hello {
-  font-weight: 700;
-  font-size: 1.9rem;
-  letter-spacing: 0.04em;
+  display: block;
+  font-size: 1.5rem;
+  font-weight: 900;
+  font-stretch: 125%;
+  line-height: 1;
+  letter-spacing: 0.02em;
   text-transform: uppercase;
 }
 .badge-my {
-  font-size: 0.85rem;
-  margin-top: 4px;
+  display: block;
+  margin-top: 0.1rem;
+  font-size: 0.68rem;
+  font-weight: 650;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
 }
 .badge-body {
-  padding: 16px 16px 12px;
+  display: grid;
+  align-content: center;
+  gap: 0.2rem;
+  min-height: 5.6rem;
+  padding: 0.9rem 0.9rem 0.5rem;
   text-align: center;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
 }
 .badge-name {
   font-family: var(--marker);
-  font-size: 2.4rem;
+  font-size: 2rem;
   line-height: 1.05;
-  color: var(--ink);
-  position: relative;
   overflow-wrap: anywhere;
+  transform: rotate(-2deg);
 }
 .badge-full {
-  font-size: 0.82rem;
   color: var(--ink-2);
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  overflow-wrap: anywhere;
 }
 .badge-foot {
-  border-top: 6px solid var(--tier);
-  padding: 8px 12px 10px;
+  padding: 0.45rem 0.8rem 0.6rem;
+  border-top: 1px dashed var(--line-2);
+  color: var(--ink-2);
+  font-size: 0.8rem;
+  font-weight: 650;
   text-align: center;
-  font-weight: 700;
-  font-size: 0.92rem;
 }
 .badge-blank .badge-name {
-  color: #a7afbd;
+  color: var(--ink-3);
+  font-family: var(--font);
+  font-size: 1.15rem;
+  font-style: italic;
+  transform: none;
 }
-.tier-blocked .badge-name::after {
-  content: "";
-  position: absolute;
-  left: -6%;
-  right: -6%;
-  top: 52%;
-  height: 0.16em;
-  background: var(--blocked);
-  border-radius: 99px;
-  transform: rotate(-4deg);
+.tier-blocked .badge-name {
+  text-decoration: line-through;
+  text-decoration-color: var(--red);
+  text-decoration-thickness: 4px;
 }
 .badge-lg {
   max-width: 340px;
 }
+.badge-lg .badge-hello {
+  font-size: 1.9rem;
+}
 .badge-lg .badge-name {
-  font-size: 3rem;
+  font-size: 2.6rem;
 }
 .badge-sm {
-  max-width: 230px;
+  max-width: 220px;
 }
 .badge-sm .badge-hello {
-  font-size: 1.35rem;
+  font-size: 1.15rem;
 }
 .badge-sm .badge-name {
-  font-size: 1.8rem;
+  font-size: 1.55rem;
 }
 .badge-sm .badge-body {
-  padding: 12px 12px 8px;
+  min-height: 4.4rem;
+  padding: 0.6rem 0.7rem 0.35rem;
 }
-
-/* The one moment of motion: a confirmed swap's badge is pressed on like a sticker. */
 .badge-stamp {
-  animation: stamp 520ms cubic-bezier(0.2, 0.9, 0.25, 1.2) both;
-}
-@keyframes stamp {
-  from {
-    transform: rotate(-5deg) scale(1.08);
-    opacity: 0;
-  }
-  to {
-    transform: rotate(-1.5deg) scale(1);
-    opacity: 1;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .badge-stamp {
-    animation: none;
-  }
-  .button {
-    transition: none;
-  }
+  animation: press 0.5s var(--ease-out) both;
 }
 
-/* ---------------------------------------------------------------- receipt */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.2rem 0.6rem;
+  border-radius: 999px;
+  background: color-mix(in oklch, var(--tier) 16%, white);
+  color: var(--ink);
+  font-size: 0.82rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.chip.tier-blocked {
+  background: var(--ink);
+  color: oklch(1 0 0);
+}
+.chip-dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--tier);
+}
+.chip.tier-blocked .chip-dot {
+  background: var(--red-bright);
+}
 
-.receipt {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 16px;
-  padding-top: 8px;
-}
-.receipt .badge {
-  transform: rotate(-1.5deg);
-}
-.receipt-kicker {
-  margin: 0;
+/* ---------------------------------------------------------------- notices, fields, code */
+
+.notice {
+  padding: 0.75rem 1rem;
+  border-radius: 12px;
+  background: var(--sunken);
+  box-shadow: inset 0 0 0 1px var(--line);
   color: var(--ink-2);
   font-size: 0.92rem;
 }
+.notice-error {
+  background: oklch(0.96 0.03 27);
+  box-shadow: inset 0 0 0 1px oklch(0.85 0.08 27);
+  color: oklch(0.42 0.16 27);
+}
+
+.field {
+  display: grid;
+  gap: 0.4rem;
+  font-size: 0.92rem;
+  font-weight: 650;
+}
+.field input {
+  width: 100%;
+  min-height: 46px;
+  padding: 0.75rem 0.9rem;
+  border: 0;
+  border-radius: 12px;
+  background: oklch(1 0 0);
+  box-shadow: inset 0 0 0 1px var(--line-2);
+  color: var(--ink);
+  font: inherit;
+  font-size: 1rem;
+  font-weight: 500;
+}
+.field input:focus {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--ink);
+}
+::placeholder {
+  color: var(--ink-3);
+  opacity: 1;
+}
+.name-input {
+  display: flex;
+  align-items: stretch;
+  overflow: hidden;
+  border-radius: 12px;
+  background: oklch(1 0 0);
+  box-shadow: inset 0 0 0 1px var(--line-2);
+}
+.name-input:focus-within {
+  box-shadow: inset 0 0 0 2px var(--ink);
+}
+.field .name-input input {
+  flex: 1;
+  min-width: 0;
+  padding: 0.8rem 0.9rem;
+  background: transparent;
+  box-shadow: none;
+  font-size: 1.05rem;
+  font-weight: 650;
+}
+.field .name-input input:focus {
+  box-shadow: none;
+}
+.name-suffix {
+  display: flex;
+  align-items: center;
+  padding: 0 0.9rem;
+  background: var(--sunken);
+  color: var(--ink-2);
+  font-size: 0.95rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.code {
+  margin: 0;
+  overflow-x: auto;
+  padding: 1.1rem 1.2rem;
+  border-radius: var(--r);
+  background: var(--ink);
+  color: oklch(0.93 0.01 265);
+  font-size: 0.85rem;
+  line-height: 1.6;
+}
+.code-answer {
+  background: var(--sunken);
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--ink);
+}
+
 .receipt-head {
   font-weight: 700;
   font-size: 1.15rem;
