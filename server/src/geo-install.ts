@@ -7,8 +7,9 @@ import { Geo, GEO_CITIES, GEO_DB, ipBytes, MmdbFile, parseCities } from "./geo.t
  * Checks freshly downloaded city data and puts it where the server reads it. scripts/geo-update.sh runs this.
  * Usage: node --import tsx server/src/geo-install.ts <dbip-city-lite.mmdb> <cities15000.txt> <dir>
  *
- * The database must open as a city database and place Google's public DNS addresses in the US; the cities file must
- * hold thousands of big cities, Chennai among them. Each file is written beside its target and then renamed over it,
+ * The database must open as a city database and place two addresses of known country: Google's public DNS (IPv4) in the
+ * US, and a Jio range (IPv6) in India. (DB-IP places Google's IPv6 DNS in Canada, so it is no test.) The cities file
+ * must hold thousands of big cities, Chennai among them. Each file is written beside its target and then renamed over it,
  * so the server never opens half a file.
  */
 
@@ -21,9 +22,9 @@ if (!dbFile || !citiesFile || !dir) {
 const db = new MmdbFile(dbFile);
 const { databaseType, buildEpoch } = db.meta;
 if (!databaseType.includes("City")) throw new Error(`not a city database: ${databaseType}`);
-for (const ip of ["8.8.8.8", "2001:4860:4860::/64"]) {
+for (const [ip, cc] of [["8.8.8.8", "US"], ["2405:201::/64", "IN"]]) {
   const rec = db.lookup(ipBytes(ip)!) as { country?: { iso_code?: unknown } } | undefined;
-  if (rec?.country?.iso_code !== "US") throw new Error(`${ip} is not placed in the US: the file is not what it should be`);
+  if (rec?.country?.iso_code !== cc) throw new Error(`${ip} is placed in ${String(rec?.country?.iso_code)}, not ${cc}: the file is not what it should be`);
 }
 db.close();
 
