@@ -137,5 +137,28 @@ test("each beat reads as one plain line", () => {
   const lines = rows.map((r) => lineOf(beatOf(r, c)));
   assert.equal(lines[0], "A trader with no name swapped 100 ntUSD at the anonymous fee, 1.00%. The pool's LPs earned 1 ntUSD.");
   assert.equal(lines[1], "steady-2.nametag.eth swapped 50 ntUSD at the trusted fee, 0.05%. The pool's LPs earned 0.025 ntUSD.");
-  assert.equal(lines[2], "The pool graded steady-2.nametag.eth's last trade toxic: score 7 after 18 graded.");
+  assert.equal(lines[2], "The pool graded an earlier trade by steady-2.nametag.eth: toxic, score 7 after 18 graded.");
+});
+
+test("an agent blocked by its own swap pays the stranger's fee first, then goes to the lock-up, and stays blocked", () => {
+  // One transaction, as the hook emits it: the grade and the block from beforeSwap, then the swap, priced with no name.
+  const tx = base().tx;
+  const g: FeedRow = { ...base(), tx, logIndex: 1, kind: "graded", name: "sniper.nametag.eth", node: "0x03", toxic: true, score: -5, graded: 4, allowance: "0" };
+  const b: FeedRow = { ...base(), tx, logIndex: 2, kind: "blocked", name: "sniper.nametag.eth", node: "0x03" };
+  const s = { ...swap(null, { sender: SNIPER }), tx, logIndex: 3 };
+  const earlier = swap("sniper.nametag.eth", { sender: SNIPER, tier: "PROBATION" });
+  const feed = [s, b, g, earlier]; // newest first
+  assert.deepEqual(unseen(feed, new Set([rowId(earlier)])).map((r) => r.kind), ["swap", "graded", "blocked"]);
+  const c = cast(feed);
+  assert.equal(lastTiers(feed, c).get("sniper"), "BLOCKED");
+  assert.equal(lineOf(beatOf(s, c)), "sniper's account, with no name, swapped 100 ntUSD at the anonymous fee, 1.00%. The pool's LPs earned 1 ntUSD.");
+});
+
+test("an event whose name did not resolve plays its own character, not the trader with no name", () => {
+  const g: FeedRow = { ...base(), kind: "graded", name: null, node: "0x0a", toxic: false, score: 3, graded: 1, allowance: "0" };
+  const c = cast([g]);
+  const who = whoOf(g, c);
+  assert.equal(who.key, "0x0a");
+  assert.equal(who.label, "unresolved");
+  assert.equal(lineOf(beatOf(g, c)), "The pool graded an earlier trade by an agent whose name did not resolve: clean, score 3 after 1 graded.");
 });

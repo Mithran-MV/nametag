@@ -18,7 +18,8 @@ export type Who = {
   frame: number;
 };
 
-type BeatBase = { id: string; who: Who; tx: string; time?: number; replay: boolean };
+/** `name` is the name the hook's event itself carries, which can differ from the character's (a fleet account swapping with no name). */
+type BeatBase = { id: string; who: Who; name: string | null; tx: string; time?: number; replay: boolean };
 export type Beat =
   | (BeatBase & { kind: "swap"; tier: Tier; feePips: number; lpFee: string; tokenIn: "ntUSD" | "ntETH"; amountIn: string })
   | (BeatBase & { kind: "graded"; toxic: boolean; score: number; graded: number })
@@ -93,14 +94,17 @@ export function whoOf(row: FeedRow, cast: Cast): Who {
 
   const tag = row.kind === "swap" ? (row.senderLabel ?? "") : "";
   if (!name && /\(mover\)/.test(tag)) return MOVER;
+  // An event that names a node the server could not resolve is still someone's identity, not the trader with no name.
+  const node = row.node ?? undefined;
+  if (!name && !account && node) return { key: node, role: "visitor", label: "unresolved", name: null, frame: VISITORS[hashOf(node) % VISITORS.length] };
   if (!name && (/\(anon\)/.test(tag) || !account)) return ANON;
 
   const key = account ?? name!;
-  return { key, role: "visitor", label: name ? shortName(name) : "no name", name, frame: VISITORS[hashOf(key) % VISITORS.length] };
+  return { key, role: "visitor", label: name ? shortName(name) : node ? "unresolved" : "no name", name, frame: VISITORS[hashOf(key) % VISITORS.length] };
 }
 
 export function beatOf(row: FeedRow, cast: Cast, replay = false): Beat {
-  const base = { id: rowId(row), who: whoOf(row, cast), tx: row.tx, time: row.time, replay };
+  const base = { id: rowId(row), who: whoOf(row, cast), name: row.name, tx: row.tx, time: row.time, replay };
   switch (row.kind) {
     case "swap":
       return { ...base, kind: "swap", tier: row.tier, feePips: row.feePips, lpFee: row.lpFee, tokenIn: row.tokenIn, amountIn: row.amountIn };
@@ -113,7 +117,24 @@ export function beatOf(row: FeedRow, cast: Cast, replay = false): Beat {
 
 /** Rows the village has not played yet, oldest first. `rows` is the feed: newest first. */
 export function unseen(rows: FeedRow[], seen: Set<string>): FeedRow[] {
-  return rows.filter((r) => !seen.has(rowId(r))).reverse();
+  return swapFirst(rows.filter((r) => !seen.has(rowId(r))).reverse());
+}
+
+/**
+ * Within one transaction the swap plays first. The hook emits the grades and any block it ran inside
+ * `beforeSwap` ahead of the swap's own event, but they are what the swap set off: an agent blocked by its own
+ * swap pays the stranger's fee for that swap and then goes to the lock-up, instead of walking back out of it.
+ */
+function swapFirst(rows: FeedRow[]): FeedRow[] {
+  const out: FeedRow[] = [];
+  for (let i = 0; i < rows.length; ) {
+    let j = i;
+    while (j < rows.length && rows[j].tx === rows[i].tx) j++;
+    const tx = rows.slice(i, j);
+    out.push(...tx.filter((r) => r.kind === "swap"), ...tx.filter((r) => r.kind !== "swap"));
+    i = j;
+  }
+  return out;
 }
 
 /** What plays when the page opens: the last few swaps, oldest first, each with the grade that followed it. */
@@ -141,10 +162,8 @@ export function blockedNames(rows: FeedRow[]): Set<string> {
 export function lastTiers(rows: FeedRow[], cast: Cast): Map<string, Tier> {
   const out = new Map<string, Tier>();
   for (const r of rows) {
-    if (r.kind === "blocked" && r.name) {
-      const who = whoOf(r, cast);
-      if (!out.has(who.key)) out.set(who.key, "BLOCKED");
-    }
+    // A block is permanent, so it wins over any swap, even a later one from the same account with no name.
+    if (r.kind === "blocked" && r.name) out.set(whoOf(r, cast).key, "BLOCKED");
     if (r.kind !== "swap") continue;
     const who = whoOf(r, cast);
     if (!out.has(who.key)) out.set(who.key, r.tier);
@@ -158,19 +177,35 @@ export const lpEarned = (b: Extract<Beat, { kind: "swap" }>) => `${units(b.lpFee
 /** The stamp the knight shows over the gate for a priced swap. */
 export const stampOf = (b: Extract<Beat, { kind: "swap" }>) => `${tierName[b.tier]} · ${pct(b.feePips)}`;
 
+/** Who a swap line is about: the name the event carries, or, without one, whose account it came from. */
+function swapper(b: Beat): string {
+  if (b.name) return b.name;
+  switch (b.who.role) {
+    case "you":
+      return "You, with no name,";
+    case "mover":
+      return "The informed-flow script, with no name,";
+    case "fleet":
+      return `${b.who.label}'s account, with no name,`;
+    default:
+      return b.who.label === "unresolved" ? "An agent whose name did not resolve" : "A trader with no name";
+  }
+}
+
 /** One line for the village's log, in plain words. */
 export function lineOf(b: Beat): string {
-  const who = b.who.name ?? (b.who.role === "you" ? "You, with no name," : b.who.role === "mover" ? "The informed-flow script, with no name," : "A trader with no name");
+  const who = b.name ?? "an agent whose name did not resolve";
   switch (b.kind) {
     case "swap":
-      return `${who} swapped ${units(b.amountIn, decimalsOf(b.tokenIn), 2)} ${b.tokenIn} at the ${tierName[b.tier].toLowerCase()} fee, ${pct(b.feePips)}. The pool's LPs earned ${lpEarned(b)}.`;
+      return `${swapper(b)} swapped ${units(b.amountIn, decimalsOf(b.tokenIn), 2)} ${b.tokenIn} at the ${tierName[b.tier].toLowerCase()} fee, ${pct(b.feePips)}. The pool's LPs earned ${lpEarned(b)}.`;
     case "graded":
-      return `The pool graded ${who}'s last trade ${b.toxic ? "toxic" : "clean"}: score ${b.score} after ${b.graded} graded.`;
+      // The Graded event names the agent, not which of its queued trades was graded.
+      return `The pool graded an earlier trade by ${who}: ${b.toxic ? "toxic" : "clean"}, score ${b.score} after ${b.graded} graded.`;
     case "blocked":
       return `The hook blocked ${who}. Every swap under that name now reverts.`;
     case "enrolled":
-      return `${who} enrolled with its name tag.`;
+      return `${b.name ?? "An agent whose name did not resolve"} enrolled with its name tag.`;
     case "unenrolled":
-      return `${who} lost its name tag: the name was pruned.`;
+      return `${b.name ?? "An agent whose name did not resolve"} lost its name tag: the name was pruned.`;
   }
 }
