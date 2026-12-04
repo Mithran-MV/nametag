@@ -10,8 +10,8 @@ A Uniswap v4 hook that sets each swap's fee from who is swapping, and refuses sw
 Every fee goes to the pool's LPs. A keeper writes each agent's score into its ENS record (`nametag.score`), where any app or agent can read it before trading with it.
 
 What that buys an LP, measured on one simulated order flow ([below](#what-the-lp-gets-the-simulation)):
-- The Nametag pool's LP did better than a static 0.30% pool's in every run, because unnamed flow and the arbitrageur pay 1.00%.
-- It did worse than a flat 1.00% pool's in every run, because Nametag charges good named agents 0.30% or 0.05% instead.
+- The Nametag pool's LP did better than a static 0.30% pool's in 39 of 40 runs, because unnamed flow and the arbitrageur pay 1.00%.
+- It did worse than a flat 1.00% pool's in all 40, because Nametag charges enrolled agents 0.30%, or 0.05% with a good record, where the flat pool charges them 1.00%.
 
 Nametag bets that those agents will choose the cheaper pool. The simulation holds flow fixed, so it does not test that bet.
 
