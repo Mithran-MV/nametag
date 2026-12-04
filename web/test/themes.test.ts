@@ -44,12 +44,23 @@ test("each map looks different: green trees, gold trees, pillars and tombstones"
 
 test("a palette recolours grass and leaves exactly, and leaves every other pixel alone", () => {
   const px = new Uint8ClampedArray([132, 198, 105, 255, 195, 75, 53, 255, 132, 198, 105, 0]);
-  recolour(px, "snow");
+  recolour(px, "snow", 16);
   assert.deepEqual([...px.slice(0, 4)], [236, 242, 248, 255], "grass is snow");
   assert.deepEqual([...px.slice(4, 8)], [195, 75, 53, 255], "a red roof stays red");
   assert.deepEqual([...px.slice(8, 12)], [132, 198, 105, 0], "a transparent pixel is untouched");
-  const gold = recolour(new Uint8ClampedArray([132, 198, 105, 255]), "autumn");
+  const gold = recolour(new Uint8ClampedArray([132, 198, 105, 255]), "autumn", 16);
   assert.notDeepEqual([...gold.slice(0, 3)], [132, 198, 105]);
+});
+
+test("snow turns the paths' dirt pale, but not the same brown on houses, doors and trunks", () => {
+  // A sheet 12 frames wide (192 px): one dirt pixel at the top-left of each frame in row 1 (frames 12 to 23).
+  const width = 12 * 16;
+  const px = new Uint8ClampedArray(width * 32 * 4);
+  const at = (frame: number) => ((Math.floor(frame / 12) * 16 * width + (frame % 12) * 16) * 4);
+  for (const f of [13, 15]) px.set([234, 165, 108, 255], at(f));
+  recolour(px, "snow", width);
+  assert.deepEqual([...px.slice(at(13), at(13) + 4)], [206, 184, 166, 255], "path frame 13 is snowy dirt");
+  assert.deepEqual([...px.slice(at(15), at(15) + 4)], [234, 165, 108, 255], "tree trunk frame 15 keeps its brown");
 });
 
 test("a stored map id is checked, and an unknown one falls back to the meadow", () => {

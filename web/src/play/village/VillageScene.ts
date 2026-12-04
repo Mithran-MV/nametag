@@ -609,7 +609,7 @@ export class VillageScene extends Phaser.Scene {
     const ctx = tex.getContext();
     ctx.drawImage(src, 0, 0);
     const pixels = ctx.getImageData(0, 0, src.width, src.height);
-    recolour(pixels.data, theme.palette);
+    recolour(pixels.data, theme.palette, src.width);
     ctx.putImageData(pixels, 0, 0);
     tex.refresh();
     this.textures.addSpriteSheet(key, tex, { frameWidth: TILE, frameHeight: TILE });

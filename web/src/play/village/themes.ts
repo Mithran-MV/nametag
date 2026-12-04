@@ -85,32 +85,52 @@ export function groundLook(theme: ThemeId, frame: number, x: number, y: number):
   return { sheet: "town", frame };
 }
 
-// Tiny Town's palette is small and exact, so a map recolours it colour by colour: grass and leaves, and the
-// paths under them. Anything not listed (roofs, stone, outlines, people) keeps its colour.
-const RECOLOUR: Record<"autumn" | "snow", Record<string, RGB>> = {
+// Tiny Town's palette is small and exact, so a map recolours it colour by colour. Grass and leaf colours change
+// wherever they are (the ground, trees, bushes). The dirt colours change only inside the path tiles: houses,
+// fences, doors and tree trunks use the same browns and keep them. Anything not listed keeps its colour.
+type Recolour = { anywhere: Record<string, RGB>; paths?: Record<string, RGB> };
+const RECOLOUR: Record<"autumn" | "snow", Recolour> = {
   autumn: {
-    "132,198,105": [196, 186, 92],
-    "139,216,125": [216, 204, 112],
-    "101,165,86": [160, 146, 70],
-    "71,159,74": [126, 132, 58],
+    anywhere: {
+      "132,198,105": [196, 186, 92],
+      "139,216,125": [216, 204, 112],
+      "101,165,86": [160, 146, 70],
+      "71,159,74": [126, 132, 58],
+    },
   },
   snow: {
-    "132,198,105": [236, 242, 248],
-    "139,216,125": [255, 255, 255],
-    "101,165,86": [198, 214, 230],
-    "71,159,74": [70, 118, 108],
-    "234,165,108": [206, 184, 166],
-    "207,130,84": [172, 148, 132],
-    "254,201,156": [228, 214, 202],
+    anywhere: {
+      "132,198,105": [236, 242, 248],
+      "139,216,125": [255, 255, 255],
+      "101,165,86": [198, 214, 230],
+      "71,159,74": [70, 118, 108],
+    },
+    paths: {
+      "234,165,108": [206, 184, 166],
+      "207,130,84": [172, 148, 132],
+      "254,201,156": [228, 214, 202],
+    },
   },
 };
 
-/** Recolours RGBA pixels in place for a map's palette. Transparent pixels and unlisted colours are left alone. */
-export function recolour(px: Uint8ClampedArray, palette: "autumn" | "snow"): Uint8ClampedArray {
-  const map = RECOLOUR[palette];
+const SHEET_TILE = 16;
+
+/**
+ * Recolours a sheet's RGBA pixels in place for a map's palette. `width` is the sheet's width in pixels, so each
+ * pixel's frame is known. Transparent pixels and unlisted colours are left alone.
+ */
+export function recolour(px: Uint8ClampedArray, palette: "autumn" | "snow", width: number): Uint8ClampedArray {
+  const { anywhere, paths } = RECOLOUR[palette];
+  const cols = Math.floor(width / SHEET_TILE);
   for (let i = 0; i < px.length; i += 4) {
     if (px[i + 3] === 0) continue;
-    const to = map[`${px[i]},${px[i + 1]},${px[i + 2]}`];
+    const key = `${px[i]},${px[i + 1]},${px[i + 2]}`;
+    let to = anywhere[key];
+    if (!to && paths?.[key]) {
+      const p = i / 4;
+      const frame = Math.floor(Math.floor(p / width) / SHEET_TILE) * cols + Math.floor((p % width) / SHEET_TILE);
+      if (PATH.has(frame)) to = paths[key];
+    }
     if (!to) continue;
     px[i] = to[0];
     px[i + 1] = to[1];
