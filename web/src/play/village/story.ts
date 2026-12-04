@@ -38,7 +38,8 @@ export const FRAME = {
   knight: 96,
   oracle: 84,
 } as const;
-const VISITORS = [99, 98, 97, 100, 109, 110];
+/** Faces for anyone else, kept apart from the keepers' (map.ts KEEPER) so a passer-by never looks like the clerk. */
+const VISITORS = [108, 109, 110];
 
 export const rowId = (r: Pick<FeedRow, "tx" | "logIndex">) => `${r.tx}:${r.logIndex}`;
 
