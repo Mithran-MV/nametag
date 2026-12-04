@@ -2091,6 +2091,214 @@ img {
   color: var(--t-trusted);
 }
 
+/* ---------------------------------------------------------------- app: name tag flow */
+
+.name-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 380px) minmax(0, 1fr);
+  align-items: start;
+  gap: clamp(24px, 5vw, 72px);
+}
+.name-preview {
+  position: sticky;
+  top: 96px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.2rem;
+}
+.name-preview h1,
+.view-head h1 {
+  font-size: clamp(2rem, 1.5rem + 2vw, 2.8rem);
+  font-weight: 850;
+  font-stretch: 112%;
+  letter-spacing: -0.02em;
+}
+.name-lede {
+  color: var(--ink-2);
+}
+.name-preview .tag {
+  margin-top: 0.4rem;
+  transform: rotate(-2deg);
+}
+.ladder {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ladder li {
+  display: grid;
+  gap: 0.1rem;
+  padding: 0.6rem 0.7rem;
+  border-radius: 12px;
+  background: var(--card);
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--ink-2);
+  font-size: 0.82rem;
+  transition:
+    box-shadow 0.3s,
+    background 0.3s;
+}
+.ladder strong {
+  color: var(--tier-text);
+  font-size: 1.15rem;
+  font-stretch: 110%;
+}
+.ladder li.is-here {
+  background: color-mix(in oklch, var(--tier) 9%, white);
+  box-shadow: inset 0 0 0 2px var(--tier);
+}
+.name-standing {
+  color: var(--ink-2);
+  font-size: 0.9rem;
+}
+.stepper {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.step {
+  position: relative;
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr);
+  gap: 1rem;
+  padding-bottom: 1.6rem;
+}
+.step::before {
+  content: "";
+  position: absolute;
+  top: 46px;
+  bottom: 6px;
+  left: 19px;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--line-2);
+}
+.step:last-child::before {
+  display: none;
+}
+.step.is-done::before {
+  background: var(--t-trusted);
+}
+.step-mark {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: oklch(1 0 0);
+  box-shadow: inset 0 0 0 2px var(--line-2);
+  color: var(--ink-3);
+  font-weight: 800;
+  transition:
+    background 0.3s,
+    box-shadow 0.3s;
+}
+.step.is-done .step-mark {
+  background: var(--t-trusted);
+  box-shadow: none;
+  color: oklch(1 0 0);
+}
+.step.is-now .step-mark {
+  background: var(--red);
+  box-shadow: 0 0 0 5px var(--red-soft);
+  color: oklch(1 0 0);
+}
+.step-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.2rem;
+  padding-top: 0.45rem;
+  font-size: 1.15rem;
+  font-weight: 750;
+}
+.step.is-later .step-title {
+  color: var(--ink-2);
+}
+.step-later {
+  margin-top: 0.25rem;
+  color: var(--ink-2);
+  font-size: 0.94rem;
+}
+.step-done {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.3rem 0.8rem;
+  margin-top: 0.25rem;
+  color: var(--ink-2);
+}
+.step-done strong {
+  color: var(--ink);
+}
+.step-tx {
+  color: var(--ink-2);
+  font-family: var(--mono);
+  font-size: 0.82rem;
+}
+.step-now {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  gap: 0.8rem;
+  margin-top: 0.8rem;
+  padding: 1.1rem;
+  border-radius: 16px;
+  background: var(--card);
+  box-shadow:
+    0 0 0 1px var(--line),
+    var(--shadow-card);
+  animation: fade-up 0.35s var(--ease-out) both;
+}
+.step-hint,
+.step-next {
+  color: var(--ink-2);
+  font-size: 0.9rem;
+}
+.claim-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.6rem;
+  width: 100%;
+}
+.claim-form .field {
+  flex: 1 1 260px;
+}
+.name-check {
+  color: var(--ink-2);
+  font-size: 0.92rem;
+  font-weight: 600;
+}
+.name-check.is-free {
+  color: var(--t-trusted);
+}
+.name-check.is-taken {
+  color: var(--red-text);
+}
+.phase {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin: 0 0 1rem 56px;
+  color: var(--ink-2);
+  font-size: 0.94rem;
+}
+.name-steps > .job-steps,
+.name-steps > .notice {
+  margin: 0 0 1rem 56px;
+  width: auto;
+}
+.name-reset {
+  margin-left: 56px;
+  color: var(--ink-2);
+  font-size: 0.86rem;
+}
+
 .facts {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
