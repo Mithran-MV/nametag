@@ -24,7 +24,7 @@ test.describe.configure({ mode: "serial" });
 test("a visitor with no wallet sees the feed and the refusal, and a demo swap lands on Sepolia", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Every swap wears a name tag.");
-  await expect(page.locator("table.feed tbody tr").first()).toBeVisible();
+  await expect(page.locator(".lp-events li").first()).toBeVisible();
   await expect(page.getByText(/reverts with AgentBlocked/)).toBeVisible();
   expect(await page.evaluate(() => "ethereum" in window)).toBe(false);
 
@@ -68,13 +68,15 @@ test("a visitor with their own wallet gets test tokens, swaps anonymously, then 
     };
   });
 
-  await page.goto("/");
-  await page.getByRole("button", { name: "Connect wallet" }).click();
-  await expect(page.getByText(account.address)).toBeVisible();
+  // The app at /app: one injected wallet (no EIP-6963 announcement) connects without a picker.
+  await page.goto("/app");
+  await page.locator(".app-bar").getByRole("button", { name: "Connect wallet" }).click();
+  await expect(page.locator(".wallet-chip")).toContainText(account.address.slice(0, 6));
 
-  await page.getByRole("button", { name: "Get test tokens" }).click();
+  // A new wallet holds nothing, so the swap card's one button offers the faucet first.
+  await page.getByRole("button", { name: "Get free test tokens" }).click();
   await expect(page.locator(".job-steps").getByText("Done.")).toBeVisible({ timeout: 180_000 });
-  await expect(page.locator(".job-steps").getByText(/gas drip 0\.003 Sepolia ETH: ok/)).toBeVisible();
+  await expect(page.locator(".job-step.is-ok").filter({ hasText: /gas drip 0\.003 Sepolia ETH/ })).toBeVisible();
 
   await page.getByRole("button", { name: "Swap 100 ntUSD for ntETH" }).click();
   const result = page.locator(".own-result");
@@ -88,6 +90,7 @@ test("a visitor with their own wallet gets test tokens, swaps anonymously, then 
   // ERC-8004, links the two, enrolls and swaps under it. The hook then prices the visitor by its own record.
   const label = `e2e-${account.address.slice(2, 10).toLowerCase()}`;
   const name = `${label}.nametag.eth`;
+  await page.locator(".app-tabs").getByRole("link", { name: "Name tag" }).click();
   await page.getByPlaceholder("your-agent").fill(label);
   await expect(page.getByText(`${name} is free.`)).toBeVisible();
   await page.getByRole("button", { name: `Claim ${name}` }).click();
