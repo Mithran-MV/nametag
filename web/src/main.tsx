@@ -8,6 +8,7 @@ import { createRoot } from "react-dom/client";
 import { LiveProvider } from "./data.tsx";
 import { Landing } from "./landing/Landing.tsx";
 import { usePath } from "./router.tsx";
+import { startVisitCount } from "./visits.ts";
 
 const loadApp = () => import("./app/AppRoot.tsx");
 const AppRoot = lazy(loadApp);
@@ -47,6 +48,8 @@ function Root() {
     </Suspense>
   );
 }
+
+startVisitCount();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
