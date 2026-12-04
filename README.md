@@ -15,7 +15,7 @@ What that buys an LP, measured on one simulated order flow ([below](#what-the-lp
 
 Nametag bets that those agents will choose the cheaper pool. The simulation holds flow fixed, so it does not test that bet.
 
-**Live: [nametag.hacklabs.in](https://nametag.hacklabs.in).** You need no wallet to make a demo agent swap on Sepolia, watch the hook price each swap in the live feed, check that a blocked agent's swap reverts, or look up any agent's record. With a browser wallet you can claim test tokens and swap yourself, then claim a name like `you.nametag.eth`, enroll it and swap under it. Agents can ask the same questions over MCP at `https://nametag.hacklabs.in/mcp`.
+**Live: [nametag.hacklabs.in](https://nametag.hacklabs.in).** On the landing page you need no wallet to make a demo agent swap on Sepolia, see the live events, and check that a blocked agent's swap reverts. The app, at [/app](https://nametag.hacklabs.in/app), takes any browser wallet (MetaMask, Rabby, Coinbase Wallet and others that announce themselves through EIP-6963). There you can claim free test tokens and swap yourself, then claim a name like `you.nametag.eth` in the Name tag tab, enroll it and swap under it. The Live, Agents and MCP tabs show every event, look up any agent's record and answer the questions agents ask over MCP at `https://nametag.hacklabs.in/mcp`.
 
 Built during ETHGlobal Agentic Markets (December 2026), on Sepolia only. On chain so far:
 - a swap at each fee tier
@@ -143,7 +143,7 @@ What the Solidity tests cover, by file: `PoolBinding` (one pool, `WrongPool`), `
 
 - The hook, its pool, ntUSD and ntETH: addresses and verification links in [docs/PROOF.md](docs/PROOF.md#deployed).
 - `nametag.eth`: the parent name, registered through the ENSv2 ETHRegistrar.
-- The page: [nametag.hacklabs.in](https://nametag.hacklabs.in). Its MCP endpoint is `https://nametag.hacklabs.in/mcp`, a stateless Streamable HTTP server with two tools: `get_agent` and `quote_fee`.
+- The page: [nametag.hacklabs.in](https://nametag.hacklabs.in), and the app at [/app](https://nametag.hacklabs.in/app). Its MCP endpoint is `https://nametag.hacklabs.in/mcp`, a stateless Streamable HTTP server with two tools: `get_agent` and `quote_fee`.
 - `steady.nametag.eth` (ERC-8004 agent 11532), `sniper.nametag.eth` (agent 11550) and `steady-2.nametag.eth` (agent 11557): the fleet agents with identities. Their records carry the account, the ENSIP-25 link, `agent-context` with the pool and hook, `agent-endpoint[mcp]`, `payment-preference` (ntUSD) and `nametag.score`. `sniper` is blocked, and its name has been pruned: its ENSIP-25 link, `agent-context` and `agent-endpoint[mcp]` are cleared, and it is no longer enrolled. Its `addr` and last score stay.
 - Everything is in [deployments/sepolia.json](deployments/sepolia.json). The demo run is in [deployments/sepolia-demo.json](deployments/sepolia-demo.json).
 
