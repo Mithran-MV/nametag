@@ -1,9 +1,10 @@
 import * as Phaser from "phaser";
 
 import type { Tier } from "../../api.ts";
-import { COLS, GATE_TOP, PIECES, ROWS, SPOT, TILE, castWalkable, findPath, groundFrame, inside, placeAt, placeById, placeNear, standBeside, standFor, walkable, type Cell, type PlaceId } from "./map.ts";
+import { COLS, GATE_TOP, PIECES, ROWS, SPOT, TILE, castWalkable, findPath, groundFrame, inside, placeAt, placeById, placeNear, standBeside, standFor, walkable, type Cell, type Piece, type PlaceId, type Sheet } from "./map.ts";
 import type { Overlay, Tone } from "./overlay.ts";
 import { FRAME, lpEarned, stampOf, type Beat, type Who } from "./story.ts";
+import { groundLook, LIGHTS, pieceLook, recolour, themeById, type Theme, type ThemeId, type Weather } from "./themes.ts";
 
 /**
  * The village, drawn with Phaser 4. It holds no data of its own: React hands it the cast and one beat per
@@ -51,6 +52,11 @@ const ARCH_ROW = GATE_TOP.y + 1;
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 /** Characters draw over anything on their row, and under anything on the rows in front of them. */
 const depthOf = (row: number, layer: number) => row * 10 + layer;
+/** Over the whole town: a map's shade, then its lights, then its weather. */
+const DEPTH = { shade: 1000, light: 1001, weather: 1100 } as const;
+/** The dungeon sheet's tiles follow the town's in the ground layer's tile ids. */
+const DUNGEON_GID = 12 * 11;
+const LIGHT_PX = 64;
 
 
 export class VillageScene extends Phaser.Scene {
@@ -59,6 +65,13 @@ export class VillageScene extends Phaser.Scene {
   private peers = new Map<string, Peer>();
   private player!: Actor;
   private gate: Phaser.GameObjects.Image[] = [];
+  /** Everything standing on the ground, with the piece it was drawn from, so a map can re-skin it in place. */
+  private pieces: { piece: Piece; img: Phaser.GameObjects.Image }[] = [];
+  private ground?: Phaser.Tilemaps.Tilemap;
+  private themeId: ThemeId = "meadow";
+  /** The map's shade, lights and weather, cleared when the map changes. */
+  private fx: Phaser.GameObjects.GameObject[] = [];
+  private lamp?: Phaser.GameObjects.Image;
   private knight?: Phaser.GameObjects.Image;
   private held: Dir | null = null;
   /** The last direction pressed: a tap shorter than a frame still takes one step. */
@@ -85,9 +98,10 @@ export class VillageScene extends Phaser.Scene {
 
   private onReady?: (s: VillageScene) => void;
 
-  init(data: Hooks & { onReady?: (s: VillageScene) => void }) {
+  init(data: Hooks & { onReady?: (s: VillageScene) => void; theme?: ThemeId }) {
     this.hooks = data;
     this.onReady = data.onReady;
+    if (data.theme) this.themeId = data.theme;
   }
 
   preload() {
@@ -97,20 +111,20 @@ export class VillageScene extends Phaser.Scene {
   }
 
   create() {
-    // The ground is one tilemap layer; everything standing on it is a sprite sorted by row.
-    const data = Array.from({ length: ROWS }, (_, y) => Array.from({ length: COLS }, (_, x) => groundFrame(x, y)));
-    const map = this.make.tilemap({ data, tileWidth: TILE, tileHeight: TILE });
-    const tiles = map.addTilesetImage("town", "town", TILE, TILE, 0, 0);
-    if (tiles) map.createLayer(0, tiles, 0, 0)?.setDepth(0);
+    // The ground is one tilemap layer; everything standing on it is a sprite sorted by row. The map (ADR-0010)
+    // decides which tiles and palette both use, so the town is drawn by applyTheme.
     for (const p of PIECES) {
       const img = this.add
         .image(px(p.x), px(p.y), p.sheet, p.frame)
         .setFlipX(Boolean(p.flipX))
         .setDepth(p.stack !== undefined ? depthOf(p.stack, 7) : depthOf(p.y, 5));
+      this.pieces.push({ piece: p, img });
       if (p.sheet === "town" && p.y === GATE_TOP.y && (p.frame === GATE_TOP.shut[0] || p.frame === GATE_TOP.shut[1])) this.gate.push(img);
       if (p.sheet === "dungeon" && p.frame === FRAME.knight) this.knight = img;
     }
     this.player = this.spawn({ key: "you", role: "you", label: "You", name: null, frame: FRAME.you }, SPOT.playerStart);
+    this.makeFxTextures();
+    this.applyTheme();
     this.input.on("pointerdown", (p: Phaser.Input.Pointer) => this.onPointer(p));
     // The camera follows the visitor and stops at the edge of the map.
     const cam = this.cameras.main;
@@ -225,6 +239,7 @@ export class VillageScene extends Phaser.Scene {
   }
 
   update() {
+    this.lamp?.setPosition(this.player.sprite.x, this.player.sprite.y);
     for (const a of this.actors.values()) {
       const shown = a.sprite.visible && a.sprite.alpha > 0.4;
       this.hooks.overlay.move(a.who.key, Math.round(a.sprite.x), Math.round(a.sprite.y - 9), shown);
@@ -574,6 +589,144 @@ export class VillageScene extends Phaser.Scene {
     this.hooks.overlay.bubble(px(SPOT.knight.x), px(SPOT.knight.y) - 11, text, tone, 3000, true);
   }
 
+  // ------------------------------------------------------------------ maps (ADR-0010)
+
+  /** Shows the town as another map: the same cells and people, other tiles, light and weather. */
+  setTheme(id: ThemeId) {
+    if (id === this.themeId) return;
+    this.themeId = id;
+    this.applyTheme();
+  }
+
+  /** The Tiny Town sheet this map draws with: the original, or a copy recoloured once, colour by colour. */
+  private townKey(theme: Theme): string {
+    if (!theme.palette) return "town";
+    const key = `town-${theme.palette}`;
+    if (this.textures.exists(key)) return key;
+    const src = this.textures.get("town").getSourceImage() as HTMLImageElement;
+    const tex = this.textures.createCanvas(key, src.width, src.height);
+    if (!tex) return "town";
+    const ctx = tex.getContext();
+    ctx.drawImage(src, 0, 0);
+    const pixels = ctx.getImageData(0, 0, src.width, src.height);
+    recolour(pixels.data, theme.palette);
+    ctx.putImageData(pixels, 0, 0);
+    tex.refresh();
+    this.textures.addSpriteSheet(key, tex, { frameWidth: TILE, frameHeight: TILE });
+    return key;
+  }
+
+  private applyTheme() {
+    const theme = themeById(this.themeId);
+    const town = this.townKey(theme);
+    const keyOf = (sheet: Sheet) => (sheet === "town" ? town : "dungeon");
+
+    // The ground: one layer over both sheets, the dungeon's tile ids after the town's.
+    this.ground?.destroy();
+    const data = Array.from({ length: ROWS }, (_, y) =>
+      Array.from({ length: COLS }, (_, x) => {
+        const l = groundLook(theme.id, groundFrame(x, y), x, y);
+        return l.sheet === "town" ? l.frame : DUNGEON_GID + l.frame;
+      }),
+    );
+    const map = this.make.tilemap({ data, tileWidth: TILE, tileHeight: TILE });
+    const sets = [map.addTilesetImage("town", town, TILE, TILE, 0, 0, 0), map.addTilesetImage("dungeon", "dungeon", TILE, TILE, 0, 0, DUNGEON_GID)].filter(
+      (t): t is Phaser.Tilemaps.Tileset => t !== null,
+    );
+    map.createLayer(0, sets, 0, 0)?.setDepth(0);
+    this.ground = map;
+
+    for (const { piece, img } of this.pieces) {
+      const l = pieceLook(theme.id, piece, piece.x, piece.y);
+      img.setTexture(keyOf(l.sheet), l.frame);
+    }
+    this.cameras.main.setBackgroundColor(theme.id === "crypt" ? "#3b2a2a" : theme.id === "snow" ? "#e4ecf4" : "#3e8948");
+    this.drawFx(theme);
+  }
+
+  /** Small textures for the maps' light and weather, drawn once. */
+  private makeFxTextures() {
+    if (!this.textures.exists("fx-light")) {
+      const t = this.textures.createCanvas("fx-light", LIGHT_PX, LIGHT_PX);
+      if (t) {
+        const c = t.getContext();
+        const r = LIGHT_PX / 2;
+        const g = c.createRadialGradient(r, r, 0, r, r, r);
+        g.addColorStop(0, "rgba(255,255,255,1)");
+        g.addColorStop(0.35, "rgba(255,255,255,0.55)");
+        g.addColorStop(1, "rgba(255,255,255,0)");
+        c.fillStyle = g;
+        c.fillRect(0, 0, LIGHT_PX, LIGHT_PX);
+        t.refresh();
+      }
+    }
+    const dot = (key: string, w: number, h: number) => {
+      if (this.textures.exists(key)) return;
+      const g = this.add.graphics();
+      g.fillStyle(0xffffff, 1).fillRect(0, 0, w, h);
+      g.generateTexture(key, w, h);
+      g.destroy();
+    };
+    dot("fx-dot", 2, 2);
+    dot("fx-leaf", 3, 2);
+  }
+
+  private drawFx(theme: Theme) {
+    for (const o of this.fx) o.destroy();
+    this.fx = [];
+    this.lamp = undefined;
+    const W = COLS * TILE;
+    const H = ROWS * TILE;
+    const still = this.hooks.reduced();
+    if (theme.shade !== undefined) this.fx.push(this.add.rectangle(0, 0, W, H, theme.shade).setOrigin(0).setDepth(DEPTH.shade).setBlendMode(Phaser.BlendModes.MULTIPLY));
+    if (theme.lights) {
+      const tint = theme.id === "crypt" ? 0x9cffd0 : 0xffc27a;
+      for (const l of LIGHTS) {
+        const light = this.add
+          .image(l.x * TILE + TILE / 2, l.y * TILE + TILE / 2, "fx-light")
+          .setScale((l.r * TILE * 2) / LIGHT_PX)
+          .setTint(tint)
+          .setAlpha(0.75)
+          .setBlendMode(Phaser.BlendModes.ADD)
+          .setDepth(DEPTH.light);
+        // A slow flicker, out of step from one light to the next.
+        if (!still) this.tweens.add({ targets: light, alpha: 0.55, duration: 900 + ((l.x * 97 + l.y * 31) % 700), yoyo: true, repeat: -1, ease: "Sine.easeInOut" });
+        this.fx.push(light);
+      }
+      // The visitor carries a lantern, so they can always find themselves.
+      this.lamp = this.add
+        .image(this.player.sprite.x, this.player.sprite.y, "fx-light")
+        .setScale((2.6 * TILE * 2) / LIGHT_PX)
+        .setTint(tint)
+        .setAlpha(0.6)
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setDepth(DEPTH.light);
+      this.fx.push(this.lamp);
+    }
+    if (theme.weather && !still) this.fx.push(this.weather(theme.weather, W, H));
+  }
+
+  /** The map's weather over the whole town, already falling when the map appears. */
+  private weather(kind: Weather, W: number, H: number): Phaser.GameObjects.Particles.ParticleEmitter {
+    const pulse = { onUpdate: (_p: unknown, _k: string, t: number) => Math.sin(t * Math.PI) };
+    const configs: Record<Weather, [string, Phaser.Types.GameObjects.Particles.ParticleEmitterConfig]> = {
+      snow: ["fx-dot", { x: { min: -20, max: W }, y: -4, lifespan: 16_000, speedY: { min: 14, max: 30 }, speedX: { min: -4, max: 8 }, scale: { min: 0.5, max: 1 }, alpha: { min: 0.65, max: 1 }, frequency: 60 }],
+      leaves: [
+        "fx-leaf",
+        { x: { min: -60, max: W }, y: -4, lifespan: 16_000, speedY: { min: 12, max: 22 }, speedX: { min: 6, max: 18 }, rotate: { min: 0, max: 360 }, tint: [0xe0862a, 0xc4552a, 0xf0b440], frequency: 320 },
+      ],
+      fireflies: ["fx-dot", { x: { min: 0, max: W }, y: { min: 0, max: H }, lifespan: { min: 2500, max: 4500 }, speed: { min: 2, max: 8 }, angle: { min: 0, max: 360 }, tint: 0xd8ff7a, alpha: pulse, blendMode: "ADD", frequency: 110 }],
+      wisps: [
+        "fx-light",
+        { x: { min: 0, max: W }, y: { min: 0, max: H }, lifespan: 6000, speedY: { min: -10, max: -4 }, speedX: { min: -3, max: 3 }, scale: { min: 0.1, max: 0.2 }, tint: 0xa8ffd8, alpha: pulse, blendMode: "ADD", frequency: 260 },
+      ],
+    };
+    const [texture, config] = configs[kind];
+    const emitter = this.add.particles(0, 0, texture, config).setDepth(DEPTH.weather);
+    emitter.fastForward(kind === "snow" || kind === "leaves" ? 16_000 : 5000);
+    return emitter;
+  }
+
   private nod() {
     if (!this.knight || this.hooks.reduced()) return;
     this.tweens.add({ targets: this.knight, y: this.knight.y - 3, duration: 110, yoyo: true, repeat: 1 });
@@ -613,7 +766,7 @@ export class VillageScene extends Phaser.Scene {
 }
 
 /** Starts the village in `host`. The scene is ready once its two sheets have loaded. */
-export function startVillage(host: HTMLElement, hooks: Hooks): { game: Phaser.Game; ready: Promise<VillageScene> } {
+export function startVillage(host: HTMLElement, hooks: Hooks, theme?: ThemeId): { game: Phaser.Game; ready: Promise<VillageScene> } {
   const scene = new VillageScene();
   const dpr = Math.min(window.devicePixelRatio || 1, 3);
   const w = host.clientWidth || COLS * TILE * 3;
@@ -629,7 +782,7 @@ export function startVillage(host: HTMLElement, hooks: Hooks): { game: Phaser.Ga
     audio: { noAudio: true },
   });
   const ready = new Promise<VillageScene>((onReady) => {
-    game.scene.add("village", scene, true, { ...hooks, onReady });
+    game.scene.add("village", scene, true, { ...hooks, onReady, theme });
   });
   return { game, ready };
 }
