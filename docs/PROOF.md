@@ -218,6 +218,11 @@ Fork of block 12268071, 2026-12-04.
 - **Grading costs about 54k gas a trade in a busy pool:** (365,499 − 202,528) / 3 = 54,324. Whoever touches the pool after a trade's window closes pays it: a later swapper, or the keeper's `checkpoint`.
 - **A grade that blocks its agent costs about 373k:** 575,091 − 202,528 = 372,563. The block writes three empty slots (the name, the account and the agentId), so the agent can never come back under any of them.
   - The worst swap would grade K = 3 such trades at once: about 1.3M gas by the same arithmetic, not measured. It needs three agents whose blocking trades close in the same block.
+- **When the discount pays for its gas.** Arithmetic on the table, not a measurement:
+  - A name-tag swap at PROBATION uses 267,915 more gas than a no-name swap that opens its block (470,443 − 202,528) and saves 0.70% of the trade.
+  - A TRUSTED swap uses 287,978 more (490,506 − 202,528) and saves 0.95%.
+  - The discount covers the extra gas once the trade is worth more than extra gas × gas price ÷ the saving. At an assumed 1 gwei and an assumed ETH price of $3,000, that is about $115 at PROBATION and $91 at TRUSTED; at 0.01 gwei, about $1.15 and $0.91.
+  - Not counted: about 54k gas to grade the trade later, paid by whoever swaps then.
 - **The cost does not grow with use.** A swap reads one agent record and grades at most K = 3 trades, each over at most W + 1 block prices, however many agents or queued trades there are.
 - **A pool's first 64 blocks cost one more empty slot.** Read from source: until the hook has R = 64 price snapshots, each block's first swap writes its snapshot to an empty slot. The live pool is past that: `snapCount()` read 175 at block 12268090.
 - **A blocked name stops early:** its revert uses 101,181 gas and moves nothing.
