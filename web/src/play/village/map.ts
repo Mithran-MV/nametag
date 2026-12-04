@@ -48,7 +48,7 @@ const isDirt = (x: number, y: number) => isPlaza(x, y) || isRoad(x, y) || isStre
 const isCourtyard = (x: number, y: number) => x >= 13 && x <= 22 && y >= 4 && y <= 6;
 
 /** A cheap, stable hash of a cell, so the grass and the forest look hand-placed and the same on every visit. */
-function noise(x: number, y: number, salt = 0): number {
+export function noise(x: number, y: number, salt = 0): number {
   let h = (x * 374761393 + y * 668265263 + salt * 2246822519) | 0;
   h = Math.imul(h ^ (h >>> 13), 1274126177);
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
