@@ -91,8 +91,8 @@ export function Title({
           Nametag
         </h1>
         <p className="g-title-line">
-          A town on Sepolia where every swap wears a name tag. The knight at the gate is a Uniswap v4 hook: he prices each trade by who is trading, and every move you see
-          here is a real event on chain.
+          A town on Sepolia where every swap wears a name tag. The knight at the gate is a Uniswap v4 hook: he prices each trade by who is trading, and every agent that walks
+          through his gate is a real event on chain.
         </p>
 
         <p id="g-title-pick" className="g-title-label">
