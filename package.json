@@ -17,6 +17,7 @@
     "web:dev": "vite web",
     "web:build": "vite build web",
     "test:e2e": "playwright test",
+    "gas": "node --import tsx agents/src/gas.ts",
     "sim:run": "forge script script/Simulate.s.sol --tc Simulate --gas-limit 18446744073709551615",
     "sim": "npm run --silent sim:run && node scripts/sim-report.mjs"
   },
