@@ -5,11 +5,12 @@ import { redact } from "../../ens/src/env.ts";
 import { d, pool } from "../../agents/src/pool.ts";
 import { clientIp, HttpError, ReadLimiter, readJson, sendJson, serveStatic } from "./http.ts";
 import { handleMcp } from "./mcp.ts";
+import { attachPresence } from "./presence.ts";
 import { fixedFacts, Indexer, InputError, lookup, poolStats, quoteFee, refusalCheck } from "./reads.ts";
 
 /**
- * The live page's server (ADR-0005): read routes, `/mcp`, and the built page. It holds no key in this
- * file; the demo-swap runner and faucet attach their own routes.
+ * The live page's server (ADR-0005): read routes, `/mcp`, the game's presence socket at `/ws`, and the built
+ * page. It holds no key in this file; the demo-swap runner and faucet attach their own routes.
  */
 export type Route = (req: IncomingMessage, res: ServerResponse, url: URL, ip: string) => Promise<boolean>;
 
@@ -132,6 +133,8 @@ export function startApp(opts: { host: string; port: number; routes?: Route[] })
       sendJson(res, 502, { error: "the chain read failed; try again shortly" });
     }
   });
+  // Other visitors in the town, at /ws (ADR-0009).
+  attachPresence(server);
   server.listen(opts.port, opts.host);
   return { server, indexer };
 }
