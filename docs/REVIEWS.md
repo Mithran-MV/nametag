@@ -282,7 +282,7 @@ Every finished module gets an independent, fresh-context review of its diff agai
   - Etherscan's missing revert reason, now said on camera;
   - the retake timing for the MCP quote;
   - the block wording;
-  - pacing. Every beat is now 100–136 words a minute, and the fee ladder fits the first frame at 67% zoom.
+  - pacing. Every beat is now 100–138 words a minute, and the fee ladder fits the first frame at 67% zoom.
 - **Demo script review, pass 2** (5 edits, applied in `773b179`):
   - the block line says the account can still trade, as a stranger, at 1.00%;
   - steady-2's allowance is shown on its lookup card;
@@ -310,3 +310,15 @@ Every finished module gets an independent, fresh-context review of its diff agai
   - **The live page in a fresh browser profile with no wallet:** the feed loads, and "Swap with no name" landed as [0xdf03585e…](https://sepolia.etherscan.io/tx/0xdf03585eb5b43e51b9efc0f3e27c715931f8c7abbaaddcd02f579fbd0e4c3a55).
   - **Simulation re-run:** `node scripts/check-proof.mjs --rerun` reproduced the four-pool `sim/results.jsonl` byte for byte.
   - **At `6a3a626`:** check-proof 41 of 41; check-secrets and check-public 0 errors on 145 tracked files.
+- Rule check (rule-checker, fresh context, at `315bff6`): R2 failed on one uncommitted line in this entry, the pace figure corrected to 100–138. It is committed with this table. All other rules pass.
+
+  | Rule | Status at module 6 |
+  |---|---|
+  | R1 public repo | secret and public-repo checks pass on 145 tracked files; `.env.example` present; README Quickstart, run from a fresh public clone |
+  | R2 commits | all 14 commits after `def3fca` are `module-6:`, with no trailers; HEAD equals origin/main |
+  | R3 review | this entry; all 13 cited Nametag hashes resolve (`eeb3eff` is v4-periphery's commit, not ours) |
+  | R4 core loop | `node scripts/check-proof.mjs`: 41 passed, 0 failed |
+  | R5 real web3 | `npm run check:deployments`: 26 contract addresses with code on chain 11155111; no mocks outside tests (`MockUSDC` is the ENS registrar's own Sepolia payment token); stand-ins labelled in the README |
+  | R6 scope | BUILD_PLAN module 6: README, FEEDBACK.md, the demo script, and the flat pool per the ADR-0007 addendum; no new feature |
+
+  Tests at `6a3a626`: 121 local Solidity, 77 TypeScript, typecheck clean.

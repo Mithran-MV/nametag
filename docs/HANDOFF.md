@@ -102,3 +102,23 @@ Append at most 10 lines per module: what exists, key paths, public interfaces, m
 - Open:
   - the rehearsal-file delete and the visitor "add liquidity" step (founder questions, still unanswered)
   - the showcase scan (Sat Dec 5, founder)
+
+## module-6 (2026-12-04)
+- Exists:
+  - The flat 1.00% pool in the simulation: pool 3, `flat-1pct`, with no hook. ADR-0007's addendum fixed its settings before it ran, and says it was added after the fixed-flow result. It uses the same 40 seeded runs; pools 0–2 are unchanged.
+  - The README opens with a one-minute pitch and the measured trade-off. It then has the live link, and a Quickstart checked from a fresh public clone. It explains how the hook works, with permalinks at 9de49e6. The stand-ins and test-only code have their own section, followed by the limits.
+  - FEEDBACK.md: seven points about v4, its template, the docs, PositionManager and Permit2, with the pinned versions. Two are marked as found while reading the source.
+  - docs/DEMO.md: 3:46 in ten beats, every shot on the live page or Etherscan. The no-name swap lands by 0:24 and the refusal by 0:46. It has pre-roll checks and a fallback. SPEC section 7 matches it.
+- Result, with flow held fixed (PROOF "The LP simulation"):
+  - LP net a run with ±2% news: static −3,203 ntUSD, Nametag −1,084 and flat 1.00% 1,147. With ±1% news: 292, 803 and 3,108.
+  - Nametag beat the static pool in 39 of 40 runs and lost to the flat pool in all 40. Almost all of the flat-pool gap is the honest agents' lower fees: they paid 88.1% (±2%) and 90.1% (±1%) less.
+  - State it as a trade-off. If flow does not move, a flat 1.00% pool earns LPs more. Nametag bets that named, benign flow will choose the cheaper fee, and the simulation does not test that.
+- Tests: 121 local Solidity, 77 TypeScript, typecheck clean; `node scripts/check-proof.mjs` 41 of 41. The fork suite was not re-run, since no contract changed.
+- **Founder only, in order:**
+  1. Record the video from docs/DEMO.md and upload it. The local recording guide has the clicks, the timings and the export check.
+  2. Send FEEDBACK.md through Uniswap's developer feedback form.
+  3. Fill in and submit the ETHGlobal form from the local submission draft. That includes the disclosure question the draft flags, and whether the planning files go public. One of them holds hosting details, so it can only go public as a redacted copy.
+  4. Saturday Dec 5: the showcase scan.
+- Open:
+  - the rehearsal-file delete and the visitor "add liquidity" step (founder questions, still unanswered)
+  - whether 0x0768…9fc8, which made one no-name swap at block 12265512, is the founder's wallet
